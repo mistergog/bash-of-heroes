@@ -1,0 +1,1335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Clash of Heroes — Puzzle Battler (Phase 1)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-deep: #0b1120;
+      --bg-panel: #111827;
+      --border-slate: #1f2937;
+      --cell-size: clamp(38px, 8.8vw, 62px);
+    }
+
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at 50% 0%, #1e293b 0%, #0b1120 65%);
+      color: #f1f5f9;
+      min-height: 100vh;
+      overflow-x: hidden;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .font-fantasy {
+      font-family: 'Cinzel', Georgia, serif;
+    }
+
+    /* Tactical Grid Layout */
+    .board-grid {
+      display: grid;
+      grid-template-columns: repeat(8, var(--cell-size));
+      grid-template-rows: repeat(6, var(--cell-size));
+      gap: 4px;
+      position: relative;
+    }
+
+    .grid-cell {
+      width: var(--cell-size);
+      height: var(--cell-size);
+      border-radius: 8px;
+      position: relative;
+      transition: background-color 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease;
+    }
+
+    .enemy-cell {
+      background: rgba(127, 29, 29, 0.14);
+      border: 1px solid rgba(239, 68, 68, 0.16);
+    }
+
+    .player-cell {
+      background: rgba(30, 41, 59, 0.55);
+      border: 1px solid rgba(148, 163, 184, 0.15);
+    }
+
+    /* Interactive highlights */
+    .pickable {
+      cursor: pointer;
+    }
+    .pickable:hover .unit-tile {
+      transform: translateY(-2px) scale(1.04);
+      box-shadow: 0 0 0 2px #facc15, 0 8px 16px rgba(0, 0, 0, 0.45);
+    }
+
+    .dismissable {
+      cursor: crosshair;
+    }
+    .dismissable:hover .unit-tile {
+      box-shadow: 0 0 0 2px #f87171, 0 0 14px rgba(248, 113, 113, 0.55);
+      filter: brightness(1.1);
+    }
+
+    .selected-unit .unit-tile {
+      transform: translateY(-4px) scale(1.06);
+      box-shadow: 0 0 0 3px #facc15, 0 0 20px rgba(250, 204, 21, 0.6);
+      z-index: 20;
+    }
+
+    .drop-target-col {
+      background: rgba(250, 204, 21, 0.12) !important;
+      border-color: rgba(250, 204, 21, 0.45) !important;
+      cursor: pointer;
+    }
+    .drop-target-col:hover {
+      background: rgba(250, 204, 21, 0.22) !important;
+    }
+
+    /* Unit Tiles */
+    .unit-tile {
+      width: 100%;
+      height: 100%;
+      border-radius: 7px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+      box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.25), 0 3px 6px rgba(0, 0, 0, 0.4);
+    }
+
+    /* Fused 1x3 Attack Formation */
+    .formation-overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: calc(var(--cell-size) * 3 + 8px);
+      border-radius: 10px;
+      z-index: 10;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: 6px 2px;
+      pointer-events: none;
+      animation: formationPulse 2.2s infinite ease-in-out;
+    }
+
+    @keyframes formationPulse {
+      0%, 100% { filter: brightness(1); }
+      50% { filter: brightness(1.18); }
+    }
+
+    .formation-red {
+      background: linear-gradient(180deg, #ef4444 0%, #991b1b 100%);
+      border: 2px solid #fca5a5;
+      box-shadow: 0 0 16px rgba(239, 68, 68, 0.55), inset 0 0 12px rgba(255, 255, 255, 0.25);
+    }
+    .formation-blue {
+      background: linear-gradient(180deg, #3b82f6 0%, #1e40af 100%);
+      border: 2px solid #93c5fd;
+      box-shadow: 0 0 16px rgba(59, 130, 246, 0.55), inset 0 0 12px rgba(255, 255, 255, 0.25);
+    }
+    .formation-green {
+      background: linear-gradient(180deg, #22c55e 0%, #166534 100%);
+      border: 2px solid #86efac;
+      box-shadow: 0 0 16px rgba(34, 197, 94, 0.55), inset 0 0 12px rgba(255, 255, 255, 0.25);
+    }
+
+    .formation-linked {
+      box-shadow: 0 0 0 2px #facc15, 0 0 22px rgba(250, 204, 21, 0.75) !important;
+    }
+
+    /* Wall Tile */
+    .wall-tile {
+      background: linear-gradient(180deg, #64748b 0%, #334155 100%);
+      border: 2px solid #cbd5e1;
+      box-shadow: inset 0 2px 4px rgba(255, 255, 255, 0.25), 0 3px 6px rgba(0, 0, 0, 0.5);
+    }
+
+    /* Combat Animations */
+    .beam-effect {
+      position: absolute;
+      width: 14px;
+      border-radius: 999px;
+      z-index: 40;
+      pointer-events: none;
+      transform: translateX(-50%);
+      animation: beamShoot 0.45s ease-out forwards;
+    }
+
+    @keyframes beamShoot {
+      0% { opacity: 0.95; transform: translateX(-50%) scaleY(0.1); }
+      40% { opacity: 1; transform: translateX(-50%) scaleY(1); }
+      100% { opacity: 0; transform: translateX(-50%) scaleY(1.05); }
+    }
+
+    .damage-float {
+      position: absolute;
+      z-index: 50;
+      font-weight: 800;
+      font-size: 1.15rem;
+      color: #fef08a;
+      text-shadow: 0 2px 6px rgba(0, 0, 0, 0.95);
+      pointer-events: none;
+      animation: floatUp 0.95s ease-out forwards;
+    }
+
+    @keyframes floatUp {
+      0% { opacity: 1; transform: translate(-50%, 0) scale(0.9); }
+      30% { opacity: 1; transform: translate(-50%, -14px) scale(1.2); }
+      100% { opacity: 0; transform: translate(-50%, -36px) scale(1); }
+    }
+
+    .enemy-hit {
+      animation: hitShake 0.35s ease;
+    }
+    @keyframes hitShake {
+      0%, 100% { transform: translateX(0); filter: brightness(1); }
+      25% { transform: translateX(-4px); filter: brightness(1.8); }
+      50% { transform: translateX(4px); filter: brightness(1.8); }
+      75% { transform: translateX(-2px); }
+    }
+
+    .btn-primary {
+      background: linear-gradient(180deg, #f59e0b 0%, #d97706 100%);
+      border: 1px solid #fcd34d;
+      box-shadow: 0 4px 14px rgba(245, 158, 11, 0.35);
+      transition: all 0.15s ease;
+    }
+    .btn-primary:hover:not(:disabled) {
+      filter: brightness(1.1);
+      transform: translateY(-1px);
+    }
+    .btn-primary:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .pulse-cta {
+      animation: ctaPulse 1.4s infinite;
+    }
+    @keyframes ctaPulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(250, 204, 21, 0.65); }
+      50% { box-shadow: 0 0 0 10px rgba(250, 204, 21, 0); }
+    }
+
+    /* Toast Callout */
+    #toast-container {
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body class="flex flex-col items-center px-2 py-3 sm:px-4 sm:py-5">
+
+  <!-- Toast Callout for Chains / Hints -->
+  <div id="toast-container" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-2"></div>
+
+  <!-- Top Header & HUD -->
+  <header class="w-full max-w-5xl bg-slate-900/90 border border-slate-800 rounded-2xl p-3 sm:p-4 mb-4 shadow-xl backdrop-blur">
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <!-- Title & Puzzle Picker -->
+      <div class="flex items-center gap-3 flex-wrap">
+        <div>
+          <h1 class="font-fantasy text-lg sm:text-xl font-bold tracking-wide text-amber-400 leading-tight">
+            CLASH OF HEROES
+          </h1>
+          <p class="text-xs text-slate-400">1-Turn Tactical Puzzle Prototype</p>
+        </div>
+
+        <select id="puzzle-select" class="bg-slate-800 border border-slate-700 text-slate-100 text-sm rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-amber-400">
+          <!-- Populated by JS -->
+        </select>
+      </div>
+
+      <!-- Moves & Action Controls -->
+      <div class="flex items-center gap-2 flex-wrap">
+        <div class="flex items-center gap-2 bg-slate-950 border border-slate-700 rounded-xl px-3 py-1.5">
+          <span class="text-xs uppercase tracking-wider text-slate-400 font-semibold">Moves</span>
+          <span id="moves-display" class="text-xl font-extrabold text-amber-400 min-w-[1.5rem] text-center">0</span>
+        </div>
+
+        <button id="btn-mode" class="px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold border transition flex items-center gap-1.5 bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-700" title="Toggle between Move mode and Dismiss mode (Right-click always dismisses)">
+          <span id="mode-dot" class="w-2.5 h-2.5 rounded-full bg-amber-400"></span>
+          <span id="mode-label">Mode: Move</span>
+        </button>
+
+        <button id="btn-undo" class="px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-800 border border-slate-700 text-slate-200 hover:bg-slate-700 disabled:opacity-40 transition">
+          Undo
+        </button>
+
+        <button id="btn-reset" class="px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold bg-slate-800 border border-slate-700 text-slate-200 hover:bg-slate-700 transition">
+          Reset
+        </button>
+
+        <button id="btn-launch" class="btn-primary text-slate-950 font-bold text-xs sm:text-sm px-4 py-2 rounded-xl tracking-wide">
+          Launch Attack!
+        </button>
+      </div>
+    </div>
+
+    <!-- Puzzle Description Banner -->
+    <div class="mt-3 pt-2.5 border-t border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+      <p id="puzzle-desc" class="text-slate-300"></p>
+      <button id="btn-toggle-rules" class="text-amber-400 hover:text-amber-300 font-semibold underline underline-offset-2 text-xs">
+        Toggle Rules &amp; Legend
+      </button>
+    </div>
+  </header>
+
+  <!-- Main Content Area: Battlefield + Collapsible Rules Sidebar -->
+  <main class="w-full max-w-5xl flex flex-col lg:flex-row items-center lg:items-start justify-center gap-5">
+
+    <!-- Battlefield Container -->
+    <section id="battlefield-wrapper" class="relative bg-slate-900/80 border border-slate-800 rounded-2xl p-3 sm:p-4 shadow-2xl">
+      <!-- Enemy Board Header -->
+      <div class="flex items-center justify-between mb-1.5 px-1">
+        <span class="text-[11px] font-bold uppercase tracking-widest text-red-400">Enemy Formation</span>
+        <span id="enemy-count" class="text-[11px] text-slate-400">0 Enemies</span>
+      </div>
+
+      <!-- Enemy Grid (Rows 0..5, Row 5 is front line) -->
+      <div id="enemy-grid" class="board-grid"></div>
+
+      <!-- Battle Line Divider -->
+      <div class="my-2.5 flex items-center gap-2">
+        <div class="h-[2px] flex-1 bg-gradient-to-r from-transparent via-amber-500/60 to-transparent"></div>
+        <span class="font-fantasy text-[10px] sm:text-xs tracking-[0.2em] text-amber-400/90 uppercase px-2">Battle Line</span>
+        <div class="h-[2px] flex-1 bg-gradient-to-r from-transparent via-amber-500/60 to-transparent"></div>
+      </div>
+
+      <!-- Player Grid (Rows 0..5, Row 0 is front line) -->
+      <div id="player-grid" class="board-grid"></div>
+
+      <!-- Player Board Footer -->
+      <div class="flex items-center justify-between mt-1.5 px-1">
+        <span class="text-[11px] font-bold uppercase tracking-widest text-sky-400">Your Army (Front = Top)</span>
+        <span id="formation-summary" class="text-[11px] text-amber-300 font-medium">0 Attack Formations</span>
+      </div>
+
+      <!-- Overlay Layer for Combat Beams & Floating Damage -->
+      <div id="fx-layer" class="absolute inset-0 pointer-events-none overflow-hidden rounded-2xl"></div>
+    </section>
+
+    <!-- Collapsible Rules & Legend Panel -->
+    <aside id="rules-panel" class="w-full max-w-md lg:w-72 bg-slate-900/90 border border-slate-800 rounded-2xl p-4 shadow-xl text-xs sm:text-sm space-y-4">
+      <h2 class="font-fantasy text-base font-bold text-amber-400 border-b border-slate-800 pb-2">
+        Tactical Guide
+      </h2>
+
+      <div class="space-y-2.5 text-slate-300">
+        <div>
+          <h3 class="font-semibold text-slate-100">1. Move Units (Left-Click)</h3>
+          <p class="text-slate-400 text-xs mt-0.5">You can only pick up the <span class="text-amber-300">back-most</span> idle unit in any column, then drop it at the back of another column. Costs 1 move.</p>
+        </div>
+
+        <div>
+          <h3 class="font-semibold text-slate-100">2. Dismiss Units (Right-Click)</h3>
+          <p class="text-slate-400 text-xs mt-0.5">Right-click any idle unit (or use <span class="text-red-300">Dismiss Mode</span>) to remove it. Units behind it slide forward. Costs 1 move.</p>
+        </div>
+
+        <div>
+          <h3 class="font-semibold text-slate-100">3. Formations</h3>
+          <ul class="text-slate-400 text-xs mt-1 space-y-1 list-disc list-inside">
+            <li><span class="text-amber-300 font-semibold">3 Vertical:</span> Fuses into a 1×3 Attack Formation (<strong>9 DMG</strong>). Fires straight up its column!</li>
+            <li><span class="text-slate-200 font-semibold">3+ Horizontal:</span> Turns into defensive <strong>Walls</strong> that slide to the front row.</li>
+          </ul>
+        </div>
+
+        <div>
+          <h3 class="font-semibold text-slate-100">4. Chains &amp; Links</h3>
+          <ul class="text-slate-400 text-xs mt-1 space-y-1 list-disc list-inside">
+            <li><span class="text-emerald-400 font-semibold">CHAIN (+1 Move):</span> Triggering a second formation from gravity on the same move grants a bonus move.</li>
+            <li><span class="text-yellow-300 font-semibold">LINK (+3 DMG):</span> Two or more Attack Formations of the <em>same color</em> link together (<strong>12 DMG</strong> each).</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="pt-2 border-t border-slate-800">
+        <h3 class="font-semibold text-slate-100 text-xs uppercase tracking-wider mb-2">Unit Legend</h3>
+        <div class="grid grid-cols-3 gap-2 text-center text-[11px]">
+          <div class="bg-red-950/60 border border-red-800/60 rounded-lg p-1.5">
+            <div class="font-bold text-red-300">Swordsman</div>
+            <div class="text-slate-400">Red • 3 ATK</div>
+          </div>
+          <div class="bg-blue-950/60 border border-blue-800/60 rounded-lg p-1.5">
+            <div class="font-bold text-blue-300">Archer</div>
+            <div class="text-slate-400">Blue • 3 ATK</div>
+          </div>
+          <div class="bg-green-950/60 border border-green-800/60 rounded-lg p-1.5">
+            <div class="font-bold text-green-300">Spearman</div>
+            <div class="text-slate-400">Green • 3 ATK</div>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </main>
+
+  <!-- Result Modal (Victory / Try Again) -->
+  <div id="result-modal" class="fixed inset-0 z-50 hidden items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
+    <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-6 text-center shadow-2xl">
+      <div id="modal-icon" class="text-4xl mb-2"></div>
+      <h2 id="modal-title" class="font-fantasy text-2xl font-bold mb-2"></h2>
+      <p id="modal-message" class="text-sm text-slate-300 mb-6"></p>
+      <div id="modal-actions" class="flex items-center justify-center gap-3"></div>
+    </div>
+  </div>
+
+  <script>
+    /* =========================================================================
+       MODULE 1: UNIT_TYPES & SVG ICONS
+       (Can be extracted to js/units.js when splitting for GitHub Pages)
+       ========================================================================= */
+    const UNIT_TYPES = {
+      player: {
+        red: {
+          color: 'red',
+          name: 'Swordsman',
+          baseAtk: 3,
+          formationPower: 9,
+          bgClass: 'bg-gradient-to-b from-red-500 to-red-800 border border-red-300/60',
+          beamColor: '#ef4444',
+          icon: `<svg viewBox="0 0 24 24" class="w-6 h-6 text-red-100 drop-shadow" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 17.5L3 6V3h3l11.5 11.5"/><path d="M13 19l6-6"/><path d="M16 16l4 4"/><path d="M19 21l2-2"/></svg>`
+        },
+        blue: {
+          color: 'blue',
+          name: 'Archer',
+          baseAtk: 3,
+          formationPower: 9,
+          bgClass: 'bg-gradient-to-b from-blue-500 to-blue-800 border border-blue-300/60',
+          beamColor: '#3b82f6',
+          icon: `<svg viewBox="0 0 24 24" class="w-6 h-6 text-blue-100 drop-shadow" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 5L5 19"/><path d="M15 5h4v4"/><path d="M5 12a7 7 0 0 1 7-7"/><path d="M12 19a7 7 0 0 0 7-7"/></svg>`
+        },
+        green: {
+          color: 'green',
+          name: 'Spearman',
+          baseAtk: 3,
+          formationPower: 9,
+          bgClass: 'bg-gradient-to-b from-emerald-500 to-emerald-800 border border-emerald-300/60',
+          beamColor: '#22c55e',
+          icon: `<svg viewBox="0 0 24 24" class="w-6 h-6 text-emerald-100 drop-shadow" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l3 6-3 2-3-2 3-6z"/><path d="M12 10v12"/><path d="M9 18h6"/></svg>`
+        }
+      },
+      enemy: {
+        goblin: {
+          type: 'goblin',
+          name: 'Goblin',
+          maxHp: 3,
+          bgClass: 'bg-gradient-to-b from-amber-700 to-amber-950 border border-amber-500/60',
+          icon: `<svg viewBox="0 0 24 24" class="w-6 h-6 text-amber-200" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="11" r="6"/><path d="M9 10h.01M15 10h.01M9 14c1.5 1 4.5 1 6 0"/><path d="M6 9L3 6M18 9l3-3"/></svg>`
+        },
+        orc: {
+          type: 'orc',
+          name: 'Orc',
+          maxHp: 6,
+          bgClass: 'bg-gradient-to-b from-rose-700 to-rose-950 border border-rose-500/60',
+          icon: `<svg viewBox="0 0 24 24" class="w-6 h-6 text-rose-200" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 10a7 7 0 0 1 14 0v5a4 4 0 0 1-4 4H9a4 4 0 0 1-4-4v-5z"/><path d="M9 11h.01M15 11h.01"/><path d="M8 16l1-2M16 16l-1-2"/></svg>`
+        },
+        ogre: {
+          type: 'ogre',
+          name: 'Ogre',
+          maxHp: 9,
+          bgClass: 'bg-gradient-to-b from-purple-700 to-purple-950 border border-purple-400/60',
+          icon: `<svg viewBox="0 0 24 24" class="w-6 h-6 text-purple-200" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 11a8 8 0 0 1 16 0v6a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-6z"/><path d="M9 11l2 1M15 11l-2 1"/><path d="M9 16h6"/></svg>`
+        },
+        wall: {
+          type: 'wall',
+          name: 'Wall',
+          maxHp: 4,
+          bgClass: 'bg-gradient-to-b from-slate-600 to-slate-800 border border-slate-400/70',
+          icon: `<svg viewBox="0 0 24 24" class="w-6 h-6 text-slate-200" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l8 4v5c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V7l8-4z"/></svg>`
+        }
+      },
+      wallIcon: `<svg viewBox="0 0 24 24" class="w-6 h-6 text-slate-200" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l7 3v6c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V6l7-3z"/></svg>`
+    };
+
+    /* =========================================================================
+       MODULE 2: STARTER_PUZZLES (All 3 verified 100% solvable)
+       Enemy rows: 5 = front line (closest to divider), 0 = back line.
+       Player rows: 0 = front line (closest to divider), 5 = back line.
+       ========================================================================= */
+    const STARTER_PUZZLES = [
+      {
+        id: 'first-strike',
+        name: 'Puzzle 1: First Strike',
+        moves: 1,
+        description: 'Move 1 Red Swordsman into Column 4 to form a 9-DMG vertical Attack Formation and wipe out both enemies.',
+        enemies: [
+          { col: 3, row: 5, type: 'orc', hp: 6 },
+          { col: 3, row: 4, type: 'goblin', hp: 3 }
+        ],
+        player: [
+          { col: 3, row: 0, color: 'red' },
+          { col: 3, row: 1, color: 'red' },
+          { col: 5, row: 0, color: 'blue' },
+          { col: 5, row: 1, color: 'red' },
+          { col: 1, row: 0, color: 'green' }
+        ]
+      },
+      {
+        id: 'dismiss-cascade',
+        name: 'Puzzle 2: Dismiss to Cascade',
+        moves: 1,
+        description: 'An Ogre (9 HP) guards Column 5. Right-click (or use Dismiss Mode) to remove the blocking Green Spearman.',
+        enemies: [
+          { col: 4, row: 5, type: 'ogre', hp: 9 }
+        ],
+        player: [
+          { col: 4, row: 0, color: 'red' },
+          { col: 4, row: 1, color: 'green' },
+          { col: 4, row: 2, color: 'red' },
+          { col: 4, row: 3, color: 'red' },
+          { col: 2, row: 0, color: 'blue' },
+          { col: 6, row: 0, color: 'green' }
+        ]
+      },
+      {
+        id: 'chain-and-link',
+        name: 'Puzzle 3: Link Power',
+        moves: 2,
+        description: 'Two columns hold 12 HP each! Form TWO Blue Archer formations to trigger a LINK (+3 DMG each = 12 DMG).',
+        enemies: [
+          { col: 2, row: 5, type: 'orc', hp: 6 },
+          { col: 2, row: 4, type: 'orc', hp: 6 },
+          { col: 5, row: 5, type: 'ogre', hp: 9 },
+          { col: 5, row: 4, type: 'goblin', hp: 3 }
+        ],
+        player: [
+          { col: 2, row: 0, color: 'blue' },
+          { col: 2, row: 1, color: 'blue' },
+          { col: 5, row: 0, color: 'blue' },
+          { col: 5, row: 1, color: 'red' },
+          { col: 5, row: 2, color: 'blue' },
+          { col: 5, row: 3, color: 'blue' },
+          { col: 6, row: 0, color: 'green' },
+          { col: 6, row: 1, color: 'blue' }
+        ]
+      }
+    ];
+
+    /* =========================================================================
+       MODULE 3: GameEngine (Pure deterministic state machine)
+       (Can be extracted to js/engine.js when splitting for GitHub Pages)
+       ========================================================================= */
+    class GameEngine {
+      constructor() {
+        this.ROWS = 6;
+        this.COLS = 8;
+        this.nextId = 1;
+        this.resetState();
+      }
+
+      resetState() {
+        this.puzzle = null;
+        this.movesLeft = 0;
+        this.playerGrid = this.createEmptyGrid();
+        this.enemyGrid = this.createEmptyGrid();
+        this.history = [];
+      }
+
+      createEmptyGrid() {
+        return Array.from({ length: this.ROWS }, () => Array(this.COLS).fill(null));
+      }
+
+      loadPuzzle(puzzle) {
+        this.resetState();
+        this.puzzle = puzzle;
+        this.movesLeft = puzzle.moves;
+
+        for (const e of puzzle.enemies) {
+          const def = UNIT_TYPES.enemy[e.type];
+          this.enemyGrid[e.row][e.col] = {
+            id: this.nextId++,
+            type: e.type,
+            hp: e.hp ?? def.maxHp,
+            maxHp: e.hp ?? def.maxHp
+          };
+        }
+
+        for (const p of puzzle.player) {
+          this.playerGrid[p.row][p.col] = {
+            id: this.nextId++,
+            kind: 'idle',
+            color: p.color
+          };
+        }
+
+        // Ensure initial board is compacted and links are evaluated
+        this.compactAllPlayerColumns();
+        this.updateLinks();
+      }
+
+      cloneState() {
+        return {
+          movesLeft: this.movesLeft,
+          playerGrid: JSON.parse(JSON.stringify(this.playerGrid)),
+          enemyGrid: JSON.parse(JSON.stringify(this.enemyGrid))
+        };
+      }
+
+      pushHistory() {
+        this.history.push(this.cloneState());
+      }
+
+      undo() {
+        if (this.history.length === 0) return false;
+        const prev = this.history.pop();
+        this.movesLeft = prev.movesLeft;
+        this.playerGrid = prev.playerGrid;
+        this.enemyGrid = prev.enemyGrid;
+        return true;
+      }
+
+      /** Returns the row index of the back-most (highest row) idle unit in col, or -1 */
+      getPickableRow(col) {
+        for (let r = this.ROWS - 1; r >= 0; r--) {
+          const cell = this.playerGrid[r][col];
+          if (cell && cell.kind === 'idle') return r;
+        }
+        return -1;
+      }
+
+      /** Returns the first empty row in col (from front to back), or -1 if full */
+      getFirstEmptyRow(col) {
+        for (let r = 0; r < this.ROWS; r++) {
+          if (!this.playerGrid[r][col]) return r;
+        }
+        return -1;
+      }
+
+      canMoveUnit(fromCol, toCol) {
+        if (this.movesLeft <= 0) return false;
+        if (fromCol === toCol) return false;
+        const pickRow = this.getPickableRow(fromCol);
+        if (pickRow === -1) return false;
+        return this.getFirstEmptyRow(toCol) !== -1;
+      }
+
+      moveUnit(fromCol, toCol) {
+        if (!this.canMoveUnit(fromCol, toCol)) return { ok: false };
+        this.pushHistory();
+
+        const pickRow = this.getPickableRow(fromCol);
+        const unit = this.playerGrid[pickRow][fromCol];
+        this.playerGrid[pickRow][fromCol] = null;
+
+        const targetRow = this.getFirstEmptyRow(toCol);
+        this.playerGrid[targetRow][toCol] = unit;
+
+        this.movesLeft--;
+        const result = this.resolveBoard();
+        return { ok: true, ...result };
+      }
+
+      dismissUnit(row, col) {
+        if (this.movesLeft <= 0) return { ok: false };
+        const cell = this.playerGrid[row][col];
+        if (!cell || cell.kind !== 'idle') return { ok: false };
+
+        this.pushHistory();
+        this.playerGrid[row][col] = null;
+        this.movesLeft--;
+
+        const result = this.resolveBoard();
+        return { ok: true, ...result };
+      }
+
+      /**
+       * Compacts each player column toward row 0 (front line).
+       * Strict ordering: Walls -> Attack Formations (1x3) -> Idle Units.
+       */
+      compactAllPlayerColumns() {
+        for (let c = 0; c < this.COLS; c++) {
+          const walls = [];
+          const formations = [];
+          const idles = [];
+
+          for (let r = 0; r < this.ROWS; r++) {
+            const cell = this.playerGrid[r][c];
+            if (!cell) continue;
+            if (cell.kind === 'wall') walls.push(cell);
+            else if (cell.kind === 'formation') formations.push(cell);
+            else if (cell.kind === 'idle') idles.push(cell);
+            // formation_part is rebuilt from its head
+          }
+
+          // Clear column
+          for (let r = 0; r < this.ROWS; r++) this.playerGrid[r][c] = null;
+
+          let cursor = 0;
+          for (const w of walls) {
+            if (cursor < this.ROWS) this.playerGrid[cursor++][c] = w;
+          }
+          for (const f of formations) {
+            if (cursor + 2 < this.ROWS) {
+              this.playerGrid[cursor][c] = f;
+              this.playerGrid[cursor + 1][c] = { id: this.nextId++, kind: 'formation_part', headId: f.id, color: f.color };
+              this.playerGrid[cursor + 2][c] = { id: this.nextId++, kind: 'formation_part', headId: f.id, color: f.color };
+              cursor += 3;
+            }
+          }
+          for (const u of idles) {
+            if (cursor < this.ROWS) this.playerGrid[cursor++][c] = u;
+          }
+        }
+      }
+
+      /**
+       * Deterministic formation & cascade loop:
+       * 1. Compact columns
+       * 2. Vertical 3-matches -> 1x3 Attack Formation (priority)
+       * 3. Horizontal 3+ matches -> Walls
+       * 4. Repeat if anything formed; wave > 1 triggers CHAIN (+1 Move)
+       */
+      resolveBoard() {
+        this.compactAllPlayerColumns();
+        let wave = 0;
+        let totalNewFormations = 0;
+        let chainTriggered = false;
+
+        while (true) {
+          wave++;
+          let formedThisWave = 0;
+
+          // Step A: Vertical 3-matches (Attack Formations)
+          for (let c = 0; c < this.COLS; c++) {
+            for (let r = 0; r <= this.ROWS - 3; r++) {
+              const a = this.playerGrid[r][c];
+              const b = this.playerGrid[r + 1][c];
+              const d = this.playerGrid[r + 2][c];
+              if (
+                a && b && d &&
+                a.kind === 'idle' && b.kind === 'idle' && d.kind === 'idle' &&
+                a.color === b.color && b.color === d.color
+              ) {
+                const fId = this.nextId++;
+                const basePower = UNIT_TYPES.player[a.color].formationPower;
+                this.playerGrid[r][c] = {
+                  id: fId,
+                  kind: 'formation',
+                  color: a.color,
+                  basePower,
+                  totalPower: basePower,
+                  linked: false
+                };
+                this.playerGrid[r + 1][c] = { id: this.nextId++, kind: 'formation_part', headId: fId, color: a.color };
+                this.playerGrid[r + 2][c] = { id: this.nextId++, kind: 'formation_part', headId: fId, color: a.color };
+                formedThisWave++;
+                r += 2; // skip merged cells
+              }
+            }
+          }
+
+          // Step B: Horizontal 3+ matches (Walls)
+          for (let r = 0; r < this.ROWS; r++) {
+            let c = 0;
+            while (c < this.COLS) {
+              const startCell = this.playerGrid[r][c];
+              if (!startCell || startCell.kind !== 'idle') {
+                c++;
+                continue;
+              }
+              let end = c + 1;
+              while (
+                end < this.COLS &&
+                this.playerGrid[r][end] &&
+                this.playerGrid[r][end].kind === 'idle' &&
+                this.playerGrid[r][end].color === startCell.color
+              ) {
+                end++;
+              }
+              const runLen = end - c;
+              if (runLen >= 3) {
+                for (let k = c; k < end; k++) {
+                  this.playerGrid[r][k] = {
+                    id: this.nextId++,
+                    kind: 'wall',
+                    color: startCell.color,
+                    hp: 4
+                  };
+                }
+                formedThisWave++;
+              }
+              c = end;
+            }
+          }
+
+          if (formedThisWave > 0) {
+            totalNewFormations += formedThisWave;
+            if (wave > 1) {
+              chainTriggered = true;
+            }
+            this.compactAllPlayerColumns();
+          } else {
+            break;
+          }
+        }
+
+        if (chainTriggered) {
+          this.movesLeft += 1;
+        }
+
+        const linkColors = this.updateLinks();
+        return { totalNewFormations, chainTriggered, linkColors };
+      }
+
+      /** Evaluates Link bonuses (+3 power when 2+ formations share the same color) */
+      updateLinks() {
+        const counts = { red: 0, blue: 0, green: 0 };
+        const formations = [];
+
+        for (let r = 0; r < this.ROWS; r++) {
+          for (let c = 0; c < this.COLS; c++) {
+            const cell = this.playerGrid[r][c];
+            if (cell && cell.kind === 'formation') {
+              counts[cell.color]++;
+              formations.push(cell);
+            }
+          }
+        }
+
+        const linkedColors = [];
+        for (const color of Object.keys(counts)) {
+          if (counts[color] >= 2) linkedColors.push(color);
+        }
+
+        for (const f of formations) {
+          f.linked = counts[f.color] >= 2;
+          f.totalPower = f.basePower + (f.linked ? 3 : 0);
+        }
+
+        return linkedColors;
+      }
+
+      /** Returns all active player attack formations with their coordinates */
+      getAttackFormations() {
+        const list = [];
+        for (let c = 0; c < this.COLS; c++) {
+          for (let r = 0; r < this.ROWS; r++) {
+            const cell = this.playerGrid[r][c];
+            if (cell && cell.kind === 'formation') {
+              list.push({ col: c, row: r, ...cell });
+            }
+          }
+        }
+        return list;
+      }
+
+      /**
+       * Computes combat damage events without mutating until applied,
+       * or applies damage step-by-step and returns an event log for animation.
+       */
+      resolveCombat() {
+        const formations = this.getAttackFormations();
+        const events = [];
+
+        for (const f of formations) {
+          let remaining = f.totalPower;
+          const hits = [];
+
+          // Damage hits enemy front line (row 5) back to row 0
+          for (let r = this.ROWS - 1; r >= 0 && remaining > 0; r--) {
+            const enemy = this.enemyGrid[r][f.col];
+            if (enemy && enemy.hp > 0) {
+              const dmg = Math.min(remaining, enemy.hp);
+              enemy.hp -= dmg;
+              remaining -= dmg;
+              hits.push({
+                row: r,
+                col: f.col,
+                dmg,
+                defeated: enemy.hp <= 0
+              });
+            }
+          }
+
+          events.push({
+            col: f.col,
+            color: f.color,
+            power: f.totalPower,
+            hits
+          });
+        }
+
+        const remainingEnemies = this.countAliveEnemies();
+        return {
+          events,
+          victory: remainingEnemies === 0,
+          remainingEnemies
+        };
+      }
+
+      countAliveEnemies() {
+        let count = 0;
+        for (let r = 0; r < this.ROWS; r++) {
+          for (let c = 0; c < this.COLS; c++) {
+            if (this.enemyGrid[r][c] && this.enemyGrid[r][c].hp > 0) count++;
+          }
+        }
+        return count;
+      }
+    }
+
+    /* =========================================================================
+       MODULE 4: UI Controller & Rendering
+       (Can be extracted to js/main.js when splitting for GitHub Pages)
+       ========================================================================= */
+    const UI = {
+      engine: new GameEngine(),
+      currentPuzzleIndex: 0,
+      selectedCol: null,
+      dismissMode: false,
+      isAnimating: false,
+
+      init() {
+        this.cacheDom();
+        this.populatePuzzleSelector();
+        this.bindEvents();
+        this.loadPuzzleByIndex(0);
+      },
+
+      cacheDom() {
+        this.enemyGridEl = document.getElementById('enemy-grid');
+        this.playerGridEl = document.getElementById('player-grid');
+        this.fxLayerEl = document.getElementById('fx-layer');
+        this.puzzleSelectEl = document.getElementById('puzzle-select');
+        this.puzzleDescEl = document.getElementById('puzzle-desc');
+        this.movesDisplayEl = document.getElementById('moves-display');
+        this.enemyCountEl = document.getElementById('enemy-count');
+        this.formationSummaryEl = document.getElementById('formation-summary');
+        this.btnMode = document.getElementById('btn-mode');
+        this.modeDot = document.getElementById('mode-dot');
+        this.modeLabel = document.getElementById('mode-label');
+        this.btnUndo = document.getElementById('btn-undo');
+        this.btnReset = document.getElementById('btn-reset');
+        this.btnLaunch = document.getElementById('btn-launch');
+        this.btnToggleRules = document.getElementById('btn-toggle-rules');
+        this.rulesPanel = document.getElementById('rules-panel');
+        this.modal = document.getElementById('result-modal');
+        this.modalIcon = document.getElementById('modal-icon');
+        this.modalTitle = document.getElementById('modal-title');
+        this.modalMessage = document.getElementById('modal-message');
+        this.modalActions = document.getElementById('modal-actions');
+        this.toastContainer = document.getElementById('toast-container');
+      },
+
+      populatePuzzleSelector() {
+        this.puzzleSelectEl.innerHTML = '';
+        STARTER_PUZZLES.forEach((p, idx) => {
+          const opt = document.createElement('option');
+          opt.value = idx;
+          opt.textContent = p.name;
+          this.puzzleSelectEl.appendChild(opt);
+        });
+      },
+
+      bindEvents() {
+        this.puzzleSelectEl.addEventListener('change', (e) => {
+          this.loadPuzzleByIndex(Number(e.target.value));
+        });
+
+        this.btnMode.addEventListener('click', () => {
+          this.dismissMode = !this.dismissMode;
+          this.selectedCol = null;
+          this.updateModeButton();
+          this.render();
+        });
+
+        this.btnUndo.addEventListener('click', () => {
+          if (this.isAnimating) return;
+          if (this.engine.undo()) {
+            this.selectedCol = null;
+            this.hideModal();
+            this.render();
+          }
+        });
+
+        this.btnReset.addEventListener('click', () => {
+          if (this.isAnimating) return;
+          this.loadPuzzleByIndex(this.currentPuzzleIndex);
+        });
+
+        this.btnLaunch.addEventListener('click', () => {
+          if (this.isAnimating) return;
+          this.runCombatSequence();
+        });
+
+        this.btnToggleRules.addEventListener('click', () => {
+          this.rulesPanel.classList.toggle('hidden');
+        });
+
+        document.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape' && this.selectedCol !== null) {
+            this.selectedCol = null;
+            this.render();
+          }
+        });
+      },
+
+      loadPuzzleByIndex(idx) {
+        this.currentPuzzleIndex = idx;
+        this.puzzleSelectEl.value = idx;
+        this.selectedCol = null;
+        this.isAnimating = false;
+        this.hideModal();
+        this.engine.loadPuzzle(STARTER_PUZZLES[idx]);
+        this.puzzleDescEl.textContent = STARTER_PUZZLES[idx].description;
+        this.render();
+      },
+
+      updateModeButton() {
+        if (this.dismissMode) {
+          this.modeDot.className = 'w-2.5 h-2.5 rounded-full bg-red-400';
+          this.modeLabel.textContent = 'Mode: Dismiss';
+          this.btnMode.classList.add('border-red-500/70', 'bg-red-950/50');
+        } else {
+          this.modeDot.className = 'w-2.5 h-2.5 rounded-full bg-amber-400';
+          this.modeLabel.textContent = 'Mode: Move';
+          this.btnMode.classList.remove('border-red-500/70', 'bg-red-950/50');
+        }
+      },
+
+      showToast(text, colorClass = 'bg-emerald-600 border-emerald-300 text-white') {
+        const el = document.createElement('div');
+        el.className = `px-4 py-2 rounded-xl border font-bold text-sm shadow-xl transition-all duration-300 ${colorClass}`;
+        el.textContent = text;
+        this.toastContainer.appendChild(el);
+        setTimeout(() => {
+          el.style.opacity = '0';
+          el.style.transform = 'translateY(-10px)';
+          setTimeout(() => el.remove(), 300);
+        }, 1800);
+      },
+
+      render() {
+        this.renderEnemyGrid();
+        this.renderPlayerGrid();
+        this.renderHud();
+      },
+
+      renderHud() {
+        this.movesDisplayEl.textContent = this.engine.movesLeft;
+        this.btnUndo.disabled = this.engine.history.length === 0 || this.isAnimating;
+
+        const aliveEnemies = this.engine.countAliveEnemies();
+        this.enemyCountEl.textContent = `${aliveEnemies} ${aliveEnemies === 1 ? 'Enemy' : 'Enemies'}`;
+
+        const formations = this.engine.getAttackFormations();
+        const totalDmg = formations.reduce((sum, f) => sum + f.totalPower, 0);
+        this.formationSummaryEl.textContent =
+          formations.length > 0
+            ? `${formations.length} Formation${formations.length > 1 ? 's' : ''} (${totalDmg} Total DMG)`
+            : '0 Attack Formations';
+
+        // Highlight Launch Attack button when out of moves
+        if (this.engine.movesLeft === 0 && !this.isAnimating) {
+          this.btnLaunch.classList.add('pulse-cta');
+        } else {
+          this.btnLaunch.classList.remove('pulse-cta');
+        }
+      },
+
+      renderEnemyGrid() {
+        this.enemyGridEl.innerHTML = '';
+        for (let r = 0; r < this.engine.ROWS; r++) {
+          for (let c = 0; c < this.engine.COLS; c++) {
+            const cellEl = document.createElement('div');
+            cellEl.className = 'grid-cell enemy-cell';
+            cellEl.dataset.row = r;
+            cellEl.dataset.col = c;
+
+            const enemy = this.engine.enemyGrid[r][c];
+            if (enemy && enemy.hp > 0) {
+              const def = UNIT_TYPES.enemy[enemy.type];
+              cellEl.innerHTML = `
+                <div class="unit-tile ${def.bgClass}" title="${def.name} (${enemy.hp} HP)">
+                  ${def.icon}
+                  <span class="absolute -bottom-1 -right-1 bg-slate-950 border border-red-400 text-red-200 text-[10px] font-extrabold px-1.5 py-0.2 rounded-md shadow">
+                    ${enemy.hp}
+                  </span>
+                </div>
+              `;
+            }
+            this.enemyGridEl.appendChild(cellEl);
+          }
+        }
+      },
+
+      renderPlayerGrid() {
+        this.playerGridEl.innerHTML = '';
+
+        // Precompute pickable row per column
+        const pickableRows = Array.from({ length: this.engine.COLS }, (_, c) =>
+          this.engine.getPickableRow(c)
+        );
+
+        for (let r = 0; r < this.engine.ROWS; r++) {
+          for (let c = 0; c < this.engine.COLS; c++) {
+            const cellEl = document.createElement('div');
+            cellEl.className = 'grid-cell player-cell';
+            cellEl.dataset.row = r;
+            cellEl.dataset.col = c;
+
+            const unit = this.engine.playerGrid[r][c];
+
+            // Highlight valid drop columns when a unit is selected
+            if (this.selectedCol !== null && this.engine.canMoveUnit(this.selectedCol, c)) {
+              cellEl.classList.add('drop-target-col');
+            }
+
+            if (unit) {
+              if (unit.kind === 'idle') {
+                const def = UNIT_TYPES.player[unit.color];
+                const isPickable = !this.dismissMode && this.engine.movesLeft > 0 && pickableRows[c] === r;
+                const isSelected = this.selectedCol === c && pickableRows[c] === r;
+
+                if (isPickable) cellEl.classList.add('pickable');
+                if (this.dismissMode && this.engine.movesLeft > 0) cellEl.classList.add('dismissable');
+                if (isSelected) cellEl.classList.add('selected-unit');
+
+                cellEl.innerHTML = `
+                  <div class="unit-tile ${def.bgClass}" title="${def.name} (${def.baseAtk} ATK)">
+                    ${def.icon}
+                  </div>
+                `;
+              } else if (unit.kind === 'wall') {
+                cellEl.innerHTML = `
+                  <div class="unit-tile wall-tile" title="Defensive Wall">
+                    ${UNIT_TYPES.wallIcon}
+                  </div>
+                `;
+              } else if (unit.kind === 'formation') {
+                const def = UNIT_TYPES.player[unit.color];
+                const linkBadge = unit.linked
+                  ? `<span class="bg-amber-400 text-slate-950 text-[9px] font-black px-1.5 rounded-full uppercase tracking-tighter shadow">LINK</span>`
+                  : `<span class="text-[9px] text-white/80 font-bold uppercase tracking-wider">ATK</span>`;
+
+                cellEl.innerHTML = `
+                  <div class="formation-overlay formation-${unit.color} ${unit.linked ? 'formation-linked' : ''}">
+                    ${linkBadge}
+                    <div class="scale-110">${def.icon}</div>
+                    <span class="bg-slate-950/90 border border-white/40 text-white text-xs font-extrabold px-2 py-0.5 rounded-md shadow">
+                      ${unit.totalPower}
+                    </span>
+                  </div>
+                `;
+              }
+            }
+
+            // Left-click handler
+            cellEl.addEventListener('click', () => this.handlePlayerCellClick(r, c));
+            // Right-click handler (always dismisses idle units)
+            cellEl.addEventListener('contextmenu', (e) => {
+              e.preventDefault();
+              this.handleDismiss(r, c);
+            });
+
+            this.playerGridEl.appendChild(cellEl);
+          }
+        }
+      },
+
+      handlePlayerCellClick(row, col) {
+        if (this.isAnimating) return;
+
+        if (this.dismissMode) {
+          this.handleDismiss(row, col);
+          return;
+        }
+
+        if (this.engine.movesLeft <= 0) {
+          this.showToast('No moves left — click Launch Attack!', 'bg-amber-600 border-amber-300 text-white');
+          return;
+        }
+
+        // If a unit is already selected, try dropping into clicked column
+        if (this.selectedCol !== null) {
+          if (this.selectedCol === col) {
+            this.selectedCol = null;
+            this.render();
+            return;
+          }
+          if (this.engine.canMoveUnit(this.selectedCol, col)) {
+            const res = this.engine.moveUnit(this.selectedCol, col);
+            this.selectedCol = null;
+            this.handleMoveFeedback(res);
+            this.render();
+            return;
+          }
+        }
+
+        // Otherwise, try selecting the back-most idle unit in this column
+        const pickRow = this.engine.getPickableRow(col);
+        if (pickRow !== -1 && pickRow === row) {
+          this.selectedCol = col;
+          this.render();
+        }
+      },
+
+      handleDismiss(row, col) {
+        if (this.isAnimating) return;
+        if (this.engine.movesLeft <= 0) {
+          this.showToast('No moves left — click Launch Attack!', 'bg-amber-600 border-amber-300 text-white');
+          return;
+        }
+        const res = this.engine.dismissUnit(row, col);
+        if (res.ok) {
+          this.selectedCol = null;
+          this.handleMoveFeedback(res);
+          this.render();
+        }
+      },
+
+      handleMoveFeedback(res) {
+        if (res.chainTriggered) {
+          this.showToast('CHAIN! +1 Bonus Move!', 'bg-emerald-600 border-emerald-300 text-white');
+        } else if (res.totalNewFormations > 0 && res.linkColors.length > 0) {
+          this.showToast('LINKED! +3 Power Bonus!', 'bg-amber-500 border-yellow-200 text-slate-950');
+        }
+      },
+
+      async runCombatSequence() {
+        this.isAnimating = true;
+        this.selectedCol = null;
+        this.btnLaunch.classList.remove('pulse-cta');
+        this.btnLaunch.disabled = true;
+
+        // Snapshot before combat so Undo can still restore pre-attack board if player loses
+        this.engine.pushHistory();
+        const result = this.engine.resolveCombat();
+
+        const wrapperRect = document.getElementById('battlefield-wrapper').getBoundingClientRect();
+
+        if (result.events.length === 0) {
+          this.showToast('No Attack Formations ready!', 'bg-slate-700 border-slate-500 text-slate-200');
+        }
+
+        for (const ev of result.events) {
+          const def = UNIT_TYPES.player[ev.color];
+          // Find column X center from player grid cell (row 0, ev.col)
+          const pCell = this.playerGridEl.querySelector(`[data-row="0"][data-col="${ev.col}"]`);
+          const eCellTop = this.enemyGridEl.querySelector(`[data-row="0"][data-col="${ev.col}"]`);
+
+          if (pCell && eCellTop) {
+            const pRect = pCell.getBoundingClientRect();
+            const eRect = eCellTop.getBoundingClientRect();
+            const x = pRect.left + pRect.width / 2 - wrapperRect.left;
+            const topY = eRect.top - wrapperRect.top;
+            const height = pRect.bottom - eRect.top;
+
+            const beam = document.createElement('div');
+            beam.className = 'beam-effect';
+            beam.style.left = `${x}px`;
+            beam.style.top = `${topY}px`;
+            beam.style.height = `${height}px`;
+            beam.style.background = `linear-gradient(180deg, #ffffff 0%, ${def.beamColor} 50%, transparent 100%)`;
+            beam.style.boxShadow = `0 0 18px ${def.beamColor}`;
+            this.fxLayerEl.appendChild(beam);
+            setTimeout(() => beam.remove(), 500);
+          }
+
+          // Show floating damage & shake on hit enemies
+          for (const hit of ev.hits) {
+            const targetCell = this.enemyGridEl.querySelector(`[data-row="${hit.row}"][data-col="${hit.col}"]`);
+            if (targetCell) {
+              targetCell.classList.add('enemy-hit');
+              const tRect = targetCell.getBoundingClientRect();
+              const dmgEl = document.createElement('div');
+              dmgEl.className = 'damage-float';
+              dmgEl.textContent = `-${hit.dmg}`;
+              dmgEl.style.left = `${tRect.left + tRect.width / 2 - wrapperRect.left}px`;
+              dmgEl.style.top = `${tRect.top + tRect.height / 2 - wrapperRect.top}px`;
+              this.fxLayerEl.appendChild(dmgEl);
+              setTimeout(() => dmgEl.remove(), 950);
+            }
+          }
+
+          await new Promise((r) => setTimeout(r, 260));
+        }
+
+        // Re-render updated enemy HP after volley
+        this.render();
+        await new Promise((r) => setTimeout(r, 450));
+
+        this.isAnimating = false;
+        this.btnLaunch.disabled = false;
+
+        if (result.victory) {
+          this.showVictoryModal();
+        } else {
+          this.showDefeatModal(result.remainingEnemies);
+        }
+      },
+
+      showVictoryModal() {
+        const hasNext = this.currentPuzzleIndex < STARTER_PUZZLES.length - 1;
+        this.modalIcon.textContent = '🏆';
+        this.modalTitle.textContent = 'Victory!';
+        this.modalTitle.className = 'font-fantasy text-2xl font-bold mb-2 text-amber-400';
+        this.modalMessage.textContent = 'All enemy forces were wiped out in a single decisive volley!';
+
+        this.modalActions.innerHTML = '';
+
+        const replayBtn = document.createElement('button');
+        replayBtn.className = 'px-4 py-2 rounded-xl bg-slate-800 border border-slate-600 text-slate-200 font-semibold text-sm hover:bg-slate-700';
+        replayBtn.textContent = 'Replay';
+        replayBtn.onclick = () => this.loadPuzzleByIndex(this.currentPuzzleIndex);
+        this.modalActions.appendChild(replayBtn);
+
+        if (hasNext) {
+          const nextBtn = document.createElement('button');
+          nextBtn.className = 'btn-primary px-5 py-2 rounded-xl text-slate-950 font-bold text-sm';
+          nextBtn.textContent = 'Next Puzzle →';
+          nextBtn.onclick = () => this.loadPuzzleByIndex(this.currentPuzzleIndex + 1);
+          this.modalActions.appendChild(nextBtn);
+        }
+
+        this.modal.classList.remove('hidden');
+        this.modal.classList.add('flex');
+      },
+
+      showDefeatModal(remaining) {
+        this.modalIcon.textContent = '⚔️';
+        this.modalTitle.textContent = 'Try Again';
+        this.modalTitle.className = 'font-fantasy text-2xl font-bold mb-2 text-red-400';
+        this.modalMessage.textContent = `${remaining} ${remaining === 1 ? 'enemy' : 'enemies'} survived the attack. Undo to adjust your formations or reset the puzzle.`;
+
+        this.modalActions.innerHTML = '';
+
+        const undoBtn = document.createElement('button');
+        undoBtn.className = 'px-4 py-2 rounded-xl bg-slate-800 border border-slate-600 text-slate-200 font-semibold text-sm hover:bg-slate-700';
+        undoBtn.textContent = 'Undo Attack';
+        undoBtn.onclick = () => {
+          this.engine.undo();
+          this.hideModal();
+          this.render();
+        };
+        this.modalActions.appendChild(undoBtn);
+
+        const resetBtn = document.createElement('button');
+        resetBtn.className = 'btn-primary px-5 py-2 rounded-xl text-slate-950 font-bold text-sm';
+        resetBtn.textContent = 'Reset Puzzle';
+        resetBtn.onclick = () => this.loadPuzzleByIndex(this.currentPuzzleIndex);
+        this.modalActions.appendChild(resetBtn);
+
+        this.modal.classList.remove('hidden');
+        this.modal.classList.add('flex');
+      },
+
+      hideModal() {
+        this.modal.classList.add('hidden');
+        this.modal.classList.remove('flex');
+      }
+    };
+
+    window.onload = () => {
+      UI.init();
+    };
+  </script>
+</body>
+</html>
