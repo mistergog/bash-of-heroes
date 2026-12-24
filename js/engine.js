@@ -483,7 +483,7 @@ export function countEnemies(enemyGrid) {
   let count = 0;
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
-      if (enemyGrid[r][c]) count++;
+      if (enemyGrid[r][c] && !enemyGrid[r][c].isWall) count++;
     }
   }
   return count;

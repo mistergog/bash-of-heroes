@@ -61,6 +61,48 @@ const STARTER_PUZZLES = [
       [5,6,{ hp: 14, atk: 6, timer: 2 }]
     ],
     { mode: "battle", movesPerTurn: 3, playerHp: 50, enemyHp: 50 }
+  ),
+  buildPuzzle(
+    "8. Over the Ramparts",
+    1,
+    [[0,3,"B"],[1,3,"R"],[2,3,"B"],[3,3,"B"]],
+    [[5,3,{ hp: 25, isWall: true }],[4,3,9]]
+  ),
+  buildPuzzle(
+    "9. Breach the Gate",
+    1,
+    [[0,3,"RE"],[2,3,"R"],[0,4,"R"]],
+    [[5,3,{ hp: 30, isWall: true }],[4,3,2]]
+  ),
+  buildPuzzle(
+    "10. Emerald Cascade",
+    1,
+    [
+      [0,1,"G"],[1,1,"G"],[2,1,"B"],[3,1,"G"],
+      [0,3,"G"],[1,3,"G"],[2,3,"R"],[3,3,"G"],
+      [0,5,"G"],[1,5,"G"],
+      [0,6,"G"]
+    ],
+    [[5,1,20],[5,3,20],[5,5,20]]
+  ),
+  buildPuzzle(
+    "11. Hold the Line (Battle Mode)",
+    3,
+    [
+      [0,0,"B"],[1,0,"B"],
+      [0,1,"R"],[1,1,"R"],
+      [0,2,"R"],[1,2,"B"],
+      [0,3,"B"],
+      [0,4,"BE"],[2,4,"B"],
+      [0,5,"GE"],[2,5,"G"],
+      [0,6,"G"],[1,6,"R"],
+      [0,7,"R"],[1,7,"R"]
+    ],
+    [
+      [5,2,{ hp: 15, atk: 12, timer: 2 }],
+      [5,5,{ hp: 15, atk: 12, timer: 2 }]
+    ],
+    { mode: "battle", movesPerTurn: 3, playerHp: 20, enemyHp: 35 }
   )
 ];
 
