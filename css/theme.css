@@ -310,6 +310,12 @@ body {
   user-select: none;
 }
 
+body[data-style="pixel"] .unit .unit-art,
+body[data-style="pixel"] .unit .token-img {
+  image-rendering: pixelated;
+  border-radius: 2px;
+}
+
 body[data-style]:not([data-style="classic"]) .unit.has-art {
   background: transparent;
   border: none;
