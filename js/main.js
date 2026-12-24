@@ -468,6 +468,243 @@ function pulseNewlyLocked(prevPlayer, nextPlayer) {
   return firstWallCell;
 }
 
+function prefersReducedMotion() {
+  try {
+    return Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+  } catch {
+    return false;
+  }
+}
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+
+function svgEl(tag, attrs = {}, durMs = 320) {
+  if (!document.createElementNS) return null;
+  const el = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") el.setAttribute("class", v);
+    else el.setAttribute(k, String(v));
+  }
+  const scaled = Math.max(90, Math.round(durMs * speedFactor()));
+  el.style.setProperty("--vfx-dur", `${scaled}ms`);
+  return el;
+}
+
+function getStageCellCenter(gridEl, r, c) {
+  const stage = $("battlefield-stage");
+  const cell = getCellEl(gridEl, r, c);
+  if (!stage || !cell || !stage.getBoundingClientRect || !cell.getBoundingClientRect) return null;
+  const sr = stage.getBoundingClientRect();
+  const cr = cell.getBoundingClientRect();
+  if (!cr.width && !cr.height) return null;
+  return {
+    x: cr.left - sr.left + cr.width / 2,
+    y: cr.top - sr.top + cr.height / 2,
+    size: cr.width || 48
+  };
+}
+
+function addVfxNode(node, lifetimeMs = 360) {
+  const layer = $("vfx-layer");
+  if (!layer || !node) return;
+  layer.appendChild(node);
+  setTimeout(() => node.remove?.(), Math.max(100, Math.round(lifetimeMs * speedFactor())));
+}
+
+function triggerClassPulse(el, cls, ms = 360) {
+  if (!el) return;
+  el.classList.remove(cls);
+  el.getBoundingClientRect?.();
+  el.classList.add(cls);
+  setTimeout(() => el.classList.remove(cls), Math.max(100, Math.round(ms * speedFactor())));
+}
+
+async function playVolleyVfx(step) {
+  if (prefersReducedMotion()) return;
+  const layer = $("vfx-layer");
+  if (!layer || !document.createElementNS) return;
+
+  const pGrid = $("player-grid");
+  const eGrid = $("enemy-grid");
+  const typeId = step.typeId;
+  const impacts = step.impactCells || [{ r: ROWS - 1, c: step.col, isHero: false }];
+
+  // Emerald Lancer (G): flash link tether lines before launch
+  if (typeId === "G" && step.linkedHeads?.length) {
+    const src = getStageCellCenter(pGrid, step.row ?? 0, step.col);
+    if (src) {
+      step.linkedHeads.forEach((h) => {
+        const dst = getStageCellCenter(pGrid, h.r, h.c);
+        if (!dst) return;
+        addVfxNode(svgEl("line", {
+          x1: src.x, y1: src.y, x2: dst.x, y2: dst.y, class: "vfx-tether"
+        }, 200), 220);
+      });
+      await delay(110);
+    }
+  }
+
+  // Crimson Dragon (RC): horizontal Firebreath wave across frontmost occupied row first
+  if (typeId === "RC" && step.firebreathRow >= 0) {
+    const leftPt = getStageCellCenter(eGrid, step.firebreathRow, 0);
+    const rightPt = getStageCellCenter(eGrid, step.firebreathRow, COLS - 1);
+    if (leftPt && rightPt) {
+      const h = leftPt.size * 0.62;
+      const g = svgEl("g", { class: "vfx-flame-wave" }, 320);
+      const x0 = leftPt.x - leftPt.size * 0.45;
+      const w = (rightPt.x - leftPt.x) + leftPt.size * 0.9;
+      const y0 = leftPt.y - h / 2;
+      g.appendChild(svgEl("rect", { x: x0, y: y0, width: w, height: h, rx: h / 2, fill: "rgba(255, 118, 36, 0.55)" }, 320));
+      g.appendChild(svgEl("rect", { x: x0 + 6, y: y0 + h * 0.22, width: Math.max(10, w - 12), height: h * 0.56, rx: h * 0.28, fill: "rgba(255, 224, 112, 0.85)" }, 320));
+      for (let i = 0; i < 6; i++) {
+        const ex = x0 + (w * (i + 0.5)) / 6;
+        const ey = leftPt.y + (i % 2 === 0 ? -h * 0.25 : h * 0.22);
+        g.appendChild(svgEl("circle", { cx: ex, cy: ey, r: 4, fill: "#fff3b0" }, 320));
+      }
+      addVfxNode(g, 350);
+      await delay(110);
+    }
+  }
+
+  // Per-lane attack VFX
+  for (const imp of impacts) {
+    const src = getStageCellCenter(pGrid, step.row ?? 0, imp.c);
+    const dst = getStageCellCenter(eGrid, imp.r, imp.c);
+    if (!src || !dst) continue;
+    const sz = dst.size;
+
+    if (typeId === "R") {
+      // Crisp crimson half-moon slash arc + subtle impact micro-shake
+      const r = sz * 0.52;
+      const d = `M ${dst.x - r} ${dst.y + r * 0.35} Q ${dst.x} ${dst.y - r * 1.15} ${dst.x + r} ${dst.y + r * 0.35}`;
+      addVfxNode(svgEl("path", { d, class: "vfx-slash", stroke: "#e8423a", "stroke-width": 7 }, 260), 290);
+      addVfxNode(svgEl("path", { d, class: "vfx-slash", stroke: "#fff2cc", "stroke-width": 2.5 }, 260), 290);
+      triggerClassPulse(eGrid, "vfx-micro-shake", 220);
+    } else if (typeId === "RE") {
+      // Wider, brighter double-arc heavy cleave
+      const r1 = sz * 0.72;
+      const r2 = sz * 0.52;
+      const d1 = `M ${dst.x - r1} ${dst.y + r1 * 0.45} Q ${dst.x} ${dst.y - r1 * 1.25} ${dst.x + r1} ${dst.y + r1 * 0.45}`;
+      const d2 = `M ${dst.x - r2} ${dst.y + r2 * 0.6} Q ${dst.x} ${dst.y - r2 * 0.8} ${dst.x + r2} ${dst.y + r2 * 0.6}`;
+      addVfxNode(svgEl("path", { d: d1, class: "vfx-slash", stroke: "#ff5a36", "stroke-width": 8 }, 310), 340);
+      addVfxNode(svgEl("path", { d: d2, class: "vfx-slash", stroke: "#ffd56b", "stroke-width": 4.5 }, 310), 340);
+      triggerClassPulse(eGrid, "vfx-micro-shake", 240);
+    } else if (typeId === "RC") {
+      // Twin-lane Dragon impact bursts after Firebreath sweep
+      const r = sz * 0.55;
+      const d = `M ${dst.x - r} ${dst.y + r * 0.4} Q ${dst.x} ${dst.y - r} ${dst.x + r} ${dst.y + r * 0.4}`;
+      addVfxNode(svgEl("path", { d, class: "vfx-slash", stroke: "#ff6b2b", "stroke-width": 8 }, 270), 300);
+      addVfxNode(svgEl("circle", { cx: dst.x, cy: dst.y, r: sz * 0.34, fill: "rgba(255, 200, 82, 0.7)", class: "vfx-shatter" }, 270), 300);
+      triggerClassPulse(eGrid, "vfx-micro-shake", 240);
+    } else if (typeId === "B") {
+      // Parabolic arrow arc scaling up at apex to fly over walls
+      const midX = (src.x + dst.x) / 2 + sz * 0.32;
+      const midY = (src.y + dst.y) / 2 - sz * 0.35;
+      const pathStr = `M ${src.x} ${src.y} Q ${midX} ${midY} ${dst.x} ${dst.y}`;
+      addVfxNode(svgEl("path", { d: pathStr, class: "vfx-arc-trail", stroke: "rgba(122, 198, 255, 0.7)", "stroke-width": 2.5, "stroke-dasharray": "6 5" }, 310), 340);
+      const arrow = svgEl("g", { class: "vfx-arc-proj" }, 310);
+      arrow.style.offsetPath = `path("${pathStr}")`;
+      arrow.appendChild(svgEl("polygon", { points: "10,0 -8,-4 -4,0 -8,4", fill: "#eef7ff", stroke: "#2c6cb0", "stroke-width": 1.6 }, 310));
+      addVfxNode(arrow, 340);
+    } else if (typeId === "BE") {
+      // High-arc glowing blue arcane bolt
+      const midX = (src.x + dst.x) / 2 - sz * 0.36;
+      const midY = (src.y + dst.y) / 2 - sz * 0.42;
+      const pathStr = `M ${src.x} ${src.y} Q ${midX} ${midY} ${dst.x} ${dst.y}`;
+      addVfxNode(svgEl("path", { d: pathStr, class: "vfx-arc-trail", stroke: "rgba(96, 196, 255, 0.85)", "stroke-width": 4 }, 320), 350);
+      const orb = svgEl("g", { class: "vfx-arc-proj" }, 320);
+      orb.style.offsetPath = `path("${pathStr}")`;
+      orb.appendChild(svgEl("circle", { cx: 0, cy: 0, r: 7, fill: "#5ec8ff", opacity: 0.7 }, 320));
+      orb.appendChild(svgEl("circle", { cx: 0, cy: 0, r: 3.8, fill: "#ffffff" }, 320));
+      addVfxNode(orb, 350);
+    } else if (typeId === "BC") {
+      // Twin golden-blue sky-lances arcing down onto both lanes
+      const topY = Math.max(4, dst.y - sz * 2.2);
+      const g = svgEl("g", { class: "vfx-sky-lance" }, 320);
+      g.appendChild(svgEl("line", { x1: dst.x, y1: topY, x2: dst.x, y2: dst.y + sz * 0.25, stroke: "#68bfff", "stroke-width": 7, "stroke-linecap": "round" }, 320));
+      g.appendChild(svgEl("line", { x1: dst.x, y1: topY + 6, x2: dst.x, y2: dst.y + sz * 0.25, stroke: "#fff3b0", "stroke-width": 3, "stroke-linecap": "round" }, 320));
+      g.appendChild(svgEl("circle", { cx: dst.x, cy: dst.y, r: sz * 0.3, fill: "rgba(255, 232, 138, 0.65)" }, 320));
+      addVfxNode(g, 350);
+    } else if (typeId === "G") {
+      // Fast, straight emerald piercing thrust
+      const d = `M ${src.x} ${src.y} L ${dst.x} ${dst.y}`;
+      addVfxNode(svgEl("path", { d, class: "vfx-thrust", stroke: "#38c963", "stroke-width": 7 }, 250), 280);
+      addVfxNode(svgEl("path", { d, class: "vfx-thrust", stroke: "#d9ffe3", "stroke-width": 2.5 }, 250), 280);
+    } else if (typeId === "GE") {
+      // Rapid wind-streak dive swoop down the lane
+      const dx = sz * 0.26;
+      const d1 = `M ${src.x - dx} ${src.y} Q ${src.x + dx} ${(src.y + dst.y) / 2} ${dst.x - dx * 0.4} ${dst.y}`;
+      const d2 = `M ${src.x} ${src.y} Q ${src.x - dx * 0.8} ${(src.y + dst.y) / 2} ${dst.x} ${dst.y}`;
+      const d3 = `M ${src.x + dx} ${src.y} Q ${src.x + dx * 1.1} ${(src.y + dst.y) / 2} ${dst.x + dx * 0.4} ${dst.y}`;
+      addVfxNode(svgEl("path", { d: d1, class: "vfx-wind", stroke: "#5ee39a", "stroke-width": 4.5 }, 260), 290);
+      addVfxNode(svgEl("path", { d: d2, class: "vfx-wind", stroke: "#e6fff0", "stroke-width": 3 }, 260), 290);
+      addVfxNode(svgEl("path", { d: d3, class: "vfx-wind", stroke: "#2da656", "stroke-width": 4 }, 260), 290);
+    } else if (typeId === "GC") {
+      // Jagged green/brown root spikes erupting up both lanes
+      const stepsN = 5;
+      const pts = [];
+      for (let i = 0; i <= stepsN; i++) {
+        const t = i / stepsN;
+        const px = src.x + (i === 0 || i === stepsN ? 0 : (i % 2 === 1 ? -sz * 0.24 : sz * 0.24));
+        const py = src.y + (dst.y - src.y) * t;
+        pts.push(`${i === 0 ? "M" : "L"} ${px} ${py}`);
+      }
+      const d = pts.join(" ");
+      addVfxNode(svgEl("path", { d, class: "vfx-root", stroke: "#6e4726", "stroke-width": 8 }, 330), 360);
+      addVfxNode(svgEl("path", { d, class: "vfx-root", stroke: "#48c768", "stroke-width": 4 }, 330), 360);
+    }
+  }
+
+  // Trait-specific impact & buff highlights
+  if (typeId === "RE" && step.wallShatterCells?.length) {
+    step.wallShatterCells.forEach((wc) => {
+      const pt = getStageCellCenter(eGrid, wc.r, wc.c);
+      if (!pt) return;
+      const g = svgEl("g", { class: "vfx-shatter" }, 300);
+      const r = pt.size * 0.48;
+      for (let a = 0; a < 8; a++) {
+        const rad = (a * Math.PI) / 4;
+        g.appendChild(svgEl("line", {
+          x1: pt.x + Math.cos(rad) * (r * 0.25),
+          y1: pt.y + Math.sin(rad) * (r * 0.25),
+          x2: pt.x + Math.cos(rad) * r,
+          y2: pt.y + Math.sin(rad) * r,
+          stroke: a % 2 === 0 ? "#ffd56b" : "#ff9b26",
+          "stroke-width": 3.5,
+          "stroke-linecap": "round"
+        }, 300));
+      }
+      addVfxNode(g, 330);
+      spawnCallout(eGrid, wc.r, wc.c, "1.5×", "gold");
+    });
+  }
+
+  if (typeId === "BE" && step.snipedCells?.length) {
+    step.snipedCells.forEach((sc) => {
+      const pt = getStageCellCenter(eGrid, sc.r, sc.c);
+      if (pt) {
+        const g = svgEl("g", { class: "vfx-frost-ring" }, 320);
+        g.appendChild(svgEl("circle", { cx: pt.x, cy: pt.y, r: pt.size * 0.42, stroke: "#62caff", "stroke-width": 4 }, 320));
+        g.appendChild(svgEl("circle", { cx: pt.x, cy: pt.y, r: pt.size * 0.26, stroke: "#d9f4ff", "stroke-width": 2, "stroke-dasharray": "4 3" }, 320));
+        addVfxNode(g, 350);
+      }
+      spawnCallout(eGrid, sc.r, sc.c, "+1⏳", "blue");
+    });
+  }
+
+  if (typeId === "BC" && step.snapshot?.mode === "battle") {
+    triggerClassPulse($("player-hp-wrap"), "vfx-heal-shimmer", 400);
+  }
+
+  if (typeId === "GC" && step.fortifiedWallCells?.length) {
+    step.fortifiedWallCells.forEach((wc) => {
+      const unitEl = getCellEl(pGrid, wc.r, wc.c)?.querySelector(".unit");
+      triggerClassPulse(unitEl, "vfx-wall-glow", 380);
+      spawnCallout(pGrid, wc.r, wc.c, "+5", "green");
+    });
+  }
+}
+
 async function playSteps(steps, preSnapshot) {
   isAnimating = true;
   let prev = preSnapshot;
@@ -481,9 +718,12 @@ async function playSteps(steps, preSnapshot) {
           }
         }
       }
+      await playVolleyVfx(step);
       if (step.healed > 0) spawnCallout($("player-grid"), 0, step.col, `+${step.healed} HP`, "green");
-      if (step.fortifiedCount > 0) spawnCallout($("player-grid"), 0, step.col, "WALLS +5", "blue");
-      await delay(180);
+      if (step.fortifiedCount > 0 && !step.fortifiedWallCells?.length) {
+        spawnCallout($("player-grid"), 0, step.col, "WALLS +5", "blue");
+      }
+      await delay(170);
 
       for (let er = 0; er < ROWS; er++) {
         for (let ec = 0; ec < COLS; ec++) {
@@ -502,10 +742,10 @@ async function playSteps(steps, preSnapshot) {
       }
       setToast(step.text);
       logEvent(step.text);
-      await delay(260);
+      await delay(230);
 
       render(step.snapshot);
-      await delay(240);
+      await delay(180);
       prev = step.snapshot;
       continue;
     }

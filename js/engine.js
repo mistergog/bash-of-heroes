@@ -636,6 +636,19 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
       const isArcaneSnipe = trait === "arcane_snipe";
       const traitNotes = [];
 
+      // Collect linked same-color heads (for Emerald Lancer Link Mastery VFX)
+      const linkedHeads = [];
+      if (trait === "link_mastery") {
+        for (let lr = 0; lr < ROWS; lr++) {
+          for (let lc = 0; lc < COLS; lc++) {
+            const lu = state.player[lr][lc];
+            if (lu && lu.state === "attack" && lu.isHead && lu.isAnchor && lu.color === u.color && lu.formationId !== u.formationId) {
+              linkedHeads.push({ r: lr, c: lc });
+            }
+          }
+        }
+      }
+
       // Launch traits: Divine Grace (heal), Rootwall (fortify friendly walls), Firebreath (splash front row)
       let healed = 0;
       if (trait === "divine_grace") {
@@ -647,6 +660,7 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
       }
 
       let fortifiedCount = 0;
+      const fortifiedWallCells = [];
       if (trait === "rootwall") {
         for (let wr = 0; wr < ROWS; wr++) {
           for (let wc = 0; wc < COLS; wc++) {
@@ -654,15 +668,18 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
             if (wUnit && wUnit.state === "wall") {
               wUnit.hp = (wUnit.hp || 0) + 5;
               fortifiedCount++;
+              fortifiedWallCells.push({ r: wr, c: wc });
             }
           }
         }
         if (fortifiedCount > 0) traitNotes.push(`Rootwall +5 HP (${fortifiedCount} wall${fortifiedCount === 1 ? "" : "s"})`);
       }
 
+      let firebreathRow = -1;
       if (trait === "firebreath") {
         const frontRow = findFrontmostOccupiedEnemyRow(state.enemy);
         if (frontRow !== -1) {
+          firebreathRow = frontRow;
           let hitCount = 0;
           const splashedUids = new Set();
           for (let ec = 0; ec < COLS; ec++) {
@@ -682,12 +699,16 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
       let snipedCount = 0;
       let brokeWallBonus = false;
       let arcedWall = false;
+      const wallShatterCells = [];
+      const snipedCells = [];
+      const impactCells = [];
 
       lanes.forEach((lane, idx) => {
         let remainingDmg = lanes.length === 2
           ? (idx === 0 ? Math.ceil(u.dmg / 2) : Math.floor(u.dmg / 2))
           : u.dmg;
         const hitUidsInLane = new Set();
+        let laneFirstHit = null;
 
         for (let er = ROWS - 1; er >= 0 && remainingDmg > 0; er--) {
           const cell = state.enemy[er][lane];
@@ -703,9 +724,11 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
           }
 
           if (enemy.uid) hitUidsInLane.add(enemy.uid);
+          if (!laneFirstHit) laneFirstHit = { r: er, c: lane, isHero: false };
 
           if (isShieldbreaker && enemy.isWall) {
             brokeWallBonus = true;
+            wallShatterCells.push({ r: er, c: lane });
             const boosted = Math.floor(remainingDmg * 1.5);
             if (boosted >= enemy.hp) {
               const cost = Math.ceil(enemy.hp / 1.5);
@@ -726,13 +749,16 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
             if (enemy.uid) setEnemyUnitFields(state.enemy, enemy.uid, { timer: nextTimer });
             else enemy.timer = nextTimer;
             snipedCount++;
+            snipedCells.push({ r: er, c: lane });
           }
         }
 
         if (remainingDmg > 0) {
           totalHeroDmg += remainingDmg;
           state.enemyHp = Math.max(0, (state.enemyHp ?? 50) - remainingDmg);
+          if (!laneFirstHit) laneFirstHit = { r: 0, c: lane, isHero: true };
         }
+        impactCells.push(laneFirstHit || { r: ROWS - 1, c: lane, isHero: false });
       });
 
       if (arcedWall) traitNotes.push("Indirect over wall");
@@ -754,7 +780,17 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
 
       steps.push({
         type: "volley",
+        typeId: u.typeId,
+        trait,
+        row: r,
         col: c,
+        lanes,
+        impactCells,
+        firebreathRow,
+        wallShatterCells,
+        snipedCells,
+        linkedHeads,
+        fortifiedWallCells,
         dmg: u.dmg,
         heroDmg: totalHeroDmg,
         healed,

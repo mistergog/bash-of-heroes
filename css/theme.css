@@ -389,11 +389,22 @@ body {
 
 /* Center Battlefield */
 .battlefield-stage {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 0.35rem;
+}
+
+.vfx-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 20;
+  overflow: visible;
 }
 
 .board-header {
@@ -871,4 +882,175 @@ body[data-style]:not([data-style="classic"]) .unit.has-art.enemy-wall .unit-art 
   background: var(--accent-crimson);
   color: #fff;
   font-size: 0.92rem;
+}
+
+/* ==========================================================================
+   Unit-Specific Volley VFX Overlay (SVG/CSS, 250–400ms snappy bursts)
+   ========================================================================== */
+@keyframes vfxMicroShake {
+  0%, 100% { transform: translate(0, 0); }
+  25% { transform: translate(-3px, 1px); }
+  55% { transform: translate(3px, -1px); }
+  80% { transform: translate(-1px, 1px); }
+}
+.vfx-micro-shake { animation: vfxMicroShake 0.22s ease; }
+
+@keyframes vfxHealShimmer {
+  0% { box-shadow: 0 0 0 0 rgba(255, 213, 107, 0); }
+  40% { box-shadow: 0 0 14px 3px rgba(255, 213, 107, 0.95); filter: brightness(1.18); }
+  100% { box-shadow: 0 0 0 0 rgba(255, 213, 107, 0); filter: brightness(1); }
+}
+.vfx-heal-shimmer { animation: vfxHealShimmer 0.4s ease-out; }
+
+@keyframes vfxWallGlow {
+  0% { box-shadow: 0 0 0 0 rgba(86, 214, 118, 0); }
+  40% { box-shadow: 0 0 14px 4px rgba(86, 214, 118, 0.95), inset 0 0 10px rgba(174, 255, 190, 0.8); filter: brightness(1.25); }
+  100% { box-shadow: 0 0 0 0 rgba(86, 214, 118, 0); filter: brightness(1); }
+}
+.vfx-wall-glow { animation: vfxWallGlow 0.38s ease-out; }
+
+@keyframes vfxSlashArc {
+  0% { opacity: 0; stroke-dashoffset: 160; transform: scale(0.82); }
+  30% { opacity: 1; }
+  75% { opacity: 0.95; stroke-dashoffset: 0; transform: scale(1.06); }
+  100% { opacity: 0; stroke-dashoffset: -30; transform: scale(1.12); }
+}
+.vfx-slash {
+  fill: none;
+  stroke-linecap: round;
+  stroke-dasharray: 160;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: vfxSlashArc var(--vfx-dur, 280ms) cubic-bezier(0.2, 0.9, 0.25, 1) forwards;
+}
+
+@keyframes vfxShatterBurst {
+  0% { opacity: 1; transform: scale(0.35) rotate(0deg); }
+  55% { opacity: 1; transform: scale(1.22) rotate(14deg); }
+  100% { opacity: 0; transform: scale(1.55) rotate(24deg); }
+}
+.vfx-shatter {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: vfxShatterBurst var(--vfx-dur, 300ms) ease-out forwards;
+}
+
+@keyframes vfxFlameWave {
+  0% { opacity: 0; transform: scaleX(0.15) scaleY(0.7); }
+  25% { opacity: 0.95; }
+  75% { opacity: 0.9; transform: scaleX(1.04) scaleY(1.08); }
+  100% { opacity: 0; transform: scaleX(1.08) scaleY(0.85); }
+}
+.vfx-flame-wave {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: vfxFlameWave var(--vfx-dur, 320ms) ease-out forwards;
+}
+
+@keyframes vfxArcTrail {
+  0% { opacity: 0; stroke-dashoffset: 420; }
+  35% { opacity: 0.95; }
+  85% { opacity: 0.7; stroke-dashoffset: 0; }
+  100% { opacity: 0; stroke-dashoffset: 0; }
+}
+.vfx-arc-trail {
+  fill: none;
+  stroke-linecap: round;
+  stroke-dasharray: 420;
+  animation: vfxArcTrail var(--vfx-dur, 320ms) ease-out forwards;
+}
+
+@keyframes vfxArcProjectile {
+  0% { opacity: 0.9; offset-distance: 0%; transform: scale(0.85); }
+  48% { opacity: 1; offset-distance: 50%; transform: scale(1.7); }
+  92% { opacity: 1; offset-distance: 100%; transform: scale(0.95); }
+  100% { opacity: 0; offset-distance: 100%; transform: scale(0.6); }
+}
+.vfx-arc-proj {
+  offset-rotate: auto;
+  animation: vfxArcProjectile var(--vfx-dur, 320ms) cubic-bezier(0.32, 0.08, 0.28, 1) forwards;
+}
+
+@keyframes vfxFrostRing {
+  0% { opacity: 0.95; transform: scale(0.3); }
+  65% { opacity: 0.9; transform: scale(1.15); }
+  100% { opacity: 0; transform: scale(1.45); }
+}
+.vfx-frost-ring {
+  fill: none;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: vfxFrostRing var(--vfx-dur, 320ms) ease-out forwards;
+}
+
+@keyframes vfxSkyLance {
+  0% { opacity: 0; transform: translateY(-48px) scaleY(0.6); }
+  35% { opacity: 1; }
+  75% { opacity: 1; transform: translateY(0) scaleY(1.08); }
+  100% { opacity: 0; transform: translateY(6px) scaleY(0.9); }
+}
+.vfx-sky-lance {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  animation: vfxSkyLance var(--vfx-dur, 320ms) cubic-bezier(0.18, 0.9, 0.25, 1) forwards;
+}
+
+@keyframes vfxLinkTether {
+  0% { opacity: 0; stroke-width: 1.5; }
+  35% { opacity: 0.9; stroke-width: 4; }
+  100% { opacity: 0; stroke-width: 1.5; }
+}
+.vfx-tether {
+  fill: none;
+  stroke: #56e37a;
+  stroke-linecap: round;
+  stroke-dasharray: 8 5;
+  animation: vfxLinkTether var(--vfx-dur, 200ms) ease-out forwards;
+}
+
+@keyframes vfxThrust {
+  0% { opacity: 0.95; stroke-dashoffset: 380; }
+  55% { opacity: 1; stroke-dashoffset: 0; }
+  100% { opacity: 0; stroke-dashoffset: -120; }
+}
+.vfx-thrust {
+  fill: none;
+  stroke-linecap: round;
+  stroke-dasharray: 380;
+  animation: vfxThrust var(--vfx-dur, 260ms) cubic-bezier(0.15, 0.92, 0.22, 1) forwards;
+}
+
+@keyframes vfxWindSwoop {
+  0% { opacity: 0; stroke-dashoffset: 340; }
+  30% { opacity: 1; }
+  75% { opacity: 0.9; stroke-dashoffset: 0; }
+  100% { opacity: 0; stroke-dashoffset: -80; }
+}
+.vfx-wind {
+  fill: none;
+  stroke-linecap: round;
+  stroke-dasharray: 340;
+  animation: vfxWindSwoop var(--vfx-dur, 270ms) ease-out forwards;
+}
+
+@keyframes vfxRootErupt {
+  0% { opacity: 0; stroke-dashoffset: 420; }
+  30% { opacity: 1; }
+  75% { opacity: 1; stroke-dashoffset: 0; }
+  100% { opacity: 0; stroke-dashoffset: 0; }
+}
+.vfx-root {
+  fill: none;
+  stroke-linejoin: miter;
+  stroke-linecap: round;
+  stroke-dasharray: 420;
+  animation: vfxRootErupt var(--vfx-dur, 330ms) cubic-bezier(0.22, 0.85, 0.25, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vfx-layer { display: none !important; }
+  .vfx-micro-shake, .vfx-heal-shimmer, .vfx-wall-glow,
+  .anim-lock, .anim-spawn, .anim-lunge, .anim-lunge-down, .anim-hit {
+    animation: none !important;
+  }
 }
