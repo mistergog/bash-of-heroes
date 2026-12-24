@@ -327,6 +327,11 @@ function checkFusion(state, steps) {
       steps.push({
         type: "fusion",
         col: c,
+        frontRow: front.headRow,
+        rearRow: rear.headRow,
+        frontFormationId: front.formationId,
+        rearFormationId: rear.formationId,
+        fusionCount: newFusionCount,
         color: front.color,
         snapshot: cloneState(state),
         text: `FUSION x${newFusionCount}! ${UNIT_TYPES[front.typeId].name} merged in Col ${c + 1}!`

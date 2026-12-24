@@ -192,6 +192,11 @@ let animSpeed = "normal";
 let artStyle = "classic";
 let uiTheme = "light";
 let isAnimating = false;
+let activeAnimKind = null; // null | "board" | "combat"
+let animRunId = 0;
+let skipCombatDelay = false;
+const activeAnimTimers = new Set();
+let pendingStepLogs = [];
 let selectedUid = null;
 let activeBrush = "R";
 let activeStarterIndex = 0;
@@ -206,8 +211,68 @@ function speedFactor() {
   return animSpeed === "fast" ? 0.4 : 1;
 }
 
-function delay(ms) {
-  return new Promise((res) => setTimeout(res, Math.round(ms * speedFactor())));
+function delay(ms, runId = animRunId) {
+  if (runId !== animRunId) return Promise.resolve();
+  if (activeAnimKind === "combat" && skipCombatDelay) return Promise.resolve();
+  const dur = Math.round(ms * speedFactor());
+  if (dur <= 0) return Promise.resolve();
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      activeAnimTimers.delete(entry);
+      resolve();
+    };
+    const timerId = setTimeout(finish, dur);
+    const entry = { timerId, finish };
+    activeAnimTimers.add(entry);
+  });
+}
+
+function accelerateCombat() {
+  if (activeAnimKind !== "combat") return;
+  skipCombatDelay = true;
+  for (const entry of [...activeAnimTimers]) {
+    clearTimeout(entry.timerId);
+    entry.finish();
+  }
+  activeAnimTimers.clear();
+}
+
+/**
+ * Immediately cancels any active non-combat FLIP/formation animation & timers,
+ * flushes unlogged step text to the Battle Log, clears transient VFX, and snaps
+ * the DOM cleanly to the authoritative `state`.
+ */
+function flushAnimations() {
+  if (activeAnimKind === "combat") return false;
+  animRunId++;
+  for (const entry of [...activeAnimTimers]) {
+    clearTimeout(entry.timerId);
+    entry.finish();
+  }
+  activeAnimTimers.clear();
+
+  if (pendingStepLogs.length) {
+    let lastText = "";
+    for (const txt of pendingStepLogs) {
+      if (txt) {
+        logEvent(txt);
+        lastText = txt;
+      }
+    }
+    if (lastText) setToast(lastText);
+    pendingStepLogs = [];
+  }
+
+  const vfx = $("vfx-layer");
+  if (vfx) vfx.innerHTML = "";
+  activeAnimKind = null;
+  isAnimating = false;
+  skipCombatDelay = false;
+  render(state);
+  return true;
 }
 
 function logEvent(text) {
@@ -775,11 +840,166 @@ async function playVolleyVfx(step) {
   }
 }
 
-async function playSteps(steps, preSnapshot) {
+const LINK_COLORS = {
+  R: { glow: "rgba(232, 66, 58, 0.72)", core: "#ff9e96" },
+  B: { glow: "rgba(56, 152, 236, 0.75)", core: "#a8dcff" },
+  G: { glow: "rgba(58, 206, 98, 0.78)", core: "#b8ffca" }
+};
+
+function playLinkFeedback(snapshot, color) {
+  if (prefersReducedMotion()) return;
+  const pGrid = $("player-grid");
+  const linkedHeads = [];
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const u = snapshot.player[r][c];
+      if (u && u.state === "attack" && u.isHead && u.isAnchor && u.color === color) {
+        linkedHeads.push({ r, c, formationId: u.formationId, typeId: u.typeId });
+      }
+    }
+  }
+  if (linkedHeads.length < 2) return;
+
+  linkedHeads.sort((a, b) => a.c - b.c || a.r - b.r);
+  const palette = LINK_COLORS[color] || LINK_COLORS.G;
+
+  // Draw glowing color-coded SVG energy tethers connecting all linked formations (~350ms)
+  for (let i = 0; i < linkedHeads.length - 1; i++) {
+    const a = getStageCellCenter(pGrid, linkedHeads[i].r, linkedHeads[i].c);
+    const b = getStageCellCenter(pGrid, linkedHeads[i + 1].r, linkedHeads[i + 1].c);
+    if (!a || !b) continue;
+    addVfxNode(svgEl("line", {
+      x1: a.x, y1: a.y, x2: b.x, y2: b.y,
+      class: "vfx-link-line", stroke: palette.glow, "stroke-width": 8
+    }, 350), 370);
+    addVfxNode(svgEl("line", {
+      x1: a.x, y1: a.y, x2: b.x, y2: b.y,
+      class: "vfx-link-line", stroke: palette.core, "stroke-width": 2.6
+    }, 350), 370);
+  }
+
+  // Synchronized micro-hop & DMG badge bulge across all linked formations
+  const fids = new Set(linkedHeads.map((h) => h.formationId));
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const u = snapshot.player[r][c];
+      if (!u || !fids.has(u.formationId)) continue;
+      const unitEl = getCellEl(pGrid, r, c)?.querySelector(".unit");
+      if (!unitEl) continue;
+      triggerClassPulse(unitEl, "anim-link-hop", 280);
+      if (u.isHead) {
+        const dmgBadge = unitEl.querySelector(".badge-top");
+        triggerClassPulse(dmgBadge, "anim-badge-bulge", 260);
+      }
+    }
+  }
+
+  const head = linkedHeads[linkedHeads.length - 1];
+  const bonus = UNIT_TYPES[head.typeId]?.trait === "link_mastery" ? "+5 LINK!" : "+3 LINK!";
+  spawnCallout(pGrid, head.r, head.c, bonus, color === "G" ? "green" : color === "B" ? "blue" : "gold");
+}
+
+async function playFusionSequence(step, prev, myRunId) {
+  const pGrid = $("player-grid");
+  const reduced = prefersReducedMotion();
+
+  if (!reduced && step.frontRow != null && step.rearRow != null) {
+    // Beat 1: Magnetic Pull (~160ms) — rear accelerates ease-in into front, front does anticipation squash
+    const frontEl = getCellEl(pGrid, step.frontRow, step.col)?.querySelector(".unit");
+    const rearEl = getCellEl(pGrid, step.rearRow, step.col)?.querySelector(".unit");
+    if (frontEl && rearEl && frontEl.getBoundingClientRect && rearEl.getBoundingClientRect) {
+      const frontRect = frontEl.getBoundingClientRect();
+      const rearRect = rearEl.getBoundingClientRect();
+      const dy = frontRect.top - rearRect.top;
+      const pullMs = Math.max(50, Math.round(160 * speedFactor()));
+
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const u = prev.player[r][c];
+          if (!u) continue;
+          const el = getCellEl(pGrid, r, c)?.querySelector(".unit");
+          if (!el) continue;
+          if (u.formationId === step.frontFormationId) {
+            el.style.setProperty?.("--vfx-dur", `${pullMs}ms`);
+            el.classList.add("anim-fuse-squash");
+          } else if (u.formationId === step.rearFormationId) {
+            el.style.transition = `transform ${pullMs}ms cubic-bezier(0.55, 0.05, 0.9, 0.25)`;
+            el.style.transform = `translateY(${dy}px) scale(0.92)`;
+            el.style.zIndex = "5";
+          }
+        }
+      }
+      await delay(160, myRunId);
+      if (myRunId !== animRunId) return;
+    }
+  }
+
+  // Commit merged formation snapshot (FLIP-sliding any other tiles that shifted)
+  const beforeRects = capturePlayerRects();
+  render(step.snapshot);
+  animateFlipSlides(beforeRects);
+
+  const mergedUnits = [];
+  let headRow = step.frontRow ?? 0;
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const u = step.snapshot.player[r][c];
+      if (!u) continue;
+      if (step.frontFormationId ? u.formationId === step.frontFormationId : (c === step.col && u.state === "attack")) {
+        const el = getCellEl(pGrid, r, c)?.querySelector(".unit");
+        if (el) mergedUnits.push({ el, isHead: u.isHead, r, c });
+        if (u.isHead && u.isAnchor) headRow = r;
+      }
+    }
+  }
+
+  if (!reduced) {
+    // Beat 2: Invert Flash (~90ms) + expanding shockwave ring in VFX overlay
+    mergedUnits.forEach(({ el }) => el.classList.add("anim-fuse-invert"));
+    const center = getStageCellCenter(pGrid, headRow, step.col);
+    if (center) {
+      addVfxNode(svgEl("circle", {
+        cx: center.x, cy: center.y, r: center.size * 0.52,
+        class: "vfx-fuse-ring", stroke: "#fff4b8"
+      }, 240), 260);
+      addVfxNode(svgEl("circle", {
+        cx: center.x, cy: center.y, r: center.size * 0.36,
+        class: "vfx-fuse-ring", stroke: "#ffae2b"
+      }, 210), 230);
+    }
+    await delay(90, myRunId);
+    if (myRunId !== animRunId) return;
+    mergedUnits.forEach(({ el }) => el.classList.remove("anim-fuse-invert"));
+
+    // Beat 3: Power/Damage Bulge (~200ms) — formation pops, DMG & 2x badges bulge
+    mergedUnits.forEach(({ el, isHead }) => {
+      triggerClassPulse(el, "anim-fuse-pop", 220);
+      if (isHead) {
+        triggerClassPulse(el.querySelector(".badge-top"), "anim-badge-bulge", 240);
+        triggerClassPulse(el.querySelector(".badge-fuse"), "anim-badge-bulge", 240);
+      }
+    });
+  }
+
+  spawnCallout(pGrid, headRow, step.col, "FUSION!", "gold");
+  setToast(step.text);
+  logEvent(step.text);
+  await delay(reduced ? 160 : 200, myRunId);
+}
+
+async function playSteps(steps, preSnapshot, kind = "board") {
+  const myRunId = ++animRunId;
+  activeAnimKind = kind;
   isAnimating = true;
+  skipCombatDelay = false;
+  pendingStepLogs = steps.map((s) => s.text || "");
   let prev = preSnapshot;
 
-  for (const step of steps) {
+  for (let i = 0; i < steps.length; i++) {
+    if (myRunId !== animRunId) return;
+    const step = steps[i];
+    pendingStepLogs = steps.slice(i + 1).map((s) => s.text || "");
+
     if (step.type === "volley") {
       for (let r = 0; r < ROWS; r++) {
         for (let c = 0; c < COLS; c++) {
@@ -789,11 +1009,13 @@ async function playSteps(steps, preSnapshot) {
         }
       }
       await playVolleyVfx(step);
+      if (myRunId !== animRunId) return;
       if (step.healed > 0) spawnCallout($("player-grid"), 0, step.col, `+${step.healed} HP`, "green");
       if (step.fortifiedCount > 0 && !step.fortifiedWallCells?.length) {
         spawnCallout($("player-grid"), 0, step.col, "WALLS +5", "blue");
       }
-      await delay(170);
+      await delay(170, myRunId);
+      if (myRunId !== animRunId) return;
 
       for (let er = 0; er < ROWS; er++) {
         for (let ec = 0; ec < COLS; ec++) {
@@ -812,17 +1034,19 @@ async function playSteps(steps, preSnapshot) {
       }
       setToast(step.text);
       logEvent(step.text);
-      await delay(230);
+      await delay(230, myRunId);
+      if (myRunId !== animRunId) return;
 
       render(step.snapshot);
-      await delay(180);
+      await delay(180, myRunId);
       prev = step.snapshot;
       continue;
     }
 
     if (step.type === "enemy_attack") {
       getCellEl($("enemy-grid"), step.r, step.c)?.querySelector(".unit")?.classList.add("anim-lunge-down");
-      await delay(180);
+      await delay(180, myRunId);
+      if (myRunId !== animRunId) return;
 
       const atkLanes = step.lanes || [step.c];
       for (const laneCol of atkLanes) {
@@ -846,10 +1070,11 @@ async function playSteps(steps, preSnapshot) {
 
       setToast(step.text);
       logEvent(step.text);
-      await delay(260);
+      await delay(260, myRunId);
+      if (myRunId !== animRunId) return;
 
       render(step.snapshot);
-      await delay(240);
+      await delay(240, myRunId);
       prev = step.snapshot;
       continue;
     }
@@ -864,7 +1089,13 @@ async function playSteps(steps, preSnapshot) {
       }
       setToast(step.text);
       logEvent(step.text);
-      await delay(220);
+      await delay(220, myRunId);
+      prev = step.snapshot;
+      continue;
+    }
+
+    if (step.type === "fusion") {
+      await playFusionSequence(step, prev, myRunId);
       prev = step.snapshot;
       continue;
     }
@@ -878,8 +1109,7 @@ async function playSteps(steps, preSnapshot) {
       spawnCallout($("player-grid"), wallCell.r, wallCell.c, "WALL!", "blue");
     } else if (step.type === "attack" && step.col !== undefined) {
       spawnCallout($("player-grid"), 0, step.col, "ATTACK!", "gold");
-    } else if (step.type === "fusion" && step.col !== undefined) {
-      spawnCallout($("player-grid"), 0, step.col, "FUSION!", "gold");
+      playLinkFeedback(step.snapshot, step.color);
     } else if (step.type === "bonus") {
       spawnCallout($("player-grid"), 0, 3, "FREE DELETE +1", "green");
     } else if (step.type === "chain") {
@@ -888,19 +1118,27 @@ async function playSteps(steps, preSnapshot) {
 
     setToast(step.text);
     logEvent(step.text);
-    const stepMs = (step.type === "compact" || step.type === "charge" || step.type === "enemy_tick") ? 280 : 460;
-    await delay(stepMs);
+    const stepMs = (step.type === "compact" || step.type === "charge" || step.type === "enemy_tick") ? 240 : 400;
+    await delay(stepMs, myRunId);
     prev = step.snapshot;
   }
 
-  render(state);
+  if (myRunId !== animRunId) return;
+  pendingStepLogs = [];
+  activeAnimKind = null;
   isAnimating = false;
+  skipCombatDelay = false;
+  render(state);
 }
 
 async function onCellClick(r, c, isEnemy) {
-  if (isAnimating) return;
+  if (activeAnimKind === "combat") {
+    accelerateCombat();
+    return;
+  }
 
   if (mode === "edit") {
+    if (activeAnimKind === "board") flushAnimations();
     if (activeBrush === "erase") {
       const targetGrid = isEnemy ? state.enemy : state.player;
       const target = targetGrid[r][c];
@@ -939,15 +1177,23 @@ async function onCellClick(r, c, isEnemy) {
   if (isEnemy || state.moves <= 0 || state.outcome) return;
 
   if (dismissMode) {
+    if (activeAnimKind === "board") flushAnimations();
     await attemptDismiss(r, c);
     return;
   }
 
+  // Allow selecting a source column even while a non-combat animation is in flight
   if (selectedUid === null) {
     const uid = getBackMostIdleUid(state.player, c);
     if (uid) {
       selectedUid = uid;
-      render();
+      if (activeAnimKind === "board") {
+        const el = $("player-grid").querySelector(`.unit[data-tile-key="${uid}_0_0"]`);
+        if (el) el.classList.add("selected");
+        else flushAnimations();
+      } else {
+        render();
+      }
     }
     return;
   }
@@ -955,15 +1201,24 @@ async function onCellClick(r, c, isEnemy) {
   const info = findUnitAnchorByUid(state.player, selectedUid);
   if (!info) {
     selectedUid = null;
-    render();
+    if (activeAnimKind === "board") flushAnimations();
+    else render();
     return;
   }
 
   if (c >= info.c && c < info.c + info.unit.w) {
+    const prevSel = selectedUid;
     selectedUid = null;
-    render();
+    if (activeAnimKind === "board") {
+      $("player-grid").querySelector(`.unit[data-tile-key="${prevSel}_0_0"]`)?.classList.remove("selected");
+    } else {
+      render();
+    }
     return;
   }
+
+  // Committing a new move: flush any active board animation immediately so zero clicks drop
+  if (activeAnimKind === "board") flushAnimations();
 
   const trial = cloneState(state);
   removeUnitByUid(trial.player, selectedUid);
@@ -983,11 +1238,12 @@ async function onCellClick(r, c, isEnemy) {
   selectedUid = null;
 
   const steps = resolveBoard(state, "move");
-  await playSteps(steps, preSnapshot);
+  await playSteps(steps, preSnapshot, "board");
 }
 
 async function onCellRightClick(r, c, isEnemy) {
-  if (isAnimating) return;
+  if (activeAnimKind === "combat") return;
+  if (activeAnimKind === "board") flushAnimations();
   if (mode === "edit") {
     const targetGrid = isEnemy ? state.enemy : state.player;
     const target = targetGrid[r][c];
@@ -1000,6 +1256,7 @@ async function onCellRightClick(r, c, isEnemy) {
 }
 
 async function attemptDismiss(r, c) {
+  if (activeAnimKind === "board") flushAnimations();
   const u = state.player[r][c];
   if (!u || u.state !== "idle") return;
   const preSnapshot = cloneState(state);
@@ -1008,7 +1265,7 @@ async function attemptDismiss(r, c) {
   state.moves -= 1;
   selectedUid = null;
   const steps = resolveBoard(state, "dismiss");
-  await playSteps(steps, preSnapshot);
+  await playSteps(steps, preSnapshot, "board");
 }
 
 function buildEditorDraft() {
@@ -1064,7 +1321,8 @@ function init() {
   });
 
   $("btn-next-level")?.addEventListener("click", () => {
-    if (isAnimating || activeStarterIndex === null) return;
+    if (activeAnimKind === "combat" || activeStarterIndex === null) return;
+    if (activeAnimKind === "board") flushAnimations();
     const nextIdx = activeStarterIndex + 1;
     if (nextIdx >= STARTER_PUZZLES.length) return;
     sel.value = String(nextIdx);
@@ -1168,7 +1426,9 @@ function init() {
   });
 
   $("btn-reinforce")?.addEventListener("click", async () => {
-    if (isAnimating || !canCallReinforcements(state)) return;
+    if (activeAnimKind === "combat") return;
+    if (activeAnimKind === "board") flushAnimations();
+    if (!canCallReinforcements(state)) return;
     const preSnapshot = cloneState(state);
     history.push(preSnapshot);
     selectedUid = null;
@@ -1177,7 +1437,7 @@ function init() {
       history.pop();
       return;
     }
-    await playSteps(steps, preSnapshot);
+    await playSteps(steps, preSnapshot, "board");
   });
 
   $("btn-speed").addEventListener("click", () => {
@@ -1186,7 +1446,9 @@ function init() {
   });
 
   $("btn-undo").addEventListener("click", () => {
-    if (history.length && !isAnimating) {
+    if (activeAnimKind === "combat") return;
+    if (activeAnimKind === "board") flushAnimations();
+    if (history.length) {
       state = history.pop();
       selectedUid = null;
       setToast("");
@@ -1195,24 +1457,31 @@ function init() {
   });
 
   $("btn-reset").addEventListener("click", () => {
-    if (!isAnimating) loadPuzzle(currentPuzzle, activeStarterIndex);
+    if (activeAnimKind === "combat") return;
+    if (activeAnimKind === "board") flushAnimations();
+    loadPuzzle(currentPuzzle, activeStarterIndex);
   });
 
   $("btn-launch").addEventListener("click", async () => {
-    if (isAnimating || state.outcome) return;
+    if (activeAnimKind === "combat") {
+      accelerateCombat();
+      return;
+    }
+    if (activeAnimKind === "board") flushAnimations();
+    if (state.outcome) return;
     const preSnapshot = cloneState(state);
 
     if (state.mode === "battle") {
       history.push(preSnapshot);
       selectedUid = null;
       const steps = endTurn(state);
-      await playSteps(steps, preSnapshot);
+      await playSteps(steps, preSnapshot, "combat");
       return;
     }
 
     history.push(preSnapshot);
     const steps = resolveVolley(state);
-    await playSteps(steps, preSnapshot);
+    await playSteps(steps, preSnapshot, "combat");
     const remaining = countEnemies(state.enemy);
     if (remaining === 0) {
       state.outcome = "victory";
@@ -1312,6 +1581,21 @@ function setMode(next) {
 }
 
 function loadPuzzle(puzzle, starterIdx = null) {
+  if (activeAnimKind === "board") flushAnimations();
+  else {
+    animRunId++;
+    for (const entry of [...activeAnimTimers]) {
+      clearTimeout(entry.timerId);
+      entry.finish();
+    }
+    activeAnimTimers.clear();
+    pendingStepLogs = [];
+    activeAnimKind = null;
+    isAnimating = false;
+    skipCombatDelay = false;
+    const vfx = $("vfx-layer");
+    if (vfx) vfx.innerHTML = "";
+  }
   activeStarterIndex = starterIdx;
   currentPuzzle = normalizeState(puzzle);
   state = cloneState(currentPuzzle);
