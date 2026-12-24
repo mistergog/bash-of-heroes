@@ -40,8 +40,12 @@ let history = [];
 
 const $ = (id) => document.getElementById(id);
 
+function speedFactor() {
+  return animSpeed === "fast" ? 0.4 : 1;
+}
+
 function delay(ms) {
-  return new Promise((res) => setTimeout(res, animSpeed === "fast" ? ms * 0.35 : ms));
+  return new Promise((res) => setTimeout(res, Math.round(ms * speedFactor())));
 }
 
 function logEvent(text) {
@@ -52,6 +56,57 @@ function logEvent(text) {
 
 function setToast(text) {
   $("status-toast").textContent = text;
+}
+
+function getCellEl(gridEl, r, c) {
+  return gridEl.querySelector(`.cell[data-r="${r}"][data-c="${c}"]`);
+}
+
+function capturePlayerRects() {
+  const map = new Map();
+  $("player-grid").querySelectorAll(".unit[data-tile-key]").forEach((el) => {
+    map.set(el.dataset.tileKey, el.getBoundingClientRect());
+  });
+  return map;
+}
+
+function animateFlipSlides(beforeRects) {
+  const slideMs = Math.round(260 * speedFactor());
+  const moved = [];
+
+  $("player-grid").querySelectorAll(".unit[data-tile-key]").forEach((el) => {
+    const oldRect = beforeRects.get(el.dataset.tileKey);
+    if (!oldRect) return;
+    const newRect = el.getBoundingClientRect();
+    const dx = oldRect.left - newRect.left;
+    const dy = oldRect.top - newRect.top;
+    if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
+      el.style.transition = "none";
+      el.style.transform = `translate(${dx}px, ${dy}px)`;
+      moved.push(el);
+    }
+  });
+
+  if (!moved.length) return;
+  // Force layout so browser commits starting offsets
+  $("player-grid").getBoundingClientRect();
+
+  requestAnimationFrame(() => {
+    moved.forEach((el) => {
+      el.style.transition = `transform ${slideMs}ms cubic-bezier(0.22, 1, 0.36, 1)`;
+      el.style.transform = "";
+    });
+  });
+}
+
+function spawnCallout(gridEl, r, c, text, variant = "gold") {
+  const cell = getCellEl(gridEl, r, c);
+  if (!cell) return;
+  const tag = document.createElement("span");
+  tag.className = `board-callout callout-${variant}`;
+  tag.textContent = text;
+  cell.appendChild(tag);
+  setTimeout(() => tag.remove(), Math.round(950 * speedFactor()));
 }
 
 function render(snapshot = state) {
@@ -80,11 +135,16 @@ function renderGrid(container, grid, isEnemy) {
     for (let c = 0; c < COLS; c++) {
       const cell = document.createElement("div");
       cell.className = `cell ${(r + c) % 2 === 1 ? "alt" : ""}`;
+      cell.dataset.r = r;
+      cell.dataset.c = c;
 
       const u = grid[r][c];
       if (u) {
         const div = document.createElement("div");
         div.className = `unit color-${u.color}`;
+        if (!isEnemy && u.uid) {
+          div.dataset.tileKey = `${u.uid}_${u.dr || 0}_${u.dc || 0}`;
+        }
         if (u.tier === "elite") div.classList.add("tier-elite");
         if (u.tier === "champion") div.classList.add("tier-champion");
         if (u.h > 1) div.classList.add(u.dr === 0 ? "join-bottom" : "join-top");
@@ -95,7 +155,6 @@ function renderGrid(container, grid, isEnemy) {
         if (u.state === "attack" && (u.fusionCount || 1) > 1) div.classList.add("is-fused");
         if (!isEnemy && selectedUid && u.uid === selectedUid) div.classList.add("selected");
 
-        // Show SVG icon on anchor tile (or all tiles for 1x1)
         if (isEnemy || u.state === "wall" || u.isAnchor) {
           div.innerHTML = u.state === "wall" ? WALL_SVG : UNIT_TYPES[u.typeId || u.color].svg;
         } else if (u.tier === "elite" || u.tier === "champion") {
@@ -166,14 +225,99 @@ function renderGrid(container, grid, isEnemy) {
   }
 }
 
-async function playSteps(steps) {
+function pulseNewlyLocked(prevPlayer, nextPlayer) {
+  const prevByUid = new Map();
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const u = prevPlayer[r][c];
+      if (u && u.uid) prevByUid.set(u.uid, u);
+    }
+  }
+
+  let firstWallCell = null;
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const u = nextPlayer[r][c];
+      if (!u || !u.uid) continue;
+      const old = prevByUid.get(u.uid);
+      const becameWall = u.state === "wall" && old?.state !== "wall";
+      const becameAttack = u.state === "attack" && old?.state !== "attack";
+      const fusedUp = (u.fusionCount || 1) > (old?.fusionCount || 1);
+
+      if (becameWall || becameAttack || fusedUp) {
+        const unitEl = getCellEl($("player-grid"), r, c)?.querySelector(".unit");
+        if (unitEl) unitEl.classList.add("anim-lock");
+        if (becameWall && !firstWallCell) firstWallCell = { r, c };
+      }
+    }
+  }
+  return firstWallCell;
+}
+
+async function playSteps(steps, preSnapshot) {
   isAnimating = true;
+  let prev = preSnapshot;
+
   for (const step of steps) {
+    if (step.type === "volley") {
+      // 1. Lunge the firing formation upward
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          if (prev.player[r][c]?.state === "attack" && !step.snapshot.player[r][c]) {
+            getCellEl($("player-grid"), r, c)?.querySelector(".unit")?.classList.add("anim-lunge");
+          }
+        }
+      }
+      await delay(180);
+
+      // 2. Shake hit enemies & pop floating damage numbers
+      for (let er = 0; er < ROWS; er++) {
+        for (let ec = 0; ec < COLS; ec++) {
+          const beforeEnemy = prev.enemy[er][ec];
+          const afterEnemy = step.snapshot.enemy[er][ec];
+          if (beforeEnemy && (!afterEnemy || afterEnemy.hp < beforeEnemy.hp)) {
+            const dealt = beforeEnemy.hp - (afterEnemy ? afterEnemy.hp : 0);
+            const cell = getCellEl($("enemy-grid"), er, ec);
+            cell?.querySelector(".unit")?.classList.add("anim-hit");
+            spawnCallout($("enemy-grid"), er, ec, `-${dealt}`, "dmg");
+          }
+        }
+      }
+      setToast(step.text);
+      logEvent(step.text);
+      await delay(260);
+
+      // 3. Commit defeated enemies & clear fired formation
+      render(step.snapshot);
+      await delay(240);
+      prev = step.snapshot;
+      continue;
+    }
+
+    // Standard board step with FLIP slide
+    const beforeRects = capturePlayerRects();
     render(step.snapshot);
+    animateFlipSlides(beforeRects);
+
+    const wallCell = pulseNewlyLocked(prev.player, step.snapshot.player);
+    if (step.type === "wall" && wallCell) {
+      spawnCallout($("player-grid"), wallCell.r, wallCell.c, "WALL!", "blue");
+    } else if (step.type === "attack" && step.col !== undefined) {
+      spawnCallout($("player-grid"), 0, step.col, "ATTACK!", "gold");
+    } else if (step.type === "fusion" && step.col !== undefined) {
+      spawnCallout($("player-grid"), 0, step.col, "FUSION!", "gold");
+    } else if (step.type === "bonus") {
+      spawnCallout($("player-grid"), 0, 3, "FREE DELETE +1", "green");
+    } else if (step.type === "chain") {
+      spawnCallout($("player-grid"), 0, 3, "CHAIN +1 MOVE!", "green");
+    }
+
     setToast(step.text);
     logEvent(step.text);
-    await delay(step.type === "compact" ? 260 : 420);
+    await delay(step.type === "compact" ? 300 : 500);
+    prev = step.snapshot;
   }
+
   render(state);
   isAnimating = false;
 }
@@ -222,14 +366,12 @@ async function onCellClick(r, c, isEnemy) {
     return;
   }
 
-  // Clicking the same unit's column deselects
   if (c >= info.c && c < info.c + info.unit.w) {
     selectedUid = null;
     render();
     return;
   }
 
-  // Temporarily remove unit to check drop position
   const trial = cloneState(state);
   removeUnitByUid(trial.player, selectedUid);
   const drop = findDropRow(trial.player, c, info.unit.w, info.unit.h);
@@ -240,14 +382,16 @@ async function onCellClick(r, c, isEnemy) {
     return;
   }
 
-  history.push(cloneState(state));
+  const preSnapshot = cloneState(state);
+  history.push(preSnapshot);
   removeUnitByUid(state.player, selectedUid);
-  placePlayerUnit(state.player, drop.r, drop.c, info.unit.typeId);
+  // Preserve uid so FLIP smoothly slides the moved unit into its new column
+  placePlayerUnit(state.player, drop.r, drop.c, info.unit.typeId, { uid: info.unit.uid });
   state.moves -= 1;
   selectedUid = null;
 
   const steps = resolveBoard(state, "move");
-  await playSteps(steps);
+  await playSteps(steps, preSnapshot);
 }
 
 async function onCellRightClick(r, c, isEnemy) {
@@ -264,12 +408,13 @@ async function onCellRightClick(r, c, isEnemy) {
 async function attemptDismiss(r, c) {
   const u = state.player[r][c];
   if (!u || u.state !== "idle") return;
-  history.push(cloneState(state));
+  const preSnapshot = cloneState(state);
+  history.push(preSnapshot);
   removeUnitByUid(state.player, u.uid);
   state.moves -= 1;
   selectedUid = null;
   const steps = resolveBoard(state, "dismiss");
-  await playSteps(steps);
+  await playSteps(steps, preSnapshot);
 }
 
 function init() {
@@ -330,8 +475,9 @@ function init() {
 
   $("btn-launch").addEventListener("click", async () => {
     if (isAnimating) return;
+    const preSnapshot = cloneState(state);
     const steps = resolveVolley(state);
-    await playSteps(steps);
+    await playSteps(steps, preSnapshot);
     const remaining = countEnemies(state.enemy);
     const msg = remaining === 0 ? "VICTORY! All enemies cleared!" : `${remaining} enemies left. Try Reset!`;
     setToast(msg);
