@@ -233,6 +233,9 @@ body {
 
 /* Unit Tokens */
 .unit {
+  position: absolute;
+  top: 6%;
+  left: 6%;
   width: 88%;
   height: 88%;
   border-radius: 8px;
@@ -241,7 +244,8 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  position: relative;
+  pointer-events: none;
+  z-index: 2;
   transition: transform 0.2s ease, box-shadow 0.2s ease;
 }
 
@@ -354,11 +358,40 @@ body {
   .panel-left, .panel-right { max-width: 620px; width: 100%; margin: 0 auto; }
 }
 /* Multi-tile Elite (1x2) & Champion (2x2) visual stitching */
-.unit.join-bottom { border-bottom-left-radius: 0; border-bottom-right-radius: 0; border-bottom-style: dashed; }
-.unit.join-top { border-top-left-radius: 0; border-top-right-radius: 0; border-top-style: dashed; }
-.unit.join-right { border-top-right-radius: 0; border-bottom-right-radius: 0; border-right-style: dashed; }
-.unit.join-left { border-top-left-radius: 0; border-bottom-left-radius: 0; border-left-style: dashed; }
-.tier-pip { font-size: 0.72rem; opacity: 0.85; font-weight: 900; pointer-events: none; }
+/* Unified Multi-Tile Units (crosses the 3px grid gap cleanly) */
+.unit.size-1x2 {
+  width: 88%;
+  height: calc(188% + 3px);
+  z-index: 3;
+}
+
+.unit.size-2x2 {
+  width: calc(188% + 3px);
+  height: calc(188% + 3px);
+  z-index: 3;
+}
+
+.unit.size-1x2 svg {
+  width: 68%;
+  height: auto;
+  max-height: 55%;
+}
+
+.unit.size-2x2 svg {
+  width: 58%;
+  height: 58%;
+}
+
+.tier-pip {
+  position: absolute;
+  bottom: 3px;
+  left: 5px;
+  font-size: 0.72rem;
+  font-weight: 900;
+  color: #fff3b0;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
+  pointer-events: none;
+}
 .palette-grid .btn { font-size: 0.76rem; padding: 0.38rem 0.3rem; }
 
 /* Stepped Cascade & Volley Animations */
