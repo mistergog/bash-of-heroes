@@ -6,11 +6,13 @@ import {
 import { encodePuzzle, decodePuzzle } from "./serializer.js";
 
 const REPO_ISSUES_URL = "https://github.com/mistergog/bash-of-heroes/issues/new";
+const LONG_PRESS_MS = 450;
 
 const STARTER_PUZZLES = [
   buildPuzzle("1. First Strike", 1, [[0,3,"R"],[1,3,"R"],[0,4,"R"]], [[5,3,9]]),
   buildPuzzle("2. Free Delete Cascade", 1, [[0,3,"R"],[1,3,"R"],[2,3,"G"],[3,3,"R"],[4,3,"R"],[2,2,"R"],[2,4,"R"]], [[5,3,9]]),
-  buildPuzzle("3. Link Power", 2, [[0,2,"B"],[1,2,"B"],[0,5,"B"],[1,5,"B"],[0,3,"B"],[0,4,"B"]], [[5,2,12],[5,5,12]])
+  buildPuzzle("3. Link Power", 2, [[0,2,"B"],[1,2,"B"],[0,5,"B"],[1,5,"B"],[0,3,"B"],[0,4,"B"]], [[5,2,12],[5,5,12]]),
+  buildPuzzle("4. Double Fusion", 2, [[0,3,"R"],[1,3,"R"],[2,3,"G"],[3,3,"R"],[4,3,"R"],[0,4,"R"],[1,4,"R"]], [[5,3,18]])
 ];
 
 function buildPuzzle(title, moves, pList, eList) {
@@ -21,10 +23,10 @@ function buildPuzzle(title, moves, pList, eList) {
   return { title, moves, player, enemy };
 }
 
-let mode = "play"; // "play" | "edit"
+let mode = "play";
 let isTestingDraft = false;
 let dismissMode = false;
-let animSpeed = "normal"; // "normal" | "fast"
+let animSpeed = "normal";
 let isAnimating = false;
 let selectedCol = null;
 let activeBrush = "R";
@@ -83,6 +85,7 @@ function renderGrid(container, grid, isEnemy) {
         div.className = `unit color-${u.color}`;
         if (u.state === "wall") div.classList.add("is-wall");
         if (u.state === "attack") div.classList.add("is-attack");
+        if (u.state === "attack" && (u.fusionCount || 1) > 1) div.classList.add("is-fused");
         if (!isEnemy && selectedCol === c && r === getBackMostIdleRow(grid, c)) {
           div.classList.add("selected");
         }
@@ -98,15 +101,56 @@ function renderGrid(container, grid, isEnemy) {
           b.className = "badge badge-top";
           b.textContent = `${u.dmg}⚔`;
           div.appendChild(b);
+
+          if ((u.fusionCount || 1) > 1) {
+            const fb = document.createElement("span");
+            fb.className = "badge badge-fuse";
+            fb.textContent = `${u.fusionCount}×`;
+            div.appendChild(fb);
+          }
         }
         cell.appendChild(div);
       }
 
-      cell.addEventListener("click", () => onCellClick(r, c, isEnemy));
+      // Unified Mouse + Touchscreen Long-Press Handling
+      let pressTimer = null;
+      let longPressFired = false;
+
+      cell.addEventListener("pointerdown", (e) => {
+        if (e.button === 2) return; // Right-click handled by contextmenu
+        longPressFired = false;
+        pressTimer = setTimeout(() => {
+          longPressFired = true;
+          if (navigator.vibrate) navigator.vibrate(25);
+          onCellRightClick(r, c, isEnemy);
+        }, LONG_PRESS_MS);
+      });
+
+      const cancelPress = () => {
+        if (pressTimer) {
+          clearTimeout(pressTimer);
+          pressTimer = null;
+        }
+      };
+
+      cell.addEventListener("pointerup", cancelPress);
+      cell.addEventListener("pointerleave", cancelPress);
+      cell.addEventListener("pointercancel", cancelPress);
+
+      cell.addEventListener("click", () => {
+        if (longPressFired) {
+          longPressFired = false;
+          return;
+        }
+        onCellClick(r, c, isEnemy);
+      });
+
       cell.addEventListener("contextmenu", (e) => {
         e.preventDefault();
+        cancelPress();
         onCellRightClick(r, c, isEnemy);
       });
+
       container.appendChild(cell);
     }
   }
@@ -200,7 +244,6 @@ async function attemptDismiss(r, c) {
   await playSteps(steps);
 }
 
-// UI Wiring
 function init() {
   const sel = $("puzzle-select");
   STARTER_PUZZLES.forEach((p, idx) => {
@@ -211,7 +254,6 @@ function init() {
   });
   sel.addEventListener("change", () => loadPuzzle(STARTER_PUZZLES[Number(sel.value)]));
 
-  // Build player palette
   ["R", "B", "G"].forEach((code) => {
     const btn = document.createElement("button");
     btn.className = `btn brush-btn ${code === activeBrush ? "active" : ""}`;
@@ -322,7 +364,6 @@ function init() {
     window.open(issueUrl, "_blank", "noopener");
   });
 
-  // Load shared puzzle from URL hash if present
   if (location.hash.startsWith("#p=")) {
     try { loadPuzzle(decodePuzzle(location.hash)); } catch { loadPuzzle(STARTER_PUZZLES[0]); }
   } else {
