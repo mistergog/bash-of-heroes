@@ -762,8 +762,14 @@ body[data-style]:not([data-style="classic"]) .unit.has-art.enemy-wall .unit-art 
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 0.5rem;
   font-size: 0.84rem;
   font-weight: 700;
+}
+
+.banner-victory {
+  border-color: var(--accent-emerald);
+  box-shadow: 0 0 12px rgba(46, 133, 64, 0.25);
 }
 
 .hidden { display: none !important; }

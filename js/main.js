@@ -104,6 +104,54 @@ const STARTER_PUZZLES = [
       [5,5,{ hp: 15, atk: 12, timer: 2 }]
     ],
     { mode: "battle", movesPerTurn: 3, playerHp: 20, enemyHp: 35 }
+  ),
+  buildPuzzle(
+    "12. Twin-Lane Siege",
+    1,
+    [
+      [0,3,"R"],[1,3,"R"],[2,3,"B"],[3,3,"R"],
+      [0,4,"R"],[1,4,"R"],
+      [0,6,"R"]
+    ],
+    [[4,3,{ typeId: "EC", hp: 30 }]]
+  ),
+  buildPuzzle(
+    "13. Dragon's Breath",
+    1,
+    [
+      [0,3,"RC"],
+      [2,3,"R"],[3,3,"B"],[4,3,"R"],
+      [2,4,"R"],[3,4,"R"]
+    ],
+    [
+      [5,1,4],
+      [4,3,{ typeId: "EC", hp: 46 }],
+      [5,6,4]
+    ]
+  ),
+  buildPuzzle(
+    "14. Double Jeopardy",
+    2,
+    [
+      [0,3,"R"],[1,3,"R"],[2,3,"B"],[3,3,"R"],[4,3,"R"],
+      [0,5,"R"],
+      [0,6,"R"]
+    ],
+    [[4,3,{ typeId: "EE", hp: 24 }]]
+  ),
+  buildPuzzle(
+    "15. Siege of the Citadel",
+    1,
+    [
+      [0,3,"B"],[1,3,"B"],[2,3,"R"],[3,3,"B"],
+      [0,4,"BE"],[2,4,"B"],
+      [0,5,"B"]
+    ],
+    [
+      [5,3,{ hp: 30, isWall: true }],
+      [5,4,{ hp: 30, isWall: true }],
+      [3,3,{ typeId: "EC", hp: 33 }]
+    ]
   )
 ];
 
@@ -140,6 +188,7 @@ let uiTheme = "light";
 let isAnimating = false;
 let selectedUid = null;
 let activeBrush = "R";
+let activeStarterIndex = 0;
 
 let currentPuzzle = cloneState(STARTER_PUZZLES[0]);
 let state = cloneState(currentPuzzle);
@@ -259,6 +308,21 @@ function render(snapshot = state) {
       const eLabel = res.elites === 1 ? "1 Elite" : `${res.elites} Elites`;
       const cLabel = res.champions === 1 ? "1 Champ" : `${res.champions} Champs`;
       reservesEl.textContent = `Reserves: ∞ Core · ${eLabel} · ${cLabel}`;
+    }
+  }
+
+  const victoryBanner = $("victory-banner");
+  const nextLevelBtn = $("btn-next-level");
+  const victoryLabel = $("victory-label");
+  if (victoryBanner) {
+    const isVictory = mode === "play" && snapshot.outcome === "victory";
+    const hasNext = activeStarterIndex !== null && activeStarterIndex >= 0 && activeStarterIndex < STARTER_PUZZLES.length - 1;
+    victoryBanner.classList.toggle("hidden", !isVictory);
+    if (nextLevelBtn) nextLevelBtn.classList.toggle("hidden", !hasNext);
+    if (victoryLabel) {
+      victoryLabel.textContent = (isVictory && !hasNext && activeStarterIndex === STARTER_PUZZLES.length - 1)
+        ? "🏆 Victory! All levels complete!"
+        : "🏆 Victory!";
     }
   }
 
@@ -988,7 +1052,18 @@ function init() {
     opt.textContent = p.title;
     sel.appendChild(opt);
   });
-  sel.addEventListener("change", () => loadPuzzle(STARTER_PUZZLES[Number(sel.value)]));
+  sel.addEventListener("change", () => {
+    const idx = Number(sel.value);
+    loadPuzzle(STARTER_PUZZLES[idx], idx);
+  });
+
+  $("btn-next-level")?.addEventListener("click", () => {
+    if (isAnimating || activeStarterIndex === null) return;
+    const nextIdx = activeStarterIndex + 1;
+    if (nextIdx >= STARTER_PUZZLES.length) return;
+    sel.value = String(nextIdx);
+    loadPuzzle(STARTER_PUZZLES[nextIdx], nextIdx);
+  });
 
   const brushes = [
     ["R", "Red 1×1"], ["B", "Blue 1×1"], ["G", "Green 1×1"],
@@ -1114,7 +1189,7 @@ function init() {
   });
 
   $("btn-reset").addEventListener("click", () => {
-    if (!isAnimating) loadPuzzle(currentPuzzle);
+    if (!isAnimating) loadPuzzle(currentPuzzle, activeStarterIndex);
   });
 
   $("btn-launch").addEventListener("click", async () => {
@@ -1129,9 +1204,14 @@ function init() {
       return;
     }
 
+    history.push(preSnapshot);
     const steps = resolveVolley(state);
     await playSteps(steps, preSnapshot);
     const remaining = countEnemies(state.enemy);
+    if (remaining === 0) {
+      state.outcome = "victory";
+      render(state);
+    }
     const msg = remaining === 0 ? "VICTORY! All enemies cleared!" : `${remaining} enemies left. Try Reset!`;
     setToast(msg);
     logEvent(msg);
@@ -1141,7 +1221,7 @@ function init() {
     currentPuzzle = buildEditorDraft();
     isTestingDraft = true;
     setMode("play");
-    loadPuzzle(currentPuzzle);
+    loadPuzzle(currentPuzzle, null);
   });
 
   $("btn-return-edit").addEventListener("click", () => {
@@ -1172,7 +1252,7 @@ function init() {
     const input = prompt("Paste a Bash of Heroes share link or #p= code:");
     if (!input) return;
     try {
-      loadPuzzle(decodePuzzle(input));
+      loadPuzzle(decodePuzzle(input), null);
       setMode("play");
     } catch {
       alert("Could not read that puzzle link.");
@@ -1196,9 +1276,9 @@ function init() {
   });
 
   if (location.hash.startsWith("#p=")) {
-    try { loadPuzzle(decodePuzzle(location.hash)); } catch { loadPuzzle(STARTER_PUZZLES[0]); }
+    try { loadPuzzle(decodePuzzle(location.hash), null); } catch { loadPuzzle(STARTER_PUZZLES[0], 0); }
   } else {
-    loadPuzzle(STARTER_PUZZLES[0]);
+    loadPuzzle(STARTER_PUZZLES[0], 0);
   }
 }
 
@@ -1225,11 +1305,13 @@ function setMode(next) {
   render();
 }
 
-function loadPuzzle(puzzle) {
+function loadPuzzle(puzzle, starterIdx = null) {
+  activeStarterIndex = starterIdx;
   currentPuzzle = normalizeState(puzzle);
   state = cloneState(currentPuzzle);
   history = [];
   selectedUid = null;
+  if (starterIdx !== null && $("puzzle-select")) $("puzzle-select").value = String(starterIdx);
   const modeTag = currentPuzzle.mode === "battle" ? "Multi-Turn Battle" : "1-Turn Puzzle";
   $("puzzle-meta").textContent = `${currentPuzzle.title} · ${modeTag}`;
   setToast("");
