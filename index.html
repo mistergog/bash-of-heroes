@@ -30,6 +30,7 @@
         <option value="pixel">Style: 16-Bit Pixel Art</option>
       </select>
       <button id="btn-theme-toggle" class="btn btn-theme" title="Toggle light or dark mode" aria-label="Toggle light or dark mode">🌙 Dark</button>
+      <button id="btn-sfx-toggle" class="btn btn-sfx" title="Toggle synthesized sound effects" aria-label="Toggle sound effects">🔊 SFX</button>
       <button id="btn-speed" class="btn" title="Toggle animation speed">Speed: Normal</button>
       <button id="btn-import" class="btn">Import Link</button>
       <button id="btn-share" class="btn btn-accent">Share Puzzle</button>
@@ -42,9 +43,18 @@
     <aside class="panel panel-left">
       <div id="play-controls">
         <div class="panel-section">
-          <label class="field-label" for="puzzle-select">Level</label>
+          <div class="label-row">
+            <label class="field-label" for="puzzle-select">Level</label>
+            <span id="progress-pill" class="progress-pill">0/25 Cleared</span>
+          </div>
           <select id="puzzle-select" class="input"></select>
           <p id="puzzle-meta" class="meta-text"></p>
+        </div>
+
+        <div id="artifact-section" class="panel-section hidden">
+          <label class="field-label" for="artifact-select">Battle Artifact</label>
+          <select id="artifact-select" class="input"></select>
+          <p id="artifact-desc" class="meta-text artifact-desc"></p>
         </div>
 
         <div id="stats-card" class="stats-card">
@@ -114,6 +124,10 @@
             <div>
               <label class="field-label" for="edit-res-champs">Champ Reserves</label>
               <input id="edit-res-champs" class="input full-width" type="number" min="0" max="10" value="2" />
+            </div>
+            <div class="edit-full-col">
+              <label class="field-label" for="edit-artifact">Default Artifact</label>
+              <select id="edit-artifact" class="input full-width"></select>
             </div>
           </div>
         </div>
@@ -192,10 +206,10 @@
         <summary>Tactical Rules &amp; Unit Traits</summary>
         <ul>
           <li><strong>Move / Dismiss:</strong> Click a column's back-most idle unit, then click another column. Right-click or long-press to dismiss.</li>
-          <li><strong>Walls First:</strong> 3+ horizontal Core units form Walls and slide to the front <em>before</em> Attacks. Friendly shots pass through your own walls.</li>
+          <li><strong>Walls First &amp; Wall Upgrading:</strong> 3+ horizontal Core units form Walls and slide to the front <em>before</em> Attacks. Stacking a same-color Wall behind another merges them into a reinforced Tier II/III Wall. In Battle Mode: <strong>Red</strong> walls deal 3 Thorns DMG, <strong>Blue</strong> walls Ward (-2 ATK), and <strong>Green</strong> walls Regen +2 HP/turn.</li>
           <li><strong>Links &amp; Fusion:</strong> Extra same-color formations add +3 DMG (+5 for Green Lancers). Stacking matching formations fuses them (keeps lower charge timer).</li>
           <li><strong>Free Delete &amp; Chains:</strong> Dismissing into a formation refunds +1 Move. 2+ formations in one action grant +1 Chain Move.</li>
-          <li><strong>Battle Mode:</strong> Formations charge across turns (<code>⏳</code>) and fire on <strong>End Turn</strong> when reaching 0. Overflow hits Enemy Hero HP; enemies with <code>⏳</code> strike down their column when reaching 0.</li>
+          <li><strong>Battle Mode &amp; Artifacts:</strong> Formations charge across turns (<code>⏳</code>) and fire on <strong>End Turn</strong>. Equip a Battle Artifact on Turn 1 for a passive edge (King's Crown, Doubling Cape, Boots of Haste, Vampiric Fang, or Leaf Plate).</li>
           <li><strong>Call Reinforcements (1 Move):</strong> In Battle Mode, refill open rear slots (up to 18 tiles / 8 units) from an infinite Core pool and a finite Elite &amp; Champion reserve pool (default 4 Elites, 2 Champs). Spawns are seeded and never auto-trigger accidental formations.</li>
         </ul>
         <div class="traits-legend">

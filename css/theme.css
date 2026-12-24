@@ -327,6 +327,19 @@ body {
 .btn-launch:hover:not(:disabled) { background: #a8322c; }
 .btn-feedback { background: var(--btn-feedback-bg); }
 .btn-theme { min-width: 88px; }
+.btn-sfx { min-width: 82px; }
+.label-row { display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; }
+.progress-pill {
+  background: var(--bg-panel-alt);
+  border: 1.5px solid var(--border-ui);
+  border-radius: 999px;
+  padding: 1px 7px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: var(--label-player);
+}
+.artifact-desc { font-size: 0.76rem; line-height: 1.28; }
+.edit-full-col { grid-column: 1 / -1; }
 .btn-reinforce {
   background: var(--accent-emerald);
   color: #fff;
@@ -569,6 +582,29 @@ body[data-style]:not([data-style="classic"]) .status-toast:empty {
 .player-grid .cell { background: var(--cell-player); }
 .player-grid .cell.alt { background: var(--cell-player-alt); }
 .cell.col-highlight { filter: brightness(1.08); outline: 2px solid var(--accent-gold); z-index: 2; }
+.cell.drop-preview {
+  outline: 2px dashed var(--accent-gold);
+  outline-offset: -2px;
+  background: rgba(229, 154, 36, 0.28) !important;
+}
+.drop-preview-tag {
+  position: absolute;
+  top: -8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 18;
+  pointer-events: none;
+  white-space: nowrap;
+  font-size: 0.66rem;
+  font-weight: 900;
+  padding: 1px 5px;
+  border-radius: 999px;
+  border: 1.5px solid #241d17;
+  box-shadow: 0 2px 0 rgba(20, 16, 12, 0.45);
+}
+.drop-preview-tag.tag-gold { background: var(--accent-gold); color: #1e160d; }
+.drop-preview-tag.tag-blue { background: var(--accent-cobalt); color: #fff; }
+.drop-preview-tag.tag-green { background: var(--accent-emerald); color: #fff; }
 
 .battle-line {
   width: calc(var(--tile-size) * 8 + 33px);
@@ -702,6 +738,22 @@ body[data-style="pixel"] .unit.has-art.is-fused {
   border-radius: 4px;
   border-width: 3px;
   box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.45);
+}
+
+.unit.is-wall-fused {
+  outline: 2px solid #ffe08a;
+  box-shadow: inset 0 0 0 2px rgba(255, 238, 170, 0.7), 0 0 10px rgba(229, 154, 36, 0.55);
+}
+
+.badge-wall-tier {
+  top: -5px;
+  left: -4px;
+  bottom: auto;
+  right: auto;
+  background: #3d2c12;
+  color: #ffe394;
+  border-color: #ffd56b;
+  font-size: 0.62rem;
 }
 
 .unit.enemy-wall {

@@ -87,3 +87,36 @@ export const UNIT_TYPES = {
 };
 
 export const WALL_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 12h18M9 5v7M15 12v7"/></svg>`;
+
+export const ARTIFACTS = {
+  none: {
+    id: "none",
+    name: "No Artifact",
+    desc: "Standard battle rules."
+  },
+  kings_crown: {
+    id: "kings_crown",
+    name: "King's Crown",
+    desc: "Call Reinforcements costs 0 Moves (once per turn)."
+  },
+  doubling_cape: {
+    id: "doubling_cape",
+    name: "Doubling Cape",
+    desc: "Fused Attack Formations deal +25% bonus DMG."
+  },
+  swift_boots: {
+    id: "swift_boots",
+    name: "Boots of Haste",
+    desc: "Elites (1×2) charge 1 turn faster (min 1T)."
+  },
+  vampiric_fang: {
+    id: "vampiric_fang",
+    name: "Vampiric Fang",
+    desc: "Volleys heal Your Hero for 15% of DMG dealt (min 2 HP)."
+  },
+  leaf_plate: {
+    id: "leaf_plate",
+    name: "Leaf Plate",
+    desc: "+15 Max Player HP & +4 HP on newly formed Walls."
+  }
+};

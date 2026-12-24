@@ -1,15 +1,19 @@
-import { UNIT_TYPES, WALL_SVG } from "./units.js";
+import { UNIT_TYPES, WALL_SVG, ARTIFACTS } from "./units.js";
 import {
-  COLS, ROWS, createEmptyGrid, cloneState, normalizeState, placePlayerUnit, placeEnemyUnit, removeUnitByUid,
-  resolveBoard, getBackMostIdleUid, findUnitAnchorByUid, findDropRow,
-  countEnemies, resolveVolley, endTurn, callReinforcements, canCallReinforcements
+  COLS, ROWS, createEmptyGrid, cloneState, normalizeState, setBattleArtifact,
+  placePlayerUnit, placeEnemyUnit, removeUnitByUid, resolveBoard,
+  getBackMostIdleUid, findUnitAnchorByUid, findDropRow,
+  countEnemies, resolveVolley, endTurn, callReinforcements, canCallReinforcements,
+  isFreeReinforceAvailable
 } from "./engine.js";
 import { encodePuzzle, decodePuzzle } from "./serializer.js";
+import * as sfx from "./sfx.js";
 
 const REPO_ISSUES_URL = "https://github.com/mistergog/bash-of-heroes/issues/new";
 const LONG_PRESS_MS = 450;
 const STYLE_STORAGE_KEY = "boh_art_style";
 const THEME_STORAGE_KEY = "boheroes_theme";
+const COMPLETED_STORAGE_KEY = "boheroes_completed";
 const ART_FILES = {
   R: "core_r.webp",
   B: "core_b.webp",
@@ -328,9 +332,42 @@ function buildPuzzle(title, moves, pList, eList, opts = {}) {
     playerHp: opts.playerHp ?? 50,
     enemyHp: opts.enemyHp ?? 50,
     reserves: opts.reserves,
+    artifact: opts.artifact || "none",
     player,
     enemy
   });
+}
+
+let completedLevels = new Set();
+try {
+  const saved = JSON.parse(localStorage.getItem(COMPLETED_STORAGE_KEY) || "[]");
+  if (Array.isArray(saved)) saved.forEach((n) => { if (Number.isInteger(n)) completedLevels.add(n); });
+} catch {}
+
+function refreshProgressUI() {
+  const sel = $("puzzle-select");
+  if (sel && sel.children?.length) {
+    for (let i = 0; i < STARTER_PUZZLES.length; i++) {
+      const opt = sel.children[i];
+      if (!opt) continue;
+      opt.textContent = completedLevels.has(i)
+        ? `✓ ${STARTER_PUZZLES[i].title}`
+        : STARTER_PUZZLES[i].title;
+    }
+  }
+  const pill = $("progress-pill");
+  if (pill) pill.textContent = `${completedLevels.size}/${STARTER_PUZZLES.length} Cleared`;
+}
+
+function markLevelCompleted(idx) {
+  if (idx === null || idx < 0 || idx >= STARTER_PUZZLES.length) return;
+  if (!completedLevels.has(idx)) {
+    completedLevels.add(idx);
+    try {
+      localStorage.setItem(COMPLETED_STORAGE_KEY, JSON.stringify([...completedLevels].sort((a, b) => a - b)));
+    } catch {}
+    refreshProgressUI();
+  }
 }
 
 let mode = "play";
@@ -517,6 +554,24 @@ function render(snapshot = state) {
   if (reinforceBtn) {
     reinforceBtn.classList.toggle("hidden", !isBattle);
     reinforceBtn.disabled = !canCallReinforcements(snapshot);
+    reinforceBtn.textContent = isFreeReinforceAvailable(snapshot)
+      ? "Call Reinforcements (FREE!)"
+      : "Call Reinforcements (1 Move)";
+  }
+
+  const artSection = $("artifact-section");
+  const artSel = $("artifact-select");
+  const artDesc = $("artifact-desc");
+  if (artSection) {
+    artSection.classList.toggle("hidden", !isBattle);
+    if (isBattle) {
+      const artId = snapshot.artifact || "none";
+      if (artSel) {
+        artSel.value = artId;
+        artSel.disabled = Boolean(snapshot.outcome) || (snapshot.turn || 1) > 1 || history.length > 0;
+      }
+      if (artDesc) artDesc.textContent = ARTIFACTS[artId]?.desc || "";
+    }
   }
 
   const reservesEl = $("reserves-display");
@@ -569,7 +624,15 @@ function getUnitTooltip(u, isEnemy) {
   }
   const def = UNIT_TYPES[u.typeId || u.color];
   if (!def) return "";
-  if (u.state === "wall") return `${def.name} Wall (${u.hp} HP)`;
+  if (u.state === "wall") {
+    const tierStr = (u.wallTier || 1) > 1 ? ` Tier ${u.wallTier === 3 ? "III" : "II"}` : "";
+    const perk = u.color === "R"
+      ? "Thorns: retaliates 3 DMG when hit"
+      : u.color === "G"
+        ? "Regenerate: +2 HP/turn"
+        : "Ward: reduces incoming strike DMG by 2";
+    return `${def.name}${tierStr} Wall (${u.hp} HP) — ${perk}`;
+  }
   const traitStr = def.traitLabel ? ` — ${def.traitLabel}: ${def.traitDesc}` : "";
   return `${def.name} (${def.baseDmg} DMG, ${def.charge}T charge)${traitStr}`;
 }
@@ -598,6 +661,7 @@ function renderGrid(container, grid, isEnemy, levelMode = "puzzle") {
         if (u.tier === "champion" || u.tier === "enemy_champion") div.classList.add("tier-champion");
 
         if (u.state === "wall" || (isEnemy && u.isWall)) div.classList.add("is-wall");
+        if (!isEnemy && u.state === "wall" && (u.wallTier || 1) > 1) div.classList.add("is-wall-fused");
         if (isEnemy && u.isWall) div.classList.add("enemy-wall");
         if (u.state === "attack") div.classList.add("is-attack");
         if (u.state === "attack" && (u.fusionCount || 1) > 1) div.classList.add("is-fused");
@@ -656,6 +720,13 @@ function renderGrid(container, grid, isEnemy, levelMode = "puzzle") {
           b.className = "badge";
           b.textContent = u.hp;
           div.appendChild(b);
+
+          if (u.state === "wall" && (u.wallTier || 1) > 1) {
+            const wt = document.createElement("span");
+            wt.className = "badge badge-wall-tier";
+            wt.textContent = u.wallTier === 3 ? "III" : "II";
+            div.appendChild(wt);
+          }
         } else if (u.state === "attack" && u.isHead) {
           const b = document.createElement("span");
           b.className = "badge badge-top";
@@ -703,6 +774,10 @@ function renderGrid(container, grid, isEnemy, levelMode = "puzzle") {
       cell.addEventListener("pointerleave", cancelPress);
       cell.addEventListener("pointercancel", cancelPress);
 
+      if (!isEnemy) {
+        cell.addEventListener("pointerenter", () => updateDropPreview(c));
+      }
+
       cell.addEventListener("click", () => {
         if (longPressFired) {
           longPressFired = false;
@@ -718,6 +793,81 @@ function renderGrid(container, grid, isEnemy, levelMode = "puzzle") {
       });
 
       container.appendChild(cell);
+    }
+  }
+}
+
+function clearDropPreview() {
+  const pGrid = $("player-grid");
+  if (!pGrid) return;
+  pGrid.querySelectorAll?.(".cell.drop-preview").forEach((el) => el.classList.remove("drop-preview"));
+  pGrid.querySelectorAll?.(".drop-preview-tag").forEach((el) => el.remove());
+}
+
+function updateDropPreview(targetCol) {
+  clearDropPreview();
+  if (mode !== "play" || activeAnimKind === "combat" || selectedUid === null) return;
+  if (state.moves <= 0 || state.outcome) return;
+
+  const info = findUnitAnchorByUid(state.player, selectedUid);
+  if (!info) return;
+  if (targetCol >= info.c && targetCol < info.c + info.unit.w) return;
+
+  const trial = cloneState(state);
+  removeUnitByUid(trial.player, selectedUid);
+  const drop = findDropRow(trial.player, targetCol, info.unit.w, info.unit.h);
+  if (!drop) return;
+
+  const pGrid = $("player-grid");
+  for (let dr = 0; dr < info.unit.h; dr++) {
+    for (let dc = 0; dc < info.unit.w; dc++) {
+      getCellEl(pGrid, drop.r + dr, drop.c + dc)?.classList.add("drop-preview");
+    }
+  }
+
+  placePlayerUnit(trial.player, drop.r, drop.c, info.unit.typeId, { uid: info.unit.uid });
+  const simSteps = resolveBoard(trial, "move");
+  const types = new Set(simSteps.map((s) => s.type));
+
+  let label = "";
+  let variant = "gold";
+  if (types.has("fusion")) {
+    label = "FUSION!";
+    variant = "gold";
+  } else if (types.has("chain")) {
+    label = "CHAIN +1!";
+    variant = "green";
+  } else if (types.has("attack")) {
+    const atkStep = simSteps.find((s) => s.type === "attack");
+    let sameColor = 0;
+    for (let rr = 0; rr < ROWS; rr++) {
+      for (let cc = 0; cc < COLS; cc++) {
+        const u = trial.player[rr][cc];
+        if (u && u.state === "attack" && u.isHead && u.isAnchor && u.color === atkStep.color) sameColor++;
+      }
+    }
+    if (sameColor >= 2) {
+      label = "LINK!";
+      variant = atkStep.color === "G" ? "green" : atkStep.color === "B" ? "blue" : "gold";
+    } else {
+      label = "ATTACK!";
+      variant = "gold";
+    }
+  } else if (types.has("wall_fuse")) {
+    label = "WALL UP!";
+    variant = "blue";
+  } else if (types.has("wall")) {
+    label = "WALL!";
+    variant = "blue";
+  }
+
+  if (label) {
+    const anchorCell = getCellEl(pGrid, drop.r, drop.c);
+    if (anchorCell) {
+      const tag = document.createElement("span");
+      tag.className = `drop-preview-tag tag-${variant}`;
+      tag.textContent = label;
+      anchorCell.appendChild(tag);
     }
   }
 }
@@ -1045,11 +1195,13 @@ function playLinkFeedback(snapshot, color) {
   const head = linkedHeads[linkedHeads.length - 1];
   const bonus = UNIT_TYPES[head.typeId]?.trait === "link_mastery" ? "+5 LINK!" : "+3 LINK!";
   spawnCallout(pGrid, head.r, head.c, bonus, color === "G" ? "green" : color === "B" ? "blue" : "gold");
+  sfx.playLink();
 }
 
 async function playFusionSequence(step, prev, myRunId) {
   const pGrid = $("player-grid");
   const reduced = prefersReducedMotion();
+  sfx.playFusion();
 
   if (!reduced && step.frontRow != null && step.rearRow != null) {
     // Beat 1: Magnetic Pull (~160ms) — rear accelerates ease-in into front, front does anticipation squash
@@ -1149,6 +1301,7 @@ async function playSteps(steps, preSnapshot, kind = "board") {
     pendingStepLogs = steps.slice(i + 1).map((s) => s.text || "");
 
     if (step.type === "volley") {
+      sfx.playVolley(step.typeId);
       for (let r = 0; r < ROWS; r++) {
         for (let c = 0; c < COLS; c++) {
           if (prev.player[r][c]?.state === "attack" && !step.snapshot.player[r][c]) {
@@ -1158,18 +1311,23 @@ async function playSteps(steps, preSnapshot, kind = "board") {
       }
       await playVolleyVfx(step);
       if (myRunId !== animRunId) return;
-      if (step.healed > 0) spawnCallout($("player-grid"), 0, step.col, `+${step.healed} HP`, "green");
+      if (step.healed > 0) {
+        spawnCallout($("player-grid"), 0, step.col, `+${step.healed} HP`, "green");
+        if (step.snapshot?.mode === "battle") triggerClassPulse($("player-hp-wrap"), "vfx-heal-shimmer", 380);
+      }
       if (step.fortifiedCount > 0 && !step.fortifiedWallCells?.length) {
         spawnCallout($("player-grid"), 0, step.col, "WALLS +5", "blue");
       }
       await delay(170, myRunId);
       if (myRunId !== animRunId) return;
 
+      let anyHit = false;
       for (let er = 0; er < ROWS; er++) {
         for (let ec = 0; ec < COLS; ec++) {
           const beforeEnemy = prev.enemy[er][ec];
           const afterEnemy = step.snapshot.enemy[er][ec];
           if (beforeEnemy && beforeEnemy.isAnchor !== false && (!afterEnemy || afterEnemy.hp < beforeEnemy.hp)) {
+            anyHit = true;
             const dealt = beforeEnemy.hp - (afterEnemy ? afterEnemy.hp : 0);
             const cell = getCellEl($("enemy-grid"), er, ec);
             cell?.querySelector(".unit")?.classList.add("anim-hit");
@@ -1177,6 +1335,7 @@ async function playSteps(steps, preSnapshot, kind = "board") {
           }
         }
       }
+      if (anyHit || step.heroDmg > 0) sfx.playHit();
       if (step.heroDmg > 0 && step.snapshot.mode === "battle") {
         spawnCallout($("enemy-grid"), 0, step.col, `HERO -${step.heroDmg}`, "dmg");
       }
@@ -1195,6 +1354,7 @@ async function playSteps(steps, preSnapshot, kind = "board") {
       getCellEl($("enemy-grid"), step.r, step.c)?.querySelector(".unit")?.classList.add("anim-lunge-down");
       await delay(180, myRunId);
       if (myRunId !== animRunId) return;
+      sfx.playHit();
 
       const atkLanes = step.lanes || [step.c];
       for (const laneCol of atkLanes) {
@@ -1212,6 +1372,10 @@ async function playSteps(steps, preSnapshot, kind = "board") {
           }
         }
       }
+      if (step.thornsDealt > 0) {
+        getCellEl($("enemy-grid"), step.r, step.c)?.querySelector(".unit")?.classList.add("anim-hit");
+        spawnCallout($("enemy-grid"), step.r, step.c, `-${step.thornsDealt}`, "dmg");
+      }
       if (step.heroDmg > 0) {
         spawnCallout($("player-grid"), ROWS - 1, step.c, `HERO -${step.heroDmg}`, "dmg");
       }
@@ -1228,6 +1392,7 @@ async function playSteps(steps, preSnapshot, kind = "board") {
     }
 
     if (step.type === "reinforce") {
+      sfx.playReinforce();
       render(step.snapshot);
       if (step.spawnedUids?.length) {
         step.spawnedUids.forEach((uid) => {
@@ -1248,20 +1413,53 @@ async function playSteps(steps, preSnapshot, kind = "board") {
       continue;
     }
 
+    if (step.type === "wall_fuse") {
+      sfx.playWallFuse();
+      const beforeRects = capturePlayerRects();
+      render(step.snapshot);
+      animateFlipSlides(beforeRects);
+      const wallEl = getCellEl($("player-grid"), step.r, step.c)?.querySelector(".unit");
+      if (wallEl && !prefersReducedMotion()) {
+        triggerClassPulse(wallEl, "vfx-wall-glow", 360);
+        triggerClassPulse(wallEl.querySelector(".badge"), "anim-badge-bulge", 240);
+      }
+      spawnCallout($("player-grid"), step.r, step.c, `WALL ${step.wallTier === 3 ? "III" : "II"}!`, "blue");
+      setToast(step.text);
+      logEvent(step.text);
+      await delay(300, myRunId);
+      prev = step.snapshot;
+      continue;
+    }
+
     const beforeRects = capturePlayerRects();
     render(step.snapshot);
     animateFlipSlides(beforeRects);
 
     const wallCell = pulseNewlyLocked(prev.player, step.snapshot.player);
     if (step.type === "wall" && wallCell) {
+      sfx.playWall();
       spawnCallout($("player-grid"), wallCell.r, wallCell.c, "WALL!", "blue");
     } else if (step.type === "attack" && step.col !== undefined) {
+      sfx.playAttackLock();
       spawnCallout($("player-grid"), 0, step.col, "ATTACK!", "gold");
       playLinkFeedback(step.snapshot, step.color);
     } else if (step.type === "bonus") {
+      sfx.playBonus();
       spawnCallout($("player-grid"), 0, 3, "FREE DELETE +1", "green");
     } else if (step.type === "chain") {
+      sfx.playBonus();
       spawnCallout($("player-grid"), 0, 3, "CHAIN +1 MOVE!", "green");
+    } else if (step.type === "turn" && step.regenCells?.length) {
+      step.regenCells.forEach((rc) => {
+        const wEl = getCellEl($("player-grid"), rc.r, rc.c)?.querySelector(".unit");
+        triggerClassPulse(wEl, "vfx-wall-glow", 360);
+        spawnCallout($("player-grid"), rc.r, rc.c, "+2", "green");
+      });
+    } else if (step.type === "victory") {
+      sfx.playVictory();
+      markLevelCompleted(activeStarterIndex);
+    } else if (step.type === "defeat") {
+      sfx.playDefeat();
     }
 
     setToast(step.text);
@@ -1335,6 +1533,7 @@ async function onCellClick(r, c, isEnemy) {
     const uid = getBackMostIdleUid(state.player, c);
     if (uid) {
       selectedUid = uid;
+      sfx.playSelect();
       if (activeAnimKind === "board") {
         const el = $("player-grid").querySelector(`.unit[data-tile-key="${uid}_0_0"]`);
         if (el) el.classList.add("selected");
@@ -1349,6 +1548,7 @@ async function onCellClick(r, c, isEnemy) {
   const info = findUnitAnchorByUid(state.player, selectedUid);
   if (!info) {
     selectedUid = null;
+    clearDropPreview();
     if (activeAnimKind === "board") flushAnimations();
     else render();
     return;
@@ -1357,6 +1557,7 @@ async function onCellClick(r, c, isEnemy) {
   if (c >= info.c && c < info.c + info.unit.w) {
     const prevSel = selectedUid;
     selectedUid = null;
+    clearDropPreview();
     if (activeAnimKind === "board") {
       $("player-grid").querySelector(`.unit[data-tile-key="${prevSel}_0_0"]`)?.classList.remove("selected");
     } else {
@@ -1366,6 +1567,7 @@ async function onCellClick(r, c, isEnemy) {
   }
 
   // Committing a new move: flush any active board animation immediately so zero clicks drop
+  clearDropPreview();
   if (activeAnimKind === "board") flushAnimations();
 
   const trial = cloneState(state);
@@ -1384,6 +1586,7 @@ async function onCellClick(r, c, isEnemy) {
   placePlayerUnit(state.player, drop.r, drop.c, info.unit.typeId, { uid: info.unit.uid });
   state.moves -= 1;
   selectedUid = null;
+  sfx.playMove();
 
   const steps = resolveBoard(state, "move");
   await playSteps(steps, preSnapshot, "board");
@@ -1404,6 +1607,7 @@ async function onCellRightClick(r, c, isEnemy) {
 }
 
 async function attemptDismiss(r, c) {
+  clearDropPreview();
   if (activeAnimKind === "board") flushAnimations();
   const u = state.player[r][c];
   if (!u || u.state !== "idle") return;
@@ -1412,6 +1616,7 @@ async function attemptDismiss(r, c) {
   removeUnitByUid(state.player, u.uid);
   state.moves -= 1;
   selectedUid = null;
+  sfx.playDismiss();
   const steps = resolveBoard(state, "dismiss");
   await playSteps(steps, preSnapshot, "board");
 }
@@ -1423,6 +1628,7 @@ function buildEditorDraft() {
   const enemyHp = Math.max(5, Number($("edit-enemy-hp-hero")?.value) || 50);
   const elites = Math.max(0, Number($("edit-res-elites")?.value ?? 4));
   const champions = Math.max(0, Number($("edit-res-champs")?.value ?? 2));
+  const artifact = $("edit-artifact")?.value || "none";
   return normalizeState({
     ...cloneState(state),
     title: $("edit-title").value || (editMode === "battle" ? "Custom Battle" : "Custom Draft"),
@@ -1432,9 +1638,12 @@ function buildEditorDraft() {
     movesPerTurn: moves,
     playerHp,
     playerMaxHp: playerHp,
+    basePlayerMaxHp: playerHp,
     enemyHp,
     enemyMaxHp: enemyHp,
     reserves: { elites, champions },
+    artifact,
+    artifactHpApplied: false,
     outcome: null
   });
 }
@@ -1463,6 +1672,29 @@ function init() {
     opt.textContent = p.title;
     sel.appendChild(opt);
   });
+  refreshProgressUI();
+
+  // Populate Battle Artifact selectors
+  [$("artifact-select"), $("edit-artifact")].forEach((aSel) => {
+    if (!aSel) return;
+    Object.values(ARTIFACTS).forEach((art) => {
+      const opt = document.createElement("option");
+      opt.value = art.id;
+      opt.textContent = art.name;
+      aSel.appendChild(opt);
+    });
+  });
+
+  $("artifact-select")?.addEventListener("change", () => {
+    if (state.mode !== "battle" || state.outcome || (state.turn || 1) > 1 || history.length > 0) return;
+    const nextArt = $("artifact-select").value;
+    setBattleArtifact(state, nextArt);
+    setBattleArtifact(currentPuzzle, nextArt);
+    logEvent(`Equipped Artifact: ${ARTIFACTS[state.artifact].name} — ${ARTIFACTS[state.artifact].desc}`);
+    render();
+  });
+
+  $("player-grid")?.addEventListener("pointerleave", clearDropPreview);
   sel.addEventListener("change", () => {
     const idx = Number(sel.value);
     loadPuzzle(STARTER_PUZZLES[idx], idx);
@@ -1557,6 +1789,20 @@ function init() {
     try { localStorage.setItem(THEME_STORAGE_KEY, uiTheme); } catch {}
   });
 
+  const sfxBtn = $("btn-sfx-toggle");
+  const syncSfxBtn = () => {
+    if (!sfxBtn) return;
+    const m = sfx.isMuted();
+    sfxBtn.textContent = m ? "🔇 Muted" : "🔊 SFX";
+    sfxBtn.setAttribute?.("aria-pressed", String(m));
+  };
+  syncSfxBtn();
+  sfxBtn?.addEventListener("click", () => {
+    sfx.toggleMuted();
+    syncSfxBtn();
+    if (!sfx.isMuted()) sfx.playSelect();
+  });
+
   $("edit-mode")?.addEventListener("change", () => {
     if ($("edit-mode").value === "battle") {
       if (Number($("edit-enemy-timer")?.value) === 0) $("edit-enemy-timer").value = "2";
@@ -1633,6 +1879,8 @@ function init() {
     const remaining = countEnemies(state.enemy);
     if (remaining === 0) {
       state.outcome = "victory";
+      sfx.playVictory();
+      markLevelCompleted(activeStarterIndex);
       render(state);
     }
     const msg = remaining === 0 ? "VICTORY! All enemies cleared!" : `${remaining} enemies left. Try Reset!`;
@@ -1713,6 +1961,7 @@ function syncEditorFromState() {
   if ($("edit-enemy-hp-hero")) $("edit-enemy-hp-hero").value = state.enemyMaxHp || 50;
   if ($("edit-res-elites")) $("edit-res-elites").value = state.reserves?.elites ?? 4;
   if ($("edit-res-champs")) $("edit-res-champs").value = state.reserves?.champions ?? 2;
+  if ($("edit-artifact")) $("edit-artifact").value = state.artifact || "none";
   syncEditorModeUI();
 }
 

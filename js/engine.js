@@ -1,4 +1,4 @@
-import { UNIT_TYPES } from "./units.js";
+import { UNIT_TYPES, ARTIFACTS } from "./units.js";
 
 export const COLS = 8;
 export const ROWS = 6;
@@ -43,9 +43,18 @@ export function normalizeState(raw) {
   s.moves = s.moves ?? s.movesPerTurn;
   s.playerHp = s.playerHp ?? 50;
   s.playerMaxHp = s.playerMaxHp ?? s.playerHp;
+  s.basePlayerMaxHp = s.basePlayerMaxHp ?? s.playerMaxHp;
   s.enemyHp = s.enemyHp ?? 50;
   s.enemyMaxHp = s.enemyMaxHp ?? s.enemyHp;
   s.outcome = s.outcome || null;
+  s.artifact = (s.artifact && ARTIFACTS[s.artifact]) ? s.artifact : "none";
+  s.freeReinforceUsed = Boolean(s.freeReinforceUsed);
+  s.artifactHpApplied = Boolean(s.artifactHpApplied);
+  if (s.mode === "battle" && s.artifact === "leaf_plate" && !s.artifactHpApplied) {
+    s.playerMaxHp = s.basePlayerMaxHp + 15;
+    s.playerHp = Math.min(s.playerMaxHp, s.playerHp + 15);
+    s.artifactHpApplied = true;
+  }
   s.rngSeed = (s.rngSeed != null ? (Number(s.rngSeed) >>> 0) : ((Math.floor(Math.random() * 0xffffffff) >>> 0) || 1)) || 1;
   const rawRes = s.reserves || {};
   s.reserves = {
@@ -73,6 +82,27 @@ export function normalizeState(raw) {
     }
   }
   return s;
+}
+
+/**
+ * Safely switches the equipped Battle Mode artifact (e.g. before Turn 1 actions),
+ * adjusting Leaf Plate's +15 Max HP cleanly without double-applying.
+ */
+export function setBattleArtifact(state, artifactId) {
+  const next = ARTIFACTS[artifactId] ? artifactId : "none";
+  if (state.artifactHpApplied) {
+    state.playerMaxHp = state.basePlayerMaxHp || Math.max(5, state.playerMaxHp - 15);
+    state.playerHp = Math.min(state.playerMaxHp, Math.max(1, state.playerHp - 15));
+    state.artifactHpApplied = false;
+  }
+  state.artifact = next;
+  if (state.mode === "battle" && next === "leaf_plate") {
+    state.playerMaxHp = (state.basePlayerMaxHp || state.playerMaxHp) + 15;
+    state.playerHp = Math.min(state.playerMaxHp, state.playerHp + 15);
+    state.artifactHpApplied = true;
+  }
+  recalcDamage(state);
+  return state;
 }
 
 /**
@@ -250,6 +280,8 @@ export function compactPlayerGrid(grid) {
         uid: cell.uid,
         state: cell.state,
         hp: cell.hp,
+        maxHp: cell.maxHp,
+        wallTier: cell.wallTier,
         formationId: cell.formationId,
         isHead: cell.isHead,
         fusionCount: cell.fusionCount,
@@ -278,10 +310,48 @@ export function recalcDamage(state) {
         const linkBonus = def.trait === "link_mastery" ? 5 : 3;
         const mult = u.fusionCount || 1;
         const penalty = u.dmgPenalty || 0;
-        u.dmg = Math.max(1, def.baseDmg * mult + extra * linkBonus - penalty);
+        let raw = def.baseDmg * mult + extra * linkBonus;
+        if (state.mode === "battle" && state.artifact === "doubling_cape" && mult > 1) {
+          raw = Math.round(raw * 1.25);
+        }
+        u.dmg = Math.max(1, raw - penalty);
       }
     }
   }
+}
+
+function checkWallFusion(state, steps) {
+  for (let c = 0; c < COLS; c++) {
+    for (let r = 0; r < ROWS - 1; r++) {
+      const front = state.player[r][c];
+      const rear = state.player[r + 1][c];
+      if (!front || !rear) continue;
+      if (front.state !== "wall" || rear.state !== "wall") continue;
+      if (front.color !== rear.color) continue;
+
+      const frontMax = front.maxHp ?? front.hp ?? 10;
+      const rearMax = rear.maxHp ?? rear.hp ?? 10;
+      front.hp = (front.hp || 0) + (rear.hp || 0);
+      front.maxHp = frontMax + rearMax;
+      front.wallTier = Math.min(3, (front.wallTier || 1) + (rear.wallTier || 1));
+      state.player[r + 1][c] = null;
+
+      compactPlayerGrid(state.player);
+      const tierLabel = front.wallTier === 3 ? "III" : "II";
+      steps.push({
+        type: "wall_fuse",
+        r,
+        c,
+        color: front.color,
+        hp: front.hp,
+        wallTier: front.wallTier,
+        snapshot: cloneState(state),
+        text: `Wall Upgraded to Tier ${tierLabel} (${front.hp} HP) in Col ${c + 1}!`
+      });
+      return true;
+    }
+  }
+  return false;
 }
 
 function checkFusion(state, steps) {
@@ -375,9 +445,13 @@ export function resolveBoard(state, actionType) {
         }
         const len = end - c;
         if (len >= 3) {
+          const leafBonus = (state.mode === "battle" && state.artifact === "leaf_plate") ? 4 : 0;
+          const wallHp = UNIT_TYPES[start.typeId].wallHp + leafBonus;
           for (let k = c; k < end; k++) {
             state.player[r][k].state = "wall";
-            state.player[r][k].hp = UNIT_TYPES[start.typeId].wallHp;
+            state.player[r][k].hp = wallHp;
+            state.player[r][k].maxHp = wallHp;
+            state.player[r][k].wallTier = 1;
           }
           formationsCreated++;
           changed = true;
@@ -386,7 +460,7 @@ export function resolveBoard(state, actionType) {
             type: "wall",
             color: start.color,
             snapshot: cloneState(state),
-            text: `Wall formed (${len} ${UNIT_TYPES[start.typeId].name}s, ${UNIT_TYPES[start.typeId].wallHp} HP each)!`
+            text: `Wall formed (${len} ${UNIT_TYPES[start.typeId].name}s, ${wallHp} HP each)!`
           });
           break;
         }
@@ -395,6 +469,12 @@ export function resolveBoard(state, actionType) {
       if (changed) break;
     }
     if (changed) continue;
+
+    // 1b. WALL FUSION (stacking same-color walls reinforces front wall & frees space)
+    if (checkWallFusion(state, steps)) {
+      changed = true;
+      continue;
+    }
 
     // 2. CHAMPION 2x2 ACTIVATION (4 matching Core units behind it)
     for (let r = 0; r <= ROWS - 4; r++) {
@@ -458,6 +538,8 @@ export function resolveBoard(state, actionType) {
         ) {
           const fid = nextFormationId++;
           const def = UNIT_TYPES[el.typeId];
+          const swiftReduce = (state.mode === "battle" && state.artifact === "swift_boots") ? 1 : 0;
+          const chargeTurns = Math.max(1, def.charge - swiftReduce);
           state.player[r + 2][c] = null;
           state.player[r + 3][c] = null;
           for (let dr = 0; dr < 2; dr++) {
@@ -466,7 +548,7 @@ export function resolveBoard(state, actionType) {
             tile.formationId = fid;
             tile.isHead = dr === 0;
             tile.fusionCount = 1;
-            tile.turnsLeft = def.charge;
+            tile.turnsLeft = chargeTurns;
             tile.dmgPenalty = 0;
             tile.dmg = def.baseDmg;
           }
@@ -479,7 +561,7 @@ export function resolveBoard(state, actionType) {
             color: el.color,
             col: c,
             snapshot: cloneState(state),
-            text: `ELITE ${def.name} charging (${def.charge}T) in Col ${c + 1}!`
+            text: `ELITE ${def.name} charging (${chargeTurns}T) in Col ${c + 1}!`
           });
           break;
         }
@@ -672,6 +754,7 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
             const wUnit = state.player[wr][wc];
             if (wUnit && wUnit.state === "wall") {
               wUnit.hp = (wUnit.hp || 0) + 5;
+              wUnit.maxHp = Math.max(wUnit.maxHp || 0, wUnit.hp);
               fortifiedCount++;
               fortifiedWallCells.push({ r: wr, c: wc });
             }
@@ -701,6 +784,7 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
 
       const lanes = u.w === 2 ? [c, c + 1] : [c];
       let totalHeroDmg = 0;
+      let totalDmgDealt = 0;
       let snipedCount = 0;
       let brokeWallBonus = false;
       let arcedWall = false;
@@ -737,9 +821,11 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
             const boosted = Math.floor(remainingDmg * 1.5);
             if (boosted >= enemy.hp) {
               const cost = Math.ceil(enemy.hp / 1.5);
+              totalDmgDealt += enemy.hp;
               applyEnemyDamage(state.enemy, er, lane, enemy.hp);
               remainingDmg = Math.max(0, remainingDmg - cost);
             } else {
+              totalDmgDealt += boosted;
               applyEnemyDamage(state.enemy, er, lane, boosted);
               remainingDmg = 0;
             }
@@ -747,6 +833,7 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
           }
 
           const { dealt, killed } = applyEnemyDamage(state.enemy, er, lane, remainingDmg);
+          totalDmgDealt += dealt;
           remainingDmg -= dealt;
 
           if (!killed && isArcaneSnipe && !enemy.isWall && enemy.timer != null) {
@@ -760,11 +847,23 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
 
         if (remainingDmg > 0) {
           totalHeroDmg += remainingDmg;
+          totalDmgDealt += remainingDmg;
           state.enemyHp = Math.max(0, (state.enemyHp ?? 50) - remainingDmg);
           if (!laneFirstHit) laneFirstHit = { r: 0, c: lane, isHero: true };
         }
         impactCells.push(laneFirstHit || { r: ROWS - 1, c: lane, isHero: false });
       });
+
+      // Vampiric Fang artifact: heal Hero for 15% of DMG dealt (min 2 HP) in Battle Mode
+      if (state.mode === "battle" && state.artifact === "vampiric_fang" && totalDmgDealt > 0) {
+        const vampAmt = Math.max(2, Math.round(totalDmgDealt * 0.15));
+        const before = state.playerHp ?? 50;
+        const maxHp = state.playerMaxHp ?? before;
+        state.playerHp = Math.min(maxHp, before + vampAmt);
+        const gained = state.playerHp - before;
+        healed += gained;
+        if (gained > 0) traitNotes.push(`Vampiric +${gained} HP`);
+      }
 
       if (arcedWall) traitNotes.push("Indirect over wall");
       if (brokeWallBonus) traitNotes.push("Shieldbreaker 1.5×");
@@ -808,18 +907,33 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
   return steps;
 }
 
-function applyEnemyColumnAttack(state, col, atk) {
+function applyEnemyColumnAttack(state, col, atk, attackerPos = null) {
   let rem = atk;
+  let thornsDealt = 0;
+  let wardReduced = 0;
 
   for (let pr = 0; pr < ROWS && rem > 0; pr++) {
     const target = state.player[pr][col];
     if (!target) continue;
 
     if (target.state === "wall") {
-      const dealt = Math.min(target.hp, rem);
+      // Blue Wall perk (Ward): reduces incoming strike damage by 2 (min 1)
+      let incoming = rem;
+      if (state.mode === "battle" && target.color === "B" && incoming > 1) {
+        const reduced = Math.min(2, incoming - 1);
+        incoming -= reduced;
+        wardReduced += reduced;
+      }
+      const dealt = Math.min(target.hp, incoming);
       target.hp -= dealt;
-      rem -= dealt;
+      rem = Math.max(0, incoming - dealt);
       if (target.hp <= 0) state.player[pr][col] = null;
+
+      // Red Wall perk (Thorns): retaliates 3 DMG back to the attacking enemy
+      if (state.mode === "battle" && target.color === "R" && attackerPos) {
+        const { dealt: refl } = applyEnemyDamage(state.enemy, attackerPos.r, attackerPos.c, 3);
+        thornsDealt += refl;
+      }
       continue;
     }
 
@@ -870,7 +984,7 @@ function applyEnemyColumnAttack(state, col, atk) {
     heroDmg = rem;
     state.playerHp = Math.max(0, (state.playerHp ?? 50) - rem);
   }
-  return heroDmg;
+  return { heroDmg, thornsDealt, wardReduced };
 }
 
 /**
@@ -948,17 +1062,29 @@ export function endTurn(state) {
     const atk = enemy.atk ?? def.defaultAtk ?? UNIT_TYPES.E.defaultAtk;
     const lanes = (enemy.w || 1) === 2 ? [c, c + 1] : [c];
     let heroDmg = 0;
+    let totalThorns = 0;
+    let totalWard = 0;
     lanes.forEach((lane, idx) => {
       const laneAtk = lanes.length === 2
         ? (idx === 0 ? Math.ceil(atk / 2) : Math.floor(atk / 2))
         : atk;
-      heroDmg += applyEnemyColumnAttack(state, lane, laneAtk);
+      const res = applyEnemyColumnAttack(state, lane, laneAtk, { r, c });
+      heroDmg += res.heroDmg;
+      totalThorns += res.thornsDealt;
+      totalWard += res.wardReduced;
     });
     const resetTimer = enemy.maxTimer || def.defaultTimer || UNIT_TYPES.E.defaultTimer;
-    if (enemy.uid) setEnemyUnitFields(state.enemy, enemy.uid, { timer: resetTimer });
-    else enemy.timer = resetTimer;
+    if (state.enemy[r][c]) {
+      if (enemy.uid) setEnemyUnitFields(state.enemy, enemy.uid, { timer: resetTimer });
+      else enemy.timer = resetTimer;
+    }
 
     const colLabel = lanes.length === 2 ? `Cols ${c + 1}-${c + 2}` : `Col ${c + 1}`;
+    const perkNotes = [];
+    if (totalThorns > 0) perkNotes.push(`Thorns -${totalThorns}`);
+    if (totalWard > 0) perkNotes.push(`Ward -${totalWard} ATK`);
+    const perkText = perkNotes.length ? ` [${perkNotes.join(" · ")}]` : "";
+
     steps.push({
       type: "enemy_attack",
       r,
@@ -966,10 +1092,11 @@ export function endTurn(state) {
       lanes,
       atk,
       heroDmg,
+      thornsDealt: totalThorns,
       snapshot: cloneState(state),
       text: heroDmg > 0
-        ? `${colLabel} ${def.name} strikes for ${atk} ATK (${heroDmg} to Your Hero)!`
-        : `${colLabel} ${def.name} strikes for ${atk} ATK (blocked by your frontline)!`
+        ? `${colLabel} ${def.name} strikes for ${atk} ATK (${heroDmg} to Your Hero)!${perkText}`
+        : `${colLabel} ${def.name} strikes for ${atk} ATK (blocked by your frontline)!${perkText}`
     });
 
     if ((state.playerHp ?? 50) <= 0) {
@@ -981,17 +1108,43 @@ export function endTurn(state) {
       });
       return steps;
     }
+    if ((state.enemyHp ?? 50) <= 0 || countEnemies(state.enemy) === 0) {
+      state.outcome = "victory";
+      steps.push({
+        type: "victory",
+        snapshot: cloneState(state),
+        text: "VICTORY! Enemy fell to your Crimson Thorns!"
+      });
+      return steps;
+    }
   }
 
-  // 3. Compact gaps, advance turn, and refill moves
+  // 3. Green Wall perk (Regenerate +2 HP up to maxHp), compact gaps, advance turn, refill moves
+  const regenCells = [];
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const w = state.player[r][c];
+      if (w && w.state === "wall" && w.color === "G") {
+        const cap = w.maxHp ?? Math.max(w.hp || 10, UNIT_TYPES.G.wallHp);
+        if ((w.hp || 0) < cap) {
+          w.hp = Math.min(cap, (w.hp || 0) + 2);
+          regenCells.push({ r, c });
+        }
+      }
+    }
+  }
+
   compactPlayerGrid(state.player);
   recalcDamage(state);
   state.turn = (state.turn || 1) + 1;
   state.moves = state.movesPerTurn || 3;
+  state.freeReinforceUsed = false;
+  const regenNote = regenCells.length ? ` (Green Walls regenerated +2 HP)` : "";
   steps.push({
     type: "turn",
+    regenCells,
     snapshot: cloneState(state),
-    text: `Turn ${state.turn} begins! ${state.moves} moves ready.`
+    text: `Turn ${state.turn} begins! ${state.moves} moves ready.${regenNote}`
   });
 
   return steps;
@@ -1116,9 +1269,13 @@ function shuffleWithRng(arr, state) {
   return out;
 }
 
+export function isFreeReinforceAvailable(state) {
+  return Boolean(state && state.mode === "battle" && state.artifact === "kings_crown" && !state.freeReinforceUsed);
+}
+
 export function canCallReinforcements(state, grid = state.player) {
   if (!state || state.mode !== "battle" || state.outcome) return false;
-  if ((state.moves ?? 0) < 1) return false;
+  if ((state.moves ?? 0) < 1 && !isFreeReinforceAvailable(state)) return false;
   if (countOccupiedTiles(grid) >= REINFORCE_TILE_TARGET) return false;
   for (let c = 0; c < COLS; c++) {
     if (findRearSpawnSlot(grid, c, 1, 1)) return true;
@@ -1190,7 +1347,12 @@ export function callReinforcements(state, grid = state.player) {
 
   if (spawnedUids.length === 0) return steps;
 
-  state.moves -= 1;
+  const usedFreeCrown = isFreeReinforceAvailable(state);
+  if (usedFreeCrown) {
+    state.freeReinforceUsed = true;
+  } else {
+    state.moves -= 1;
+  }
   state.reserves = workReserves;
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) grid[r][c] = workGrid[r][c];
