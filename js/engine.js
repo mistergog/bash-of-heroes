@@ -6,6 +6,7 @@ export const ROWS = 6;
 const IDLE_UNIT_HP = { core: 4, elite: 8, champion: 14 };
 export const REINFORCE_TILE_TARGET = 18;
 export const REINFORCE_MAX_UNITS = 8;
+export const DEFAULT_RESERVES = { elites: 4, champions: 2 };
 
 const CORE_IDS = ["R", "B", "G"];
 const ELITE_IDS = ["RE", "BE", "GE"];
@@ -46,6 +47,11 @@ export function normalizeState(raw) {
   s.enemyMaxHp = s.enemyMaxHp ?? s.enemyHp;
   s.outcome = s.outcome || null;
   s.rngSeed = (s.rngSeed != null ? (Number(s.rngSeed) >>> 0) : ((Math.floor(Math.random() * 0xffffffff) >>> 0) || 1)) || 1;
+  const rawRes = s.reserves || {};
+  s.reserves = {
+    elites: Math.max(0, rawRes.elites != null ? Math.floor(Number(rawRes.elites)) : DEFAULT_RESERVES.elites),
+    champions: Math.max(0, rawRes.champions != null ? Math.floor(Number(rawRes.champions)) : DEFAULT_RESERVES.champions)
+  };
 
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
@@ -975,6 +981,10 @@ export function callReinforcements(state, grid = state.player) {
   if (!canCallReinforcements(state, grid)) return steps;
 
   const workGrid = cloneState(grid);
+  const workReserves = {
+    elites: Math.max(0, state.reserves?.elites ?? DEFAULT_RESERVES.elites),
+    champions: Math.max(0, state.reserves?.champions ?? DEFAULT_RESERVES.champions)
+  };
   const spawnedUids = [];
   const counts = { core: 0, elite: 0, champion: 0 };
 
@@ -1009,11 +1019,13 @@ export function callReinforcements(state, grid = state.player) {
     const roll = nextRng(state);
     let placed = false;
 
-    if (roll < 0.05 && !hasActiveChampion(workGrid)) {
+    if (roll < 0.05 && workReserves.champions > 0 && !hasActiveChampion(workGrid)) {
       placed = tryPlaceTier("champion");
+      if (placed) workReserves.champions -= 1;
     }
-    if (!placed && roll < 0.20) {
+    if (!placed && roll < 0.20 && workReserves.elites > 0) {
       placed = tryPlaceTier("elite");
+      if (placed) workReserves.elites -= 1;
     }
     if (!placed) {
       placed = tryPlaceTier("core");
@@ -1024,6 +1036,7 @@ export function callReinforcements(state, grid = state.player) {
   if (spawnedUids.length === 0) return steps;
 
   state.moves -= 1;
+  state.reserves = workReserves;
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) grid[r][c] = workGrid[r][c];
   }

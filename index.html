@@ -65,6 +65,7 @@
         <div class="action-stack">
           <button id="btn-dismiss-mode" class="btn btn-toggle">Dismiss Mode: OFF</button>
           <button id="btn-reinforce" class="btn btn-reinforce hidden">Call Reinforcements (1 Move)</button>
+          <div id="reserves-display" class="reserves-pill hidden" aria-live="polite">Reserves: ∞ Core · 4 Elites · 2 Champs</div>
           <div class="btn-row">
             <button id="btn-undo" class="btn">Undo</button>
             <button id="btn-reset" class="btn">Reset</button>
@@ -100,6 +101,14 @@
             <div>
               <label class="field-label" for="edit-enemy-hp-hero">Enemy HP</label>
               <input id="edit-enemy-hp-hero" class="input full-width" type="number" min="5" max="999" value="50" />
+            </div>
+            <div>
+              <label class="field-label" for="edit-res-elites">Elite Reserves</label>
+              <input id="edit-res-elites" class="input full-width" type="number" min="0" max="20" value="4" />
+            </div>
+            <div>
+              <label class="field-label" for="edit-res-champs">Champ Reserves</label>
+              <input id="edit-res-champs" class="input full-width" type="number" min="0" max="10" value="2" />
             </div>
           </div>
         </div>
@@ -179,7 +188,7 @@
           <li><strong>Links &amp; Fusion:</strong> Extra same-color formations add +3 DMG (+5 for Green Lancers). Stacking matching formations fuses them (keeps lower charge timer).</li>
           <li><strong>Free Delete &amp; Chains:</strong> Dismissing into a formation refunds +1 Move. 2+ formations in one action grant +1 Chain Move.</li>
           <li><strong>Battle Mode:</strong> Formations charge across turns (<code>⏳</code>) and fire on <strong>End Turn</strong> when reaching 0. Overflow hits Enemy Hero HP; enemies with <code>⏳</code> strike down their column when reaching 0.</li>
-          <li><strong>Call Reinforcements (1 Move):</strong> In Battle Mode, refill open rear slots (up to 18 tiles / 8 units) with deterministic seeded spawns that never auto-trigger accidental formations.</li>
+          <li><strong>Call Reinforcements (1 Move):</strong> In Battle Mode, refill open rear slots (up to 18 tiles / 8 units) from an infinite Core pool and a finite Elite &amp; Champion reserve pool (default 4 Elites, 2 Champs). Spawns are seeded and never auto-trigger accidental formations.</li>
         </ul>
         <div class="traits-legend">
           <strong>Unit Traits:</strong>

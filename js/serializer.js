@@ -14,6 +14,12 @@ export function encodePuzzle(puzzle) {
     payload.php = puzzle.playerMaxHp ?? puzzle.playerHp ?? 50;
     payload.ehp = puzzle.enemyMaxHp ?? puzzle.enemyHp ?? 50;
     if (puzzle.rngSeed != null) payload.seed = puzzle.rngSeed >>> 0;
+    if (puzzle.reserves) {
+      payload.res = [
+        Math.max(0, Number(puzzle.reserves.elites ?? 4)),
+        Math.max(0, Number(puzzle.reserves.champions ?? 2))
+      ];
+    }
   }
 
   for (let r = 0; r < ROWS; r++) {
@@ -80,6 +86,7 @@ export function decodePuzzle(hashStr) {
     enemyHp: data.ehp ?? 50,
     enemyMaxHp: data.ehp ?? 50,
     rngSeed: data.seed,
+    reserves: Array.isArray(data.res) ? { elites: data.res[0], champions: data.res[1] } : undefined,
     player,
     enemy
   });

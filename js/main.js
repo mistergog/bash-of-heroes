@@ -125,6 +125,7 @@ function buildPuzzle(title, moves, pList, eList, opts = {}) {
     movesPerTurn: opts.movesPerTurn || moves,
     playerHp: opts.playerHp ?? 50,
     enemyHp: opts.enemyHp ?? 50,
+    reserves: opts.reserves,
     player,
     enemy
   });
@@ -248,6 +249,17 @@ function render(snapshot = state) {
   if (reinforceBtn) {
     reinforceBtn.classList.toggle("hidden", !isBattle);
     reinforceBtn.disabled = !canCallReinforcements(snapshot);
+  }
+
+  const reservesEl = $("reserves-display");
+  if (reservesEl) {
+    reservesEl.classList.toggle("hidden", !isBattle);
+    if (isBattle) {
+      const res = snapshot.reserves || { elites: 4, champions: 2 };
+      const eLabel = res.elites === 1 ? "1 Elite" : `${res.elites} Elites`;
+      const cLabel = res.champions === 1 ? "1 Champ" : `${res.champions} Champs`;
+      reservesEl.textContent = `Reserves: ∞ Core · ${eLabel} · ${cLabel}`;
+    }
   }
 
   let formations = 0;
@@ -679,6 +691,8 @@ function buildEditorDraft() {
   const moves = Math.max(1, Number($("edit-moves").value) || (editMode === "battle" ? 3 : 2));
   const playerHp = Math.max(5, Number($("edit-player-hp")?.value) || 50);
   const enemyHp = Math.max(5, Number($("edit-enemy-hp-hero")?.value) || 50);
+  const elites = Math.max(0, Number($("edit-res-elites")?.value ?? 4));
+  const champions = Math.max(0, Number($("edit-res-champs")?.value ?? 2));
   return normalizeState({
     ...cloneState(state),
     title: $("edit-title").value || (editMode === "battle" ? "Custom Battle" : "Custom Draft"),
@@ -690,6 +704,7 @@ function buildEditorDraft() {
     playerMaxHp: playerHp,
     enemyHp,
     enemyMaxHp: enemyHp,
+    reserves: { elites, champions },
     outcome: null
   });
 }
@@ -927,6 +942,8 @@ function syncEditorFromState() {
   if ($("edit-moves")) $("edit-moves").value = state.movesPerTurn || state.moves || 2;
   if ($("edit-player-hp")) $("edit-player-hp").value = state.playerMaxHp || 50;
   if ($("edit-enemy-hp-hero")) $("edit-enemy-hp-hero").value = state.enemyMaxHp || 50;
+  if ($("edit-res-elites")) $("edit-res-elites").value = state.reserves?.elites ?? 4;
+  if ($("edit-res-champs")) $("edit-res-champs").value = state.reserves?.champions ?? 2;
   syncEditorModeUI();
 }
 
