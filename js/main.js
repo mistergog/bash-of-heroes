@@ -21,12 +21,18 @@ const ART_FILES = {
   BC: "champ_bc.webp",
   GC: "champ_gc.webp",
   E: "enemy_e.webp",
+  EE: "enemy_ee.webp",
+  EC: "enemy_ec.webp",
+  EW: "enemy_w.webp",
   WALL: "wall_w.webp"
 };
 
 function getArtSrc(style, unit, isEnemy = false) {
   if (style === "classic") return null;
-  const key = (unit.state === "wall" || (isEnemy && unit.isWall)) ? "WALL" : (unit.typeId || unit.color);
+  let key;
+  if (isEnemy && (unit.isWall || unit.typeId === "EW")) key = "EW";
+  else if (unit.state === "wall") key = "WALL";
+  else key = unit.typeId || unit.color;
   const file = ART_FILES[key];
   return file ? `assets/art/${style}/${file}` : null;
 }

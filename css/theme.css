@@ -644,10 +644,6 @@ body[data-style="pixel"] .unit.has-art.is-fused {
   border-color: #24192b;
 }
 
-body[data-style]:not([data-style="classic"]) .unit.has-art.enemy-wall .unit-art {
-  filter: hue-rotate(225deg) saturate(0.85) brightness(0.88);
-}
-
 .unit.is-attack {
   outline: 2px solid #ffd56b;
   box-shadow: 0 0 10px rgba(229, 154, 36, 0.65);
