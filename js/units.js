@@ -118,5 +118,43 @@ export const ARTIFACTS = {
     id: "leaf_plate",
     name: "Leaf Plate",
     desc: "+15 Max Player HP & +4 HP on newly formed Walls."
+  },
+  crown_of_elrath: {
+    id: "crown_of_elrath",
+    name: "Crown of Elrath",
+    desc: "Gain +50% faster Hero MP in Battle Mode."
+  }
+};
+
+export const HERO_SPELLS = {
+  smite: {
+    id: "smite",
+    name: "Solar Smite",
+    targeted: true,
+    desc: "Target an enemy column to deal 15 piercing DMG down the lane."
+  },
+  shatter: {
+    id: "shatter",
+    name: "Wallbreaker",
+    targeted: false,
+    desc: "Destroys ALL enemy walls and deals 4 DMG to enemies behind them."
+  },
+  chrono: {
+    id: "chrono",
+    name: "Time Warp",
+    targeted: false,
+    desc: "Adds +2⏳ to all enemy timers and reduces friendly charge timers by -1⏳ (min 1)."
+  },
+  mend: {
+    id: "mend",
+    name: "Divine Mend",
+    targeted: false,
+    desc: "Heals Your Hero +15 HP and fortifies all friendly walls by +6 HP."
+  },
+  rally: {
+    id: "rally",
+    name: "War Horn",
+    targeted: false,
+    desc: "Calls Reinforcements for 0 Moves and guarantees at least 1 Elite (if reserves allow)."
   }
 };

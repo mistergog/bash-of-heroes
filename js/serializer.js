@@ -23,6 +23,9 @@ export function encodePuzzle(puzzle) {
     if (puzzle.artifact && puzzle.artifact !== "none") {
       payload.art = puzzle.artifact;
     }
+    if (puzzle.heroSpellId && puzzle.heroSpellId !== "smite") {
+      payload.sp = puzzle.heroSpellId;
+    }
   }
 
   for (let r = 0; r < ROWS; r++) {
@@ -89,6 +92,7 @@ export function decodePuzzle(hashStr) {
     rngSeed: data.seed,
     reserves: Array.isArray(data.res) ? { elites: data.res[0], champions: data.res[1] } : undefined,
     artifact: data.art || "none",
+    heroSpellId: data.sp || "smite",
     player,
     enemy
   });

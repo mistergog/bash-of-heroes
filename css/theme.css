@@ -1246,12 +1246,111 @@ body[data-style="pixel"] .unit.has-art.is-fused {
   animation: vfxLinkEnergy var(--vfx-dur, 350ms) ease-out forwards;
 }
 
+/* ==========================================================================
+   Hero Spell Meter (MP), Cast Button, Column Aiming & Spell VFX
+   ========================================================================== */
+.hero-mp-wrap {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--bg-panel-alt);
+  border: 1.5px solid var(--border-ui);
+}
+
+.hero-mp-bar {
+  width: 68px;
+  height: 9px;
+  border-radius: 999px;
+  background: rgba(20, 26, 46, 0.28);
+  overflow: hidden;
+  border: 1px solid rgba(30, 48, 92, 0.45);
+}
+
+.hero-mp-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #3264d8, #58b4ff);
+  transition: width 0.25s ease-out;
+}
+
+.hero-mp-text {
+  font-size: 0.68rem;
+  font-weight: 800;
+  color: var(--text-main);
+  white-space: nowrap;
+}
+
+@keyframes mpReadyPulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(242, 193, 68, 0.65); }
+  50% { box-shadow: 0 0 12px 3px rgba(242, 193, 68, 0.95); }
+}
+
+.hero-mp-wrap.is-full {
+  border-color: var(--accent-gold);
+  animation: mpReadyPulse 1.3s ease-in-out infinite;
+}
+
+.hero-mp-wrap.is-full .hero-mp-fill {
+  background: linear-gradient(90deg, #f0a820, #ffe680);
+}
+
+.btn-spell {
+  width: 100%;
+  margin-top: 6px;
+  font-weight: 800;
+  font-size: 0.78rem;
+  background: linear-gradient(180deg, #2d5aa8, #1f3f7a);
+  color: #fff;
+  border-color: #162e59;
+}
+
+.btn-spell:disabled {
+  opacity: 0.58;
+  cursor: not-allowed;
+}
+
+.btn-spell.is-ready {
+  background: linear-gradient(180deg, #f3b52c, #c97a10);
+  color: #1e1306;
+  border-color: #6e3e05;
+  animation: mpReadyPulse 1.3s ease-in-out infinite;
+}
+
+.btn-spell.is-aiming {
+  background: linear-gradient(180deg, #d8432e, #9c2416);
+  color: #fff;
+  border-color: #5c120a;
+  box-shadow: 0 0 10px rgba(216, 67, 46, 0.65);
+}
+
+.cell.spell-aim {
+  outline: 2.5px dashed #ffd55a;
+  outline-offset: -3px;
+  background-color: rgba(255, 206, 70, 0.24) !important;
+  cursor: crosshair;
+}
+
+@keyframes vfxSmiteBeam {
+  0% { opacity: 0; stroke-width: 6; }
+  25% { opacity: 1; stroke-width: 24; }
+  75% { opacity: 0.9; stroke-width: 14; }
+  100% { opacity: 0; stroke-width: 2; }
+}
+
+.vfx-smite-beam {
+  fill: none;
+  stroke-linecap: round;
+  animation: vfxSmiteBeam var(--vfx-dur, 380ms) ease-out forwards;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .vfx-layer { display: none !important; }
   .vfx-micro-shake, .vfx-heal-shimmer, .vfx-wall-glow,
   .anim-lock, .anim-spawn, .anim-lunge, .anim-lunge-down, .anim-hit,
   .anim-fuse-squash, .anim-fuse-invert, .anim-fuse-pop,
-  .anim-badge-bulge, .anim-link-hop {
+  .anim-badge-bulge, .anim-link-hop,
+  .hero-mp-wrap.is-full, .btn-spell.is-ready {
     animation: none !important;
     filter: none !important;
   }

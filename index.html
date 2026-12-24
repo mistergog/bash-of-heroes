@@ -45,7 +45,7 @@
         <div class="panel-section">
           <div class="label-row">
             <label class="field-label" for="puzzle-select">Level</label>
-            <span id="progress-pill" class="progress-pill">0/25 Cleared</span>
+            <span id="progress-pill" class="progress-pill">0/30 Cleared</span>
           </div>
           <select id="puzzle-select" class="input"></select>
           <p id="puzzle-meta" class="meta-text"></p>
@@ -55,6 +55,13 @@
           <label class="field-label" for="artifact-select">Battle Artifact</label>
           <select id="artifact-select" class="input"></select>
           <p id="artifact-desc" class="meta-text artifact-desc"></p>
+        </div>
+
+        <div id="hero-spell-section" class="panel-section hidden">
+          <label class="field-label" for="hero-spell-select">Hero Spell (100 MP)</label>
+          <select id="hero-spell-select" class="input"></select>
+          <p id="hero-spell-desc" class="meta-text artifact-desc"></p>
+          <button id="btn-cast-spell" class="btn btn-spell" disabled>⚡ Solar Smite (0/100 MP)</button>
         </div>
 
         <div id="stats-card" class="stats-card">
@@ -129,6 +136,10 @@
               <label class="field-label" for="edit-artifact">Default Artifact</label>
               <select id="edit-artifact" class="input full-width"></select>
             </div>
+            <div class="edit-full-col">
+              <label class="field-label" for="edit-spell">Default Hero Spell</label>
+              <select id="edit-spell" class="input full-width"></select>
+            </div>
           </div>
         </div>
 
@@ -187,6 +198,10 @@
             <div class="hero-hp-bar"><div id="player-hp-fill" class="hero-hp-fill" style="width:100%"></div></div>
             <span id="player-hp-text" class="hero-hp-text">50/50</span>
           </div>
+          <div id="player-mp-wrap" class="hero-mp-wrap hidden" aria-label="Player Hero MP">
+            <div class="hero-mp-bar"><div id="player-mp-fill" class="hero-mp-fill" style="width:0%"></div></div>
+            <span id="player-mp-text" class="hero-mp-text">0/100 MP</span>
+          </div>
         </div>
         <span id="formations-summary" class="summary-pill">0 Formations</span>
       </div>
@@ -206,10 +221,10 @@
         <summary>Tactical Rules &amp; Unit Traits</summary>
         <ul>
           <li><strong>Move / Dismiss:</strong> Click a column's back-most idle unit, then click another column. Right-click or long-press to dismiss.</li>
-          <li><strong>Walls First &amp; Wall Upgrading:</strong> 3+ horizontal Core units form Walls and slide to the front <em>before</em> Attacks. Stacking a same-color Wall behind another merges them into a reinforced Tier II/III Wall. In Battle Mode: <strong>Red</strong> walls deal 3 Thorns DMG, <strong>Blue</strong> walls Ward (-2 ATK), and <strong>Green</strong> walls Regen +2 HP/turn.</li>
+          <li><strong>Walls First &amp; Wall Upgrading:</strong> 3+ horizontal Core units form Walls and slide to the front <em>before</em> Attacks. Stacking a same-color Wall behind another merges them into a reinforced Tier II/III Wall. In Battle Mode: <strong>Red</strong> walls deal 3 Thorns DMG, <strong>Blue</strong> walls Ward (-2 ATK &amp; +6 Hero MP), and <strong>Green</strong> walls Regen +2 HP/turn.</li>
           <li><strong>Links &amp; Fusion:</strong> Extra same-color formations add +3 DMG (+5 for Green Lancers). Stacking matching formations fuses them (keeps lower charge timer).</li>
           <li><strong>Free Delete &amp; Chains:</strong> Dismissing into a formation refunds +1 Move. 2+ formations in one action grant +1 Chain Move.</li>
-          <li><strong>Battle Mode &amp; Artifacts:</strong> Formations charge across turns (<code>⏳</code>) and fire on <strong>End Turn</strong>. Equip a Battle Artifact on Turn 1 for a passive edge (King's Crown, Doubling Cape, Boots of Haste, Vampiric Fang, or Leaf Plate).</li>
+          <li><strong>Battle Mode, Hero Spells &amp; Artifacts:</strong> Formations charge across turns (<code>⏳</code>) and fire on <strong>End Turn</strong>. Earn <strong>Hero MP (0–100)</strong> by building formations (+8/+12/+18), linking/fusing (+10), triggering Blue Wall Ward (+6), or taking Hero HP damage (+2/HP). At 100 MP, cast your equipped <strong>Hero Spell</strong> for 0 Moves (Solar Smite, Wallbreaker, Time Warp, Divine Mend, or War Horn). Equip a Battle Artifact on Turn 1 for a passive edge (King's Crown, Doubling Cape, Boots of Haste, Vampiric Fang, Leaf Plate, or Crown of Elrath).</li>
           <li><strong>Call Reinforcements (1 Move):</strong> In Battle Mode, refill open rear slots (up to 18 tiles / 8 units) from an infinite Core pool and a finite Elite &amp; Champion reserve pool (default 4 Elites, 2 Champs). Spawns are seeded and never auto-trigger accidental formations.</li>
         </ul>
         <div class="traits-legend">

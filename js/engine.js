@@ -1,4 +1,4 @@
-import { UNIT_TYPES, ARTIFACTS } from "./units.js";
+import { UNIT_TYPES, ARTIFACTS, HERO_SPELLS } from "./units.js";
 
 export const COLS = 8;
 export const ROWS = 6;
@@ -46,6 +46,9 @@ export function normalizeState(raw) {
   s.basePlayerMaxHp = s.basePlayerMaxHp ?? s.playerMaxHp;
   s.enemyHp = s.enemyHp ?? 50;
   s.enemyMaxHp = s.enemyMaxHp ?? s.enemyHp;
+  s.playerMaxMp = s.playerMaxMp ?? 100;
+  s.playerMp = Math.max(0, Math.min(s.playerMaxMp, s.playerMp ?? 0));
+  s.heroSpellId = (s.heroSpellId && HERO_SPELLS[s.heroSpellId]) ? s.heroSpellId : "smite";
   s.outcome = s.outcome || null;
   s.artifact = (s.artifact && ARTIFACTS[s.artifact]) ? s.artifact : "none";
   s.freeReinforceUsed = Boolean(s.freeReinforceUsed);
@@ -103,6 +106,32 @@ export function setBattleArtifact(state, artifactId) {
   }
   recalcDamage(state);
   return state;
+}
+
+export function setHeroSpell(state, spellId) {
+  state.heroSpellId = HERO_SPELLS[spellId] ? spellId : "smite";
+  return state;
+}
+
+export function addPlayerMp(state, baseAmount) {
+  if (!state || state.mode !== "battle" || baseAmount <= 0) return 0;
+  const mult = state.artifact === "crown_of_elrath" ? 1.5 : 1;
+  const gain = Math.round(baseAmount * mult);
+  const maxMp = state.playerMaxMp ?? 100;
+  const before = state.playerMp ?? 0;
+  state.playerMp = Math.min(maxMp, before + gain);
+  return state.playerMp - before;
+}
+
+function countColorFormations(grid, color) {
+  let count = 0;
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const u = grid[r][c];
+      if (u && u.state === "attack" && u.isHead && u.isAnchor && u.color === color) count++;
+    }
+  }
+  return count;
 }
 
 /**
@@ -337,6 +366,7 @@ function checkWallFusion(state, steps) {
       state.player[r + 1][c] = null;
 
       compactPlayerGrid(state.player);
+      addPlayerMp(state, 10);
       const tierLabel = front.wallTier === 3 ? "III" : "II";
       steps.push({
         type: "wall_fuse",
@@ -394,6 +424,7 @@ function checkFusion(state, steps) {
 
       compactPlayerGrid(state.player);
       recalcDamage(state);
+      addPlayerMp(state, 10);
       steps.push({
         type: "fusion",
         col: c,
@@ -456,6 +487,7 @@ export function resolveBoard(state, actionType) {
           formationsCreated++;
           changed = true;
           compactPlayerGrid(state.player);
+          addPlayerMp(state, 8);
           steps.push({
             type: "wall",
             color: start.color,
@@ -509,6 +541,8 @@ export function resolveBoard(state, actionType) {
           changed = true;
           compactPlayerGrid(state.player);
           recalcDamage(state);
+          addPlayerMp(state, 18);
+          if (countColorFormations(state.player, ch.color) >= 2) addPlayerMp(state, 10);
           steps.push({
             type: "attack",
             color: ch.color,
@@ -556,6 +590,8 @@ export function resolveBoard(state, actionType) {
           changed = true;
           compactPlayerGrid(state.player);
           recalcDamage(state);
+          addPlayerMp(state, 12);
+          if (countColorFormations(state.player, el.color) >= 2) addPlayerMp(state, 10);
           steps.push({
             type: "attack",
             color: el.color,
@@ -597,6 +633,8 @@ export function resolveBoard(state, actionType) {
           changed = true;
           compactPlayerGrid(state.player);
           recalcDamage(state);
+          addPlayerMp(state, 8);
+          if (countColorFormations(state.player, a.color) >= 2) addPlayerMp(state, 10);
           steps.push({
             type: "attack",
             color: a.color,
@@ -911,18 +949,22 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null) {
   let rem = atk;
   let thornsDealt = 0;
   let wardReduced = 0;
+  let mpGained = 0;
 
   for (let pr = 0; pr < ROWS && rem > 0; pr++) {
     const target = state.player[pr][col];
     if (!target) continue;
 
     if (target.state === "wall") {
-      // Blue Wall perk (Ward): reduces incoming strike damage by 2 (min 1)
+      // Blue Wall perk (Ward): reduces incoming strike damage by 2 (min 1) & grants +6 Hero MP
       let incoming = rem;
-      if (state.mode === "battle" && target.color === "B" && incoming > 1) {
-        const reduced = Math.min(2, incoming - 1);
-        incoming -= reduced;
-        wardReduced += reduced;
+      if (state.mode === "battle" && target.color === "B") {
+        if (incoming > 1) {
+          const reduced = Math.min(2, incoming - 1);
+          incoming -= reduced;
+          wardReduced += reduced;
+        }
+        mpGained += addPlayerMp(state, 6);
       }
       const dealt = Math.min(target.hp, incoming);
       target.hp -= dealt;
@@ -983,8 +1025,9 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null) {
   if (rem > 0) {
     heroDmg = rem;
     state.playerHp = Math.max(0, (state.playerHp ?? 50) - rem);
+    mpGained += addPlayerMp(state, heroDmg * 2);
   }
-  return { heroDmg, thornsDealt, wardReduced };
+  return { heroDmg, thornsDealt, wardReduced, mpGained };
 }
 
 /**
@@ -1064,6 +1107,7 @@ export function endTurn(state) {
     let heroDmg = 0;
     let totalThorns = 0;
     let totalWard = 0;
+    let totalMpGained = 0;
     lanes.forEach((lane, idx) => {
       const laneAtk = lanes.length === 2
         ? (idx === 0 ? Math.ceil(atk / 2) : Math.floor(atk / 2))
@@ -1072,6 +1116,7 @@ export function endTurn(state) {
       heroDmg += res.heroDmg;
       totalThorns += res.thornsDealt;
       totalWard += res.wardReduced;
+      totalMpGained += res.mpGained;
     });
     const resetTimer = enemy.maxTimer || def.defaultTimer || UNIT_TYPES.E.defaultTimer;
     if (state.enemy[r][c]) {
@@ -1083,6 +1128,7 @@ export function endTurn(state) {
     const perkNotes = [];
     if (totalThorns > 0) perkNotes.push(`Thorns -${totalThorns}`);
     if (totalWard > 0) perkNotes.push(`Ward -${totalWard} ATK`);
+    if (totalMpGained > 0) perkNotes.push(`+${totalMpGained} MP`);
     const perkText = perkNotes.length ? ` [${perkNotes.join(" · ")}]` : "";
 
     steps.push({
@@ -1093,6 +1139,7 @@ export function endTurn(state) {
       atk,
       heroDmg,
       thornsDealt: totalThorns,
+      mpGained: totalMpGained,
       snapshot: cloneState(state),
       text: heroDmg > 0
         ? `${colLabel} ${def.name} strikes for ${atk} ATK (${heroDmg} to Your Hero)!${perkText}`
@@ -1288,9 +1335,11 @@ export function canCallReinforcements(state, grid = state.player) {
  * Costs 1 Move, avoids creating immediate 3-in-a-row walls/attacks or multi-tile
  * activations on compaction, and compacts units forward cleanly.
  */
-export function callReinforcements(state, grid = state.player) {
+export function callReinforcements(state, grid = state.player, opts = {}) {
+  const { free = false, guaranteeElite = false } = opts;
   const steps = [];
-  if (!canCallReinforcements(state, grid)) return steps;
+  if (!free && !canCallReinforcements(state, grid)) return steps;
+  if (free && (!state || state.mode !== "battle" || state.outcome)) return steps;
 
   const workGrid = cloneState(grid);
   const workReserves = {
@@ -1327,6 +1376,12 @@ export function callReinforcements(state, grid = state.player) {
     return false;
   };
 
+  if (guaranteeElite && workReserves.elites > 0 && countOccupiedTiles(workGrid) + 2 <= ROWS * COLS) {
+    if (tryPlaceTier("elite")) {
+      workReserves.elites -= 1;
+    }
+  }
+
   while (spawnedUids.length < REINFORCE_MAX_UNITS && countOccupiedTiles(workGrid) < REINFORCE_TILE_TARGET) {
     const roll = nextRng(state);
     let placed = false;
@@ -1347,11 +1402,13 @@ export function callReinforcements(state, grid = state.player) {
 
   if (spawnedUids.length === 0) return steps;
 
-  const usedFreeCrown = isFreeReinforceAvailable(state);
-  if (usedFreeCrown) {
-    state.freeReinforceUsed = true;
-  } else {
-    state.moves -= 1;
+  if (!free) {
+    const usedFreeCrown = isFreeReinforceAvailable(state);
+    if (usedFreeCrown) {
+      state.freeReinforceUsed = true;
+    } else {
+      state.moves -= 1;
+    }
   }
   state.reserves = workReserves;
   for (let r = 0; r < ROWS; r++) {
@@ -1377,6 +1434,175 @@ export function callReinforcements(state, grid = state.player) {
     snapshot: cloneState(state),
     text: "Reinforcements march into formation."
   });
+
+  return steps;
+}
+
+export function canCastHeroSpell(state) {
+  return Boolean(
+    state &&
+    state.mode === "battle" &&
+    !state.outcome &&
+    (state.playerMp ?? 0) >= (state.playerMaxMp ?? 100)
+  );
+}
+
+/**
+ * Casts the player's equipped Battle Mode Hero Spell at 100 MP (costs 0 Moves).
+ * Returns animated steps for the UI (and victory step if enemies/hero fall).
+ */
+export function castHeroSpell(state, targetCol = null) {
+  const steps = [];
+  if (!canCastHeroSpell(state)) return steps;
+  const spellId = HERO_SPELLS[state.heroSpellId] ? state.heroSpellId : "smite";
+  const spell = HERO_SPELLS[spellId];
+  if (spell.targeted && (targetCol == null || targetCol < 0 || targetCol >= COLS)) return steps;
+
+  state.playerMp = 0;
+
+  if (spellId === "smite") {
+    let rem = 15;
+    const impactCells = [];
+    for (let er = ROWS - 1; er >= 0 && rem > 0; er--) {
+      const target = state.enemy[er][targetCol];
+      if (!target) continue;
+      const { dealt } = applyEnemyDamage(state.enemy, er, targetCol, rem);
+      rem -= dealt;
+      impactCells.push({ r: er, c: targetCol });
+    }
+    let heroDmg = 0;
+    if (rem > 0) {
+      heroDmg = rem;
+      state.enemyHp = Math.max(0, (state.enemyHp ?? 50) - heroDmg);
+    }
+    const heroNote = heroDmg > 0 ? ` (${heroDmg} to Enemy Hero)` : "";
+    steps.push({
+      type: "hero_spell",
+      spellId,
+      col: targetCol,
+      impactCells,
+      heroDmg,
+      snapshot: cloneState(state),
+      text: `⚡ Solar Smite strikes Col ${targetCol + 1} for 15 DMG${heroNote}!`
+    });
+  } else if (spellId === "shatter") {
+    const shatteredCells = [];
+    const behindCoords = [];
+    for (let er = ROWS - 1; er >= 0; er--) {
+      for (let ec = 0; ec < COLS; ec++) {
+        const cell = state.enemy[er][ec];
+        if (cell && cell.isWall) {
+          shatteredCells.push({ r: er, c: ec });
+          state.enemy[er][ec] = null;
+          if (er - 1 >= 0) behindCoords.push({ r: er - 1, c: ec });
+        }
+      }
+    }
+    const impactCells = [];
+    const hitUids = new Set();
+    for (const pos of behindCoords) {
+      const target = getEnemyUnitAnchor(state.enemy, pos.r, pos.c);
+      if (!target || target.isWall) continue;
+      const key = target.uid || `${pos.r}_${pos.c}`;
+      if (hitUids.has(key)) continue;
+      hitUids.add(key);
+      applyEnemyDamage(state.enemy, pos.r, pos.c, 4);
+      impactCells.push({ r: pos.r, c: pos.c });
+    }
+    steps.push({
+      type: "hero_spell",
+      spellId,
+      shatteredCells,
+      impactCells,
+      snapshot: cloneState(state),
+      text: shatteredCells.length
+        ? `⚡ Wallbreaker shatters ${shatteredCells.length} wall${shatteredCells.length === 1 ? "" : "s"}${impactCells.length ? ` and blasts ${impactCells.length} unit${impactCells.length === 1 ? "" : "s"} behind for 4 DMG` : ""}!`
+        : "⚡ Wallbreaker shakes the enemy line (no enemy walls stood)."
+    });
+  } else if (spellId === "chrono") {
+    const delayedCells = [];
+    const delayedUids = new Set();
+    for (let er = 0; er < ROWS; er++) {
+      for (let ec = 0; ec < COLS; ec++) {
+        const e = state.enemy[er][ec];
+        if (!e || e.isWall || e.isAnchor === false || e.timer == null) continue;
+        const key = e.uid || `${er}_${ec}`;
+        if (delayedUids.has(key)) continue;
+        delayedUids.add(key);
+        const nextT = e.timer + 2;
+        if (e.uid) setEnemyUnitFields(state.enemy, e.uid, { timer: nextT });
+        else e.timer = nextT;
+        delayedCells.push({ r: er, c: ec });
+      }
+    }
+    const spedCells = [];
+    const spedFids = new Set();
+    for (let pr = 0; pr < ROWS; pr++) {
+      for (let pc = 0; pc < COLS; pc++) {
+        const u = state.player[pr][pc];
+        if (!u || u.state !== "attack") continue;
+        if ((u.turnsLeft ?? 1) > 1) {
+          u.turnsLeft = Math.max(1, u.turnsLeft - 1);
+          if (u.isHead && u.isAnchor && !spedFids.has(u.formationId)) {
+            spedFids.add(u.formationId);
+            spedCells.push({ r: pr, c: pc });
+          }
+        }
+      }
+    }
+    steps.push({
+      type: "hero_spell",
+      spellId,
+      delayedCells,
+      spedCells,
+      snapshot: cloneState(state),
+      text: `⚡ Time Warp! +2⏳ to ${delayedCells.length} enem${delayedCells.length === 1 ? "y" : "ies"} & -1⏳ to ${spedCells.length} charging formation${spedCells.length === 1 ? "" : "s"}!`
+    });
+  } else if (spellId === "mend") {
+    const before = state.playerHp ?? 50;
+    const maxHp = state.playerMaxHp ?? before;
+    state.playerHp = Math.min(maxHp, before + 15);
+    const healed = state.playerHp - before;
+    const fortifiedWallCells = [];
+    for (let pr = 0; pr < ROWS; pr++) {
+      for (let pc = 0; pc < COLS; pc++) {
+        const w = state.player[pr][pc];
+        if (w && w.state === "wall") {
+          w.hp = (w.hp || 10) + 6;
+          w.maxHp = Math.max(w.maxHp ?? w.hp, w.hp);
+          fortifiedWallCells.push({ r: pr, c: pc });
+        }
+      }
+    }
+    steps.push({
+      type: "hero_spell",
+      spellId,
+      healed,
+      fortifiedWallCells,
+      snapshot: cloneState(state),
+      text: `⚡ Divine Mend heals +${healed} Hero HP${fortifiedWallCells.length ? ` & fortifies ${fortifiedWallCells.length} wall${fortifiedWallCells.length === 1 ? "" : "s"} (+6 HP)` : ""}!`
+    });
+  } else if (spellId === "rally") {
+    steps.push({
+      type: "hero_spell",
+      spellId,
+      snapshot: cloneState(state),
+      text: "⚡ War Horn sounds! Free reinforcements charge onto the field!"
+    });
+    const rSteps = callReinforcements(state, state.player, { free: true, guaranteeElite: true });
+    steps.push(...rSteps);
+  }
+
+  if ((state.enemyHp ?? 50) <= 0 || countEnemies(state.enemy) === 0) {
+    state.outcome = "victory";
+    steps.push({
+      type: "victory",
+      snapshot: cloneState(state),
+      text: (state.enemyHp ?? 50) <= 0
+        ? "VICTORY! Enemy Hero defeated by Hero Spell!"
+        : "VICTORY! All enemies cleared by Hero Spell!"
+    });
+  }
 
   return steps;
 }

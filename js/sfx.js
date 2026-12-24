@@ -165,3 +165,15 @@ export function playDefeat() {
     tone(n, i === 3 ? 0.34 : 0.12, { type: "sawtooth", gain: 0.08, delay: i * 0.1 });
   });
 }
+
+export function playSpellCast() {
+  tone(392.0, 0.14, { type: "triangle", gain: 0.11, endFreq: 783.99 });
+  tone(587.33, 0.16, { type: "sine", gain: 0.1, endFreq: 1174.66, delay: 0.05 });
+  tone(880.0, 0.24, { type: "sine", gain: 0.09, delay: 0.12 });
+  noiseBurst(0.12, { gain: 0.06, cutoff: 2600, delay: 0.06 });
+}
+
+export function playMpFull() {
+  tone(880.0, 0.1, { type: "sine", gain: 0.09 });
+  tone(1318.51, 0.16, { type: "sine", gain: 0.09, delay: 0.06 });
+}

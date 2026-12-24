@@ -1,10 +1,10 @@
-import { UNIT_TYPES, WALL_SVG, ARTIFACTS } from "./units.js";
+import { UNIT_TYPES, WALL_SVG, ARTIFACTS, HERO_SPELLS } from "./units.js";
 import {
-  COLS, ROWS, createEmptyGrid, cloneState, normalizeState, setBattleArtifact,
+  COLS, ROWS, createEmptyGrid, cloneState, normalizeState, setBattleArtifact, setHeroSpell,
   placePlayerUnit, placeEnemyUnit, removeUnitByUid, resolveBoard,
   getBackMostIdleUid, findUnitAnchorByUid, findDropRow,
   countEnemies, resolveVolley, endTurn, callReinforcements, canCallReinforcements,
-  isFreeReinforceAvailable
+  isFreeReinforceAvailable, canCastHeroSpell, castHeroSpell
 } from "./engine.js";
 import { encodePuzzle, decodePuzzle } from "./serializer.js";
 import * as sfx from "./sfx.js";
@@ -310,6 +310,86 @@ const STARTER_PUZZLES = [
       [5,3,20],
       [5,4,20]
     ]
+  ),
+  buildPuzzle(
+    "26. Thin Air",
+    1,
+    [
+      [0,2,"B"],[1,2,"R"],
+      [0,3,"B"],[1,3,"G"],[2,3,"R"],[3,3,"G"],[4,3,"G"],
+      [0,4,"G"],[1,4,"R"],
+      [0,6,"G"],
+      [0,7,"G"]
+    ],
+    [
+      [4,3,{ typeId: "EC", hp: 30 }]
+    ]
+  ),
+  buildPuzzle(
+    "27. Shatter Point",
+    2,
+    [
+      [0,2,"G"],[1,2,"G"],[2,2,"R"],
+      [0,3,"RE"],[2,3,"R"],[3,3,"B"],[4,3,"R"],
+      [0,4,"R"],[1,4,"B"],[2,4,"G"],[3,4,"R"],[4,4,"R"]
+    ],
+    [
+      [5,3,{ hp: 30, isWall: true }],
+      [4,3,5],
+      [5,4,15]
+    ]
+  ),
+  buildPuzzle(
+    "28. Over the Wall, Twice",
+    2,
+    [
+      [0,2,"B"],
+      [0,3,"B"],[1,3,"B"],[2,3,"R"],[3,3,"B"],[4,3,"B"],
+      [0,4,"BE"],[2,4,"B"],[3,4,"G"],[4,4,"B"],
+      [0,5,"B"],
+      [0,6,"B"]
+    ],
+    [
+      [5,3,{ hp: 30, isWall: true }],
+      [5,4,{ hp: 30, isWall: true }],
+      [3,3,{ typeId: "EC", hp: 40 }]
+    ]
+  ),
+  buildPuzzle(
+    "29. The Grand Domino",
+    1,
+    [
+      [0,2,"G"],[1,2,"R"],[2,2,"G"],[3,2,"G"],
+      [0,3,"B"],[1,3,"B"],[2,3,"R"],[3,3,"B"],[4,3,"B"],
+      [0,4,"G"],[1,4,"R"],[2,4,"G"],[3,4,"G"]
+    ],
+    [
+      [5,2,15],
+      [5,3,{ hp: 30, isWall: true }],
+      [4,3,9],
+      [5,4,15]
+    ]
+  ),
+  buildPuzzle(
+    "30. The Architect's Finale",
+    3,
+    [
+      [0,1,"B"],[1,1,"B"],[2,1,"G"],[3,1,"B"],
+      [0,2,"G"],[1,2,"G"],[2,2,"R"],
+      [0,3,"RC"],
+      [2,3,"R"],[3,3,"B"],[4,3,"R"],
+      [2,4,"G"],[3,4,"R"],[4,4,"R"],
+      [0,6,"B"],[1,6,"B"],
+      [0,7,"B"]
+    ],
+    [
+      [5,1,{ hp: 25, isWall: true }],
+      [4,1,12],
+      [4,3,{ typeId: "EC", hp: 46 }],
+      [5,6,{ hp: 25, isWall: true }],
+      [4,6,12],
+      [5,7,4]
+    ]
   )
 ];
 
@@ -333,6 +413,7 @@ function buildPuzzle(title, moves, pList, eList, opts = {}) {
     enemyHp: opts.enemyHp ?? 50,
     reserves: opts.reserves,
     artifact: opts.artifact || "none",
+    heroSpellId: opts.heroSpellId || "smite",
     player,
     enemy
   });
@@ -383,6 +464,7 @@ let skipCombatDelay = false;
 const activeAnimTimers = new Set();
 let pendingStepLogs = [];
 let selectedUid = null;
+let isAimingSpell = false;
 let activeBrush = "R";
 let activeStarterIndex = 0;
 
@@ -533,6 +615,7 @@ function render(snapshot = state) {
 
   $("enemy-hp-wrap")?.classList.toggle("hidden", !isBattle);
   $("player-hp-wrap")?.classList.toggle("hidden", !isBattle);
+  $("player-mp-wrap")?.classList.toggle("hidden", !isBattle);
   if (isBattle) {
     const pMax = Math.max(1, snapshot.playerMaxHp || 50);
     const eMax = Math.max(1, snapshot.enemyMaxHp || 50);
@@ -542,6 +625,12 @@ function render(snapshot = state) {
     $("player-hp-fill").style.width = `${Math.round((pHp / pMax) * 100)}%`;
     $("enemy-hp-text").textContent = `${eHp}/${eMax}`;
     $("enemy-hp-fill").style.width = `${Math.round((eHp / eMax) * 100)}%`;
+
+    const mpMax = Math.max(1, snapshot.playerMaxMp || 100);
+    const mp = Math.max(0, Math.min(mpMax, snapshot.playerMp ?? 0));
+    if ($("player-mp-text")) $("player-mp-text").textContent = `${mp}/${mpMax} MP`;
+    if ($("player-mp-fill")) $("player-mp-fill").style.width = `${Math.round((mp / mpMax) * 100)}%`;
+    $("player-mp-wrap")?.classList.toggle("is-full", mp >= mpMax && !snapshot.outcome);
   }
 
   const launchBtn = $("btn-launch");
@@ -571,6 +660,37 @@ function render(snapshot = state) {
         artSel.disabled = Boolean(snapshot.outcome) || (snapshot.turn || 1) > 1 || history.length > 0;
       }
       if (artDesc) artDesc.textContent = ARTIFACTS[artId]?.desc || "";
+    }
+  }
+
+  const spellSection = $("hero-spell-section");
+  const spellSel = $("hero-spell-select");
+  const spellDesc = $("hero-spell-desc");
+  const castBtn = $("btn-cast-spell");
+  if (spellSection) {
+    spellSection.classList.toggle("hidden", !isBattle);
+    if (isBattle) {
+      const spellId = HERO_SPELLS[snapshot.heroSpellId] ? snapshot.heroSpellId : "smite";
+      const spell = HERO_SPELLS[spellId];
+      const mp = Math.max(0, snapshot.playerMp ?? 0);
+      const mpMax = Math.max(1, snapshot.playerMaxMp || 100);
+      const ready = canCastHeroSpell(snapshot);
+      if (!ready && isAimingSpell) isAimingSpell = false;
+      if (spellSel) {
+        spellSel.value = spellId;
+        spellSel.disabled = Boolean(snapshot.outcome) || (snapshot.turn || 1) > 1 || history.length > 0;
+      }
+      if (spellDesc) spellDesc.textContent = spell.desc;
+      if (castBtn) {
+        castBtn.disabled = !ready;
+        castBtn.classList.toggle("is-ready", ready && !isAimingSpell);
+        castBtn.classList.toggle("is-aiming", isAimingSpell);
+        castBtn.textContent = isAimingSpell
+          ? "🎯 Click Enemy Column (Cancel)"
+          : ready
+            ? `⚡ Cast ${spell.name} (READY!)`
+            : `⚡ ${spell.name} (${mp}/${mpMax} MP)`;
+      }
     }
   }
 
@@ -630,7 +750,7 @@ function getUnitTooltip(u, isEnemy) {
       ? "Thorns: retaliates 3 DMG when hit"
       : u.color === "G"
         ? "Regenerate: +2 HP/turn"
-        : "Ward: reduces incoming strike DMG by 2";
+        : "Ward: -2 ATK & +6 Hero MP when hit";
     return `${def.name}${tierStr} Wall (${u.hp} HP) — ${perk}`;
   }
   const traitStr = def.traitLabel ? ` — ${def.traitLabel}: ${def.traitDesc}` : "";
@@ -776,6 +896,8 @@ function renderGrid(container, grid, isEnemy, levelMode = "puzzle") {
 
       if (!isEnemy) {
         cell.addEventListener("pointerenter", () => updateDropPreview(c));
+      } else {
+        cell.addEventListener("pointerenter", () => updateSpellAim(c));
       }
 
       cell.addEventListener("click", () => {
@@ -802,6 +924,29 @@ function clearDropPreview() {
   if (!pGrid) return;
   pGrid.querySelectorAll?.(".cell.drop-preview").forEach((el) => el.classList.remove("drop-preview"));
   pGrid.querySelectorAll?.(".drop-preview-tag").forEach((el) => el.remove());
+}
+
+function clearSpellAim() {
+  const eGrid = $("enemy-grid");
+  if (!eGrid) return;
+  eGrid.querySelectorAll?.(".cell.spell-aim").forEach((el) => el.classList.remove("spell-aim"));
+}
+
+function updateSpellAim(targetCol) {
+  clearSpellAim();
+  if (!isAimingSpell || mode !== "play" || activeAnimKind === "combat") return;
+  const eGrid = $("enemy-grid");
+  if (!eGrid) return;
+  for (let r = 0; r < ROWS; r++) {
+    getCellEl(eGrid, r, targetCol)?.classList.add("spell-aim");
+  }
+}
+
+function cancelSpellAim() {
+  if (!isAimingSpell) return;
+  isAimingSpell = false;
+  clearSpellAim();
+  render();
 }
 
 function updateDropPreview(targetCol) {
@@ -1391,6 +1536,88 @@ async function playSteps(steps, preSnapshot, kind = "board") {
       continue;
     }
 
+    if (step.type === "hero_spell") {
+      sfx.playSpellCast();
+      const eGrid = $("enemy-grid");
+      const pGrid = $("player-grid");
+      if (!prefersReducedMotion()) {
+        if (step.spellId === "smite" && step.col != null) {
+          const topC = getStageCellCenter(eGrid, 0, step.col);
+          const botC = getStageCellCenter(eGrid, ROWS - 1, step.col);
+          if (topC && botC) {
+            addVfxNode(svgEl("line", {
+              x1: topC.x, y1: topC.y - topC.size * 0.6,
+              x2: botC.x, y2: botC.y + botC.size * 0.45,
+              class: "vfx-smite-beam", stroke: "#ffe47a"
+            }, 380), 400);
+            addVfxNode(svgEl("line", {
+              x1: topC.x, y1: topC.y - topC.size * 0.6,
+              x2: botC.x, y2: botC.y + botC.size * 0.45,
+              class: "vfx-smite-beam", stroke: "#ffffff"
+            }, 260), 280);
+          }
+        } else if (step.spellId === "shatter") {
+          (step.shatteredCells || []).forEach((pos) => {
+            const pt = getStageCellCenter(eGrid, pos.r, pos.c);
+            if (pt) {
+              addVfxNode(svgEl("circle", {
+                cx: pt.x, cy: pt.y, r: pt.size * 0.48,
+                class: "vfx-fuse-ring", stroke: "#ffb948"
+              }, 260), 280);
+            }
+            spawnCallout(eGrid, pos.r, pos.c, "SHATTER!", "gold");
+          });
+        } else if (step.spellId === "chrono") {
+          (step.delayedCells || []).forEach((pos) => {
+            const pt = getStageCellCenter(eGrid, pos.r, pos.c);
+            if (pt) {
+              addVfxNode(svgEl("circle", {
+                cx: pt.x, cy: pt.y, r: pt.size * 0.46,
+                class: "vfx-fuse-ring", stroke: "#68c7ff"
+              }, 280), 300);
+            }
+            spawnCallout(eGrid, pos.r, pos.c, "+2⏳", "blue");
+          });
+        }
+      }
+      render(step.snapshot);
+      if (step.spellId === "smite") {
+        (step.impactCells || []).forEach((pos) => {
+          getCellEl(eGrid, pos.r, pos.c)?.querySelector(".unit")?.classList.add("anim-hit");
+          spawnCallout(eGrid, pos.r, pos.c, "SMITE!", "gold");
+        });
+        if (step.heroDmg > 0) spawnCallout(eGrid, 0, step.col, `HERO -${step.heroDmg}`, "dmg");
+      } else if (step.spellId === "shatter") {
+        (step.impactCells || []).forEach((pos) => {
+          getCellEl(eGrid, pos.r, pos.c)?.querySelector(".unit")?.classList.add("anim-hit");
+          spawnCallout(eGrid, pos.r, pos.c, "-4", "dmg");
+        });
+      } else if (step.spellId === "chrono") {
+        (step.spedCells || []).forEach((pos) => {
+          const el = getCellEl(pGrid, pos.r, pos.c)?.querySelector(".unit");
+          triggerClassPulse(el, "anim-fuse-pop", 240);
+          spawnCallout(pGrid, pos.r, pos.c, "-1⏳", "green");
+        });
+      } else if (step.spellId === "mend") {
+        if (step.healed > 0) {
+          triggerClassPulse($("player-hp-wrap"), "vfx-heal-shimmer", 420);
+          spawnCallout(pGrid, 0, 3, `+${step.healed} HP`, "green");
+        }
+        (step.fortifiedWallCells || []).forEach((pos) => {
+          const wEl = getCellEl(pGrid, pos.r, pos.c)?.querySelector(".unit");
+          triggerClassPulse(wEl, "vfx-wall-glow", 380);
+          spawnCallout(pGrid, pos.r, pos.c, "+6", "blue");
+        });
+      } else if (step.spellId === "rally") {
+        spawnCallout(pGrid, 0, 3, "WAR HORN!", "gold");
+      }
+      setToast(step.text);
+      logEvent(step.text);
+      await delay(360, myRunId);
+      prev = step.snapshot;
+      continue;
+    }
+
     if (step.type === "reinforce") {
       sfx.playReinforce();
       render(step.snapshot);
@@ -1464,6 +1691,14 @@ async function playSteps(steps, preSnapshot, kind = "board") {
 
     setToast(step.text);
     logEvent(step.text);
+    if (
+      step.snapshot?.mode === "battle" &&
+      (prev?.playerMp ?? 0) < (prev?.playerMaxMp ?? 100) &&
+      (step.snapshot.playerMp ?? 0) >= (step.snapshot.playerMaxMp ?? 100)
+    ) {
+      sfx.playMpFull();
+      spawnCallout($("player-grid"), 0, 3, "SPELL READY!", "gold");
+    }
     const stepMs = (step.type === "compact" || step.type === "charge" || step.type === "enemy_tick") ? 240 : 400;
     await delay(stepMs, myRunId);
     prev = step.snapshot;
@@ -1517,6 +1752,31 @@ async function onCellClick(r, c, isEnemy) {
       if (!placed) setToast("Not enough room here for that unit size.");
     }
     render();
+    return;
+  }
+
+  if (isAimingSpell) {
+    if (!isEnemy) {
+      cancelSpellAim();
+      return;
+    }
+    if (activeAnimKind === "board") flushAnimations();
+    isAimingSpell = false;
+    clearSpellAim();
+    if (!canCastHeroSpell(state)) {
+      render();
+      return;
+    }
+    const preSnapshot = cloneState(state);
+    history.push(preSnapshot);
+    selectedUid = null;
+    const steps = castHeroSpell(state, c);
+    if (!steps.length) {
+      history.pop();
+      render();
+      return;
+    }
+    await playSteps(steps, preSnapshot, "combat");
     return;
   }
 
@@ -1629,6 +1889,7 @@ function buildEditorDraft() {
   const elites = Math.max(0, Number($("edit-res-elites")?.value ?? 4));
   const champions = Math.max(0, Number($("edit-res-champs")?.value ?? 2));
   const artifact = $("edit-artifact")?.value || "none";
+  const heroSpellId = $("edit-spell")?.value || "smite";
   return normalizeState({
     ...cloneState(state),
     title: $("edit-title").value || (editMode === "battle" ? "Custom Battle" : "Custom Draft"),
@@ -1643,6 +1904,8 @@ function buildEditorDraft() {
     enemyMaxHp: enemyHp,
     reserves: { elites, champions },
     artifact,
+    heroSpellId,
+    playerMp: 0,
     artifactHpApplied: false,
     outcome: null
   });
@@ -1685,6 +1948,17 @@ function init() {
     });
   });
 
+  // Populate Hero Spell selectors
+  [$("hero-spell-select"), $("edit-spell")].forEach((sSel) => {
+    if (!sSel) return;
+    Object.values(HERO_SPELLS).forEach((sp) => {
+      const opt = document.createElement("option");
+      opt.value = sp.id;
+      opt.textContent = sp.name;
+      sSel.appendChild(opt);
+    });
+  });
+
   $("artifact-select")?.addEventListener("change", () => {
     if (state.mode !== "battle" || state.outcome || (state.turn || 1) > 1 || history.length > 0) return;
     const nextArt = $("artifact-select").value;
@@ -1694,7 +1968,51 @@ function init() {
     render();
   });
 
+  $("hero-spell-select")?.addEventListener("change", () => {
+    if (state.mode !== "battle" || state.outcome || (state.turn || 1) > 1 || history.length > 0) return;
+    const nextSp = $("hero-spell-select").value;
+    setHeroSpell(state, nextSp);
+    setHeroSpell(currentPuzzle, nextSp);
+    isAimingSpell = false;
+    clearSpellAim();
+    logEvent(`Equipped Hero Spell: ${HERO_SPELLS[state.heroSpellId].name} — ${HERO_SPELLS[state.heroSpellId].desc}`);
+    render();
+  });
+
+  $("btn-cast-spell")?.addEventListener("click", async () => {
+    if (activeAnimKind === "combat") return;
+    if (activeAnimKind === "board") flushAnimations();
+    if (isAimingSpell) {
+      cancelSpellAim();
+      setToast("Cancelled Solar Smite.");
+      return;
+    }
+    if (!canCastHeroSpell(state)) return;
+    const spell = HERO_SPELLS[state.heroSpellId || "smite"] || HERO_SPELLS.smite;
+    if (spell.targeted) {
+      isAimingSpell = true;
+      selectedUid = null;
+      clearDropPreview();
+      setToast("Click any enemy column to unleash Solar Smite!");
+      render();
+      return;
+    }
+    const preSnapshot = cloneState(state);
+    history.push(preSnapshot);
+    selectedUid = null;
+    const steps = castHeroSpell(state);
+    if (!steps.length) {
+      history.pop();
+      return;
+    }
+    await playSteps(steps, preSnapshot, "combat");
+  });
+
   $("player-grid")?.addEventListener("pointerleave", clearDropPreview);
+  $("enemy-grid")?.addEventListener("pointerleave", clearSpellAim);
+  document.addEventListener?.("keydown", (e) => {
+    if (e.key === "Escape" && isAimingSpell) cancelSpellAim();
+  });
   sel.addEventListener("change", () => {
     const idx = Number(sel.value);
     loadPuzzle(STARTER_PUZZLES[idx], idx);
@@ -1845,6 +2163,8 @@ function init() {
     if (history.length) {
       state = history.pop();
       selectedUid = null;
+      isAimingSpell = false;
+      clearSpellAim();
       setToast("");
       render();
     }
@@ -1962,12 +2282,15 @@ function syncEditorFromState() {
   if ($("edit-res-elites")) $("edit-res-elites").value = state.reserves?.elites ?? 4;
   if ($("edit-res-champs")) $("edit-res-champs").value = state.reserves?.champions ?? 2;
   if ($("edit-artifact")) $("edit-artifact").value = state.artifact || "none";
+  if ($("edit-spell")) $("edit-spell").value = state.heroSpellId || "smite";
   syncEditorModeUI();
 }
 
 function setMode(next) {
   mode = next;
   selectedUid = null;
+  isAimingSpell = false;
+  clearSpellAim();
   $("play-controls").classList.toggle("hidden", mode !== "play");
   $("edit-controls").classList.toggle("hidden", mode !== "edit");
   $("test-banner").classList.toggle("hidden", !(mode === "play" && isTestingDraft));
@@ -1998,6 +2321,8 @@ function loadPuzzle(puzzle, starterIdx = null) {
   state = cloneState(currentPuzzle);
   history = [];
   selectedUid = null;
+  isAimingSpell = false;
+  clearSpellAim();
   if (starterIdx !== null && $("puzzle-select")) $("puzzle-select").value = String(starterIdx);
   const modeTag = currentPuzzle.mode === "battle" ? "Multi-Turn Battle" : "1-Turn Puzzle";
   $("puzzle-meta").textContent = `${currentPuzzle.title} · ${modeTag}`;
