@@ -1,4 +1,4 @@
-import { COLS, ROWS, createEmptyGrid } from "./engine.js";
+import { COLS, ROWS, createEmptyGrid, placePlayerUnit } from "./engine.js";
 
 export function encodePuzzle(puzzle) {
   const payload = {
@@ -10,7 +10,7 @@ export function encodePuzzle(puzzle) {
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
       const pu = puzzle.player[r][c];
-      if (pu) payload.p.push([r, c, pu.color]);
+      if (pu && pu.isAnchor) payload.p.push([r, c, pu.typeId || pu.color]);
       const eu = puzzle.enemy[r][c];
       if (eu) payload.e.push([r, c, eu.hp]);
     }
@@ -28,8 +28,8 @@ export function decodePuzzle(hashStr) {
 
   const player = createEmptyGrid();
   const enemy = createEmptyGrid();
-  (data.p || []).forEach(([r, c, color]) => {
-    player[r][c] = { color, state: "idle" };
+  (data.p || []).forEach(([r, c, typeId]) => {
+    placePlayerUnit(player, r, c, typeId);
   });
   (data.e || []).forEach(([r, c, hp]) => {
     enemy[r][c] = { color: "E", hp };
