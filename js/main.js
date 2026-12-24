@@ -139,7 +139,6 @@ function renderGrid(container, grid, isEnemy) {
       cell.dataset.c = c;
 
       const u = grid[r][c];
-const u = grid[r][c];
       if (u && (isEnemy || u.isAnchor)) {
         const div = document.createElement("div");
         div.className = `unit color-${u.color}`;
