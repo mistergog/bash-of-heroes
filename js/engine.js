@@ -584,7 +584,11 @@ export function resolveBoard(state, actionType) {
   while (changed) {
     changed = false;
 
-    // 1. HORIZONTAL WALLS FIRST (3+ identical Core 1x1 idle units)
+    // SIMULTANEOUS PASS: Detect all Walls, Champions, Elites, and Core Attacks on the
+    // current compacted grid BEFORE converting or consuming any shared tiles.
+    // This allows overlapping L/T-shapes (e.g. Wall + Attack/Elite/Champion or
+    // Core Attack + Champion) to form together cleanly from a single move or dismiss!
+    const detectedWalls = [];
     for (let r = 0; r < ROWS; r++) {
       let c = 0;
       while (c < COLS) {
@@ -603,143 +607,50 @@ export function resolveBoard(state, actionType) {
         ) {
           end++;
         }
-        const len = end - c;
-        if (len >= 3) {
-          const leafBonus = (state.mode === "battle" && state.artifact === "leaf_plate") ? 4 : 0;
-          const wallHp = UNIT_TYPES[start.typeId].wallHp + leafBonus;
-          for (let k = c; k < end; k++) {
-            state.player[r][k].state = "wall";
-            state.player[r][k].hp = wallHp;
-            state.player[r][k].maxHp = wallHp;
-            state.player[r][k].wallTier = 1;
-          }
-          formationsCreated++;
-          changed = true;
-          compactPlayerGrid(state.player);
-          addPlayerMp(state, 8);
-          steps.push({
-            type: "wall",
-            color: start.color,
-            snapshot: cloneState(state),
-            text: `Wall formed (${len} ${UNIT_TYPES[start.typeId].name}s, ${wallHp} HP each)!`
-          });
-          break;
+        if (end - c >= 3) {
+          detectedWalls.push({ r, startCol: c, endCol: end, color: start.color, typeId: start.typeId });
         }
         c = end;
       }
-      if (changed) break;
-    }
-    if (changed) continue;
-
-    // 1b. WALL FUSION (stacking same-color walls reinforces front wall & frees space)
-    if (checkWallFusion(state, steps)) {
-      changed = true;
-      continue;
     }
 
-    // 2. CHAMPION 2x2 ACTIVATION (4 matching Core units behind it)
+    const detectedChamps = [];
     for (let r = 0; r <= ROWS - 4; r++) {
       for (let c = 0; c <= COLS - 2; c++) {
         const ch = state.player[r][c];
         if (!ch || !ch.isAnchor || ch.state !== "idle" || ch.tier !== "champion") continue;
-        const req = [
-          state.player[r + 2][c], state.player[r + 3][c],
-          state.player[r + 2][c + 1], state.player[r + 3][c + 1]
+        const reqCoords = [
+          [r + 2, c], [r + 3, c],
+          [r + 2, c + 1], [r + 3, c + 1]
         ];
-        if (req.every((u) => u && u.state === "idle" && u.tier === "core" && u.color === ch.color)) {
-          const fid = nextFormationId++;
-          const def = UNIT_TYPES[ch.typeId];
-          state.player[r + 2][c] = null;
-          state.player[r + 3][c] = null;
-          state.player[r + 2][c + 1] = null;
-          state.player[r + 3][c + 1] = null;
-
-          for (let dr = 0; dr < 2; dr++) {
-            for (let dc = 0; dc < 2; dc++) {
-              const tile = state.player[r + dr][c + dc];
-              tile.state = "attack";
-              tile.formationId = fid;
-              tile.isHead = dr === 0 && dc === 0;
-              tile.fusionCount = 1;
-              tile.turnsLeft = def.charge;
-              tile.chargeTotal = def.charge;
-              tile.dmgPenalty = 0;
-              tile.dmg = def.baseDmg;
-            }
-          }
-          formationsCreated++;
-          changed = true;
-          compactPlayerGrid(state.player);
-          recalcDamage(state);
-          addPlayerMp(state, 18);
-          if (countColorFormations(state.player, ch.color) >= 2) addPlayerMp(state, 10);
-          steps.push({
-            type: "attack",
-            color: ch.color,
-            col: c,
-            snapshot: cloneState(state),
-            text: `CHAMPION ${def.name} charging (${def.charge}T) in Cols ${c + 1}-${c + 2}!`
-          });
-          break;
+        if (reqCoords.every(([rr, cc]) => {
+          const u = state.player[rr][cc];
+          return u && u.state === "idle" && u.tier === "core" && u.color === ch.color;
+        })) {
+          detectedChamps.push({ r, c, typeId: ch.typeId, color: ch.color, reqCoords });
         }
       }
-      if (changed) break;
     }
-    if (changed) continue;
 
-    // 3. ELITE 1x2 ACTIVATION (2 matching Core units behind it)
+    const detectedElites = [];
     for (let c = 0; c < COLS; c++) {
       for (let r = 0; r <= ROWS - 4; r++) {
         const el = state.player[r][c];
         if (!el || !el.isAnchor || el.state !== "idle" || el.tier !== "elite") continue;
-        const b1 = state.player[r + 2][c];
-        const b2 = state.player[r + 3][c];
-        if (
-          b1 && b2 &&
-          b1.state === "idle" && b2.state === "idle" &&
-          b1.tier === "core" && b2.tier === "core" &&
-          b1.color === el.color && b2.color === el.color
-        ) {
-          const fid = nextFormationId++;
-          const def = UNIT_TYPES[el.typeId];
-          const swiftReduce = (state.mode === "battle" && state.artifact === "swift_boots") ? 1 : 0;
-          const chargeTurns = Math.max(1, def.charge - swiftReduce);
-          state.player[r + 2][c] = null;
-          state.player[r + 3][c] = null;
-          for (let dr = 0; dr < 2; dr++) {
-            const tile = state.player[r + dr][c];
-            tile.state = "attack";
-            tile.formationId = fid;
-            tile.isHead = dr === 0;
-            tile.fusionCount = 1;
-            tile.turnsLeft = chargeTurns;
-            tile.chargeTotal = chargeTurns;
-            tile.dmgPenalty = 0;
-            tile.dmg = def.baseDmg;
-          }
-          formationsCreated++;
-          changed = true;
-          compactPlayerGrid(state.player);
-          recalcDamage(state);
-          addPlayerMp(state, 12);
-          if (countColorFormations(state.player, el.color) >= 2) addPlayerMp(state, 10);
-          steps.push({
-            type: "attack",
-            color: el.color,
-            col: c,
-            snapshot: cloneState(state),
-            text: `ELITE ${def.name} charging (${chargeTurns}T) in Col ${c + 1}!`
-          });
-          break;
+        const reqCoords = [[r + 2, c], [r + 3, c]];
+        if (reqCoords.every(([rr, cc]) => {
+          const u = state.player[rr][cc];
+          return u && u.state === "idle" && u.tier === "core" && u.color === el.color;
+        })) {
+          detectedElites.push({ r, c, typeId: el.typeId, color: el.color, reqCoords });
         }
       }
-      if (changed) break;
     }
-    if (changed) continue;
 
-    // 4. CORE 1x1 VERTICAL ATTACK FORMATIONS (3 identical Core units)
+    const detectedCoreAttacks = [];
     for (let c = 0; c < COLS; c++) {
-      for (let r = 0; r <= ROWS - 3; r++) {
+      let r = 0;
+      while (r <= ROWS - 3) {
         const a = state.player[r][c];
         const b = state.player[r + 1][c];
         const d = state.player[r + 2][c];
@@ -749,40 +660,215 @@ export function resolveBoard(state, actionType) {
           a.tier === "core" && b.tier === "core" && d.tier === "core" &&
           a.color === b.color && b.color === d.color
         ) {
-          const fid = nextFormationId++;
-          const def = UNIT_TYPES[a.typeId];
-          [a, b, d].forEach((u, idx) => {
-            u.state = "attack";
-            u.formationId = fid;
-            u.isHead = idx === 0;
-            u.fusionCount = 1;
-            u.turnsLeft = def.charge;
-            u.chargeTotal = def.charge;
-            u.dmgPenalty = 0;
-            u.dmg = def.baseDmg;
-          });
-          formationsCreated++;
-          changed = true;
-          compactPlayerGrid(state.player);
-          recalcDamage(state);
-          addPlayerMp(state, 8);
-          if (countColorFormations(state.player, a.color) >= 2) addPlayerMp(state, 10);
-          steps.push({
-            type: "attack",
+          detectedCoreAttacks.push({
+            r,
+            c,
+            typeId: a.typeId,
             color: a.color,
-            col: c,
-            snapshot: cloneState(state),
-            text: `${def.name} Formation locked in Col ${c + 1}!`
+            coords: [[r, c], [r + 1, c], [r + 2, c]]
           });
-          break;
+          r += 3;
+        } else {
+          r++;
         }
       }
-      if (changed) break;
     }
-    if (changed) continue;
 
-    // 5. FUSION
+    const hasSimultaneousMatches =
+      detectedWalls.length > 0 ||
+      detectedChamps.length > 0 ||
+      detectedElites.length > 0 ||
+      detectedCoreAttacks.length > 0;
+
+    if (hasSimultaneousMatches) {
+      changed = true;
+      const coordKey = (rr, cc) => `${rr}_${cc}`;
+      const claimedByCoreAttack = new Set();
+      const claimedByWall = new Set();
+      const toConsume = new Set();
+      const extraWallsToSpawn = [];
+      const pendingEvents = [];
+
+      // 1. Convert Core Vertical Attacks in-place
+      for (const atk of detectedCoreAttacks) {
+        const fid = nextFormationId++;
+        const def = UNIT_TYPES[atk.typeId];
+        atk.coords.forEach(([rr, cc], idx) => {
+          const u = state.player[rr][cc];
+          if (!u) return;
+          u.state = "attack";
+          u.formationId = fid;
+          u.isHead = idx === 0;
+          u.fusionCount = 1;
+          u.turnsLeft = def.charge;
+          u.chargeTotal = def.charge;
+          u.dmgPenalty = 0;
+          u.dmg = def.baseDmg;
+          claimedByCoreAttack.add(coordKey(rr, cc));
+        });
+        formationsCreated++;
+        pendingEvents.push({
+          type: "attack",
+          tier: "core",
+          color: atk.color,
+          col: atk.c,
+          text: `${def.name} Formation locked in Col ${atk.c + 1}!`
+        });
+      }
+
+      // 2. Activate Champions & queue their 4 core activation tiles for consumption
+      for (const ch of detectedChamps) {
+        const fid = nextFormationId++;
+        const def = UNIT_TYPES[ch.typeId];
+        for (let dr = 0; dr < 2; dr++) {
+          for (let dc = 0; dc < 2; dc++) {
+            const tile = state.player[ch.r + dr][ch.c + dc];
+            if (!tile) continue;
+            tile.state = "attack";
+            tile.formationId = fid;
+            tile.isHead = dr === 0 && dc === 0;
+            tile.fusionCount = 1;
+            tile.turnsLeft = def.charge;
+            tile.chargeTotal = def.charge;
+            tile.dmgPenalty = 0;
+            tile.dmg = def.baseDmg;
+          }
+        }
+        ch.reqCoords.forEach(([rr, cc]) => toConsume.add(coordKey(rr, cc)));
+        formationsCreated++;
+        pendingEvents.push({
+          type: "attack",
+          tier: "champion",
+          color: ch.color,
+          col: ch.c,
+          text: `CHAMPION ${def.name} charging (${def.charge}T) in Cols ${ch.c + 1}-${ch.c + 2}!`
+        });
+      }
+
+      // 3. Activate Elites & queue their 2 core activation tiles for consumption
+      for (const el of detectedElites) {
+        const fid = nextFormationId++;
+        const def = UNIT_TYPES[el.typeId];
+        const swiftReduce = (state.mode === "battle" && state.artifact === "swift_boots") ? 1 : 0;
+        const chargeTurns = Math.max(1, def.charge - swiftReduce);
+        for (let dr = 0; dr < 2; dr++) {
+          const tile = state.player[el.r + dr][el.c];
+          if (!tile) continue;
+          tile.state = "attack";
+          tile.formationId = fid;
+          tile.isHead = dr === 0;
+          tile.fusionCount = 1;
+          tile.turnsLeft = chargeTurns;
+          tile.chargeTotal = chargeTurns;
+          tile.dmgPenalty = 0;
+          tile.dmg = def.baseDmg;
+        }
+        el.reqCoords.forEach(([rr, cc]) => toConsume.add(coordKey(rr, cc)));
+        formationsCreated++;
+        pendingEvents.push({
+          type: "attack",
+          tier: "elite",
+          color: el.color,
+          col: el.c,
+          text: `ELITE ${def.name} charging (${chargeTurns}T) in Col ${el.c + 1}!`
+        });
+      }
+
+      // 4. Convert Horizontal Walls (preserving overlapping Core Attack tiles by spawning
+      //    the shared column's wall segment into an open slot in that column!)
+      const leafBonus = (state.mode === "battle" && state.artifact === "leaf_plate") ? 4 : 0;
+      for (const wall of detectedWalls) {
+        const wallHp = UNIT_TYPES[wall.typeId].wallHp + leafBonus;
+        const len = wall.endCol - wall.startCol;
+        for (let k = wall.startCol; k < wall.endCol; k++) {
+          const key = coordKey(wall.r, k);
+          if (claimedByCoreAttack.has(key)) {
+            extraWallsToSpawn.push({ col: k, typeId: wall.typeId, wallHp });
+          } else {
+            const tile = state.player[wall.r][k];
+            if (tile) {
+              tile.state = "wall";
+              tile.hp = wallHp;
+              tile.maxHp = wallHp;
+              tile.wallTier = 1;
+              claimedByWall.add(key);
+            }
+          }
+        }
+        formationsCreated++;
+        pendingEvents.unshift({
+          type: "wall",
+          color: wall.color,
+          text: `Wall formed (${len} ${UNIT_TYPES[wall.typeId].name}s, ${wallHp} HP each)!`
+        });
+      }
+
+      // 5. Clear Elite/Champion activation tiles that were NOT claimed by a simultaneous
+      //    Core Attack or Wall
+      for (const key of toConsume) {
+        if (claimedByCoreAttack.has(key) || claimedByWall.has(key)) continue;
+        const [rr, cc] = key.split("_").map(Number);
+        state.player[rr][cc] = null;
+      }
+
+      // 6. Spawn any shared Wall+CoreAttack wall segments into open slots in their column
+      for (const ew of extraWallsToSpawn) {
+        let openR = -1;
+        for (let rr = ROWS - 1; rr >= 0; rr--) {
+          if (!state.player[rr][ew.col]) {
+            openR = rr;
+            break;
+          }
+        }
+        if (openR !== -1) {
+          placePlayerUnit(state.player, openR, ew.col, ew.typeId, {
+            state: "wall",
+            hp: ew.wallHp,
+            maxHp: ew.wallHp,
+            wallTier: 1
+          });
+        }
+      }
+
+      // 7. Compact, recalculate damage, award MP, and emit animation steps
+      compactPlayerGrid(state.player);
+      recalcDamage(state);
+
+      for (const ev of pendingEvents) {
+        if (ev.type === "wall") {
+          addPlayerMp(state, 8);
+          steps.push({
+            type: "wall",
+            color: ev.color,
+            snapshot: cloneState(state),
+            text: ev.text
+          });
+        } else {
+          const baseMp = ev.tier === "champion" ? 18 : ev.tier === "elite" ? 12 : 8;
+          addPlayerMp(state, baseMp);
+          if (countColorFormations(state.player, ev.color) >= 2) addPlayerMp(state, 10);
+          steps.push({
+            type: "attack",
+            color: ev.color,
+            col: ev.col,
+            snapshot: cloneState(state),
+            text: ev.text
+          });
+        }
+      }
+      continue;
+    }
+
+    // 1b. WALL FUSION (stacking same-color walls reinforces front wall & frees space)
+    if (checkWallFusion(state, steps)) {
+      if (formationsCreated === 0) formationsCreated++;
+      changed = true;
+      continue;
+    }
+
+    // 5. ATTACK FUSION
     if (checkFusion(state, steps)) {
+      if (formationsCreated === 0) formationsCreated++;
       changed = true;
       continue;
     }
