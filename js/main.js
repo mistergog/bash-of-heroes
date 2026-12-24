@@ -9,6 +9,7 @@ import { encodePuzzle, decodePuzzle } from "./serializer.js";
 const REPO_ISSUES_URL = "https://github.com/mistergog/bash-of-heroes/issues/new";
 const LONG_PRESS_MS = 450;
 const STYLE_STORAGE_KEY = "boh_art_style";
+const THEME_STORAGE_KEY = "boheroes_theme";
 const ART_FILES = {
   R: "core_r.webp",
   B: "core_b.webp",
@@ -134,6 +135,7 @@ let isTestingDraft = false;
 let dismissMode = false;
 let animSpeed = "normal";
 let artStyle = "classic";
+let uiTheme = "light";
 let isAnimating = false;
 let selectedUid = null;
 let activeBrush = "R";
@@ -759,6 +761,33 @@ function init() {
       render();
     });
   }
+
+  const themeBtn = $("btn-theme-toggle");
+  const applyTheme = (next) => {
+    uiTheme = next === "dark" ? "dark" : "light";
+    document.body.dataset.theme = uiTheme;
+    if (themeBtn) {
+      themeBtn.textContent = uiTheme === "dark" ? "☀️ Light" : "🌙 Dark";
+      themeBtn.setAttribute?.("aria-pressed", String(uiTheme === "dark"));
+    }
+  };
+  let initialTheme = null;
+  try {
+    const savedTheme = localStorage.getItem(THEME_STORAGE_KEY);
+    if (savedTheme === "dark" || savedTheme === "light") initialTheme = savedTheme;
+  } catch {}
+  if (!initialTheme) {
+    try {
+      initialTheme = window.matchMedia?.("(prefers-color-scheme: dark)")?.matches ? "dark" : "light";
+    } catch {
+      initialTheme = "light";
+    }
+  }
+  applyTheme(initialTheme);
+  themeBtn?.addEventListener("click", () => {
+    applyTheme(uiTheme === "dark" ? "light" : "dark");
+    try { localStorage.setItem(THEME_STORAGE_KEY, uiTheme); } catch {}
+  });
 
   $("edit-mode")?.addEventListener("change", () => {
     if ($("edit-mode").value === "battle") {
