@@ -1,7 +1,8 @@
 import { UNIT_TYPES, WALL_SVG } from "./units.js";
 import {
-  COLS, ROWS, createEmptyGrid, cloneState,
-  resolveBoard, getBackMostIdleRow, countEnemies, resolveVolley
+  COLS, ROWS, createEmptyGrid, cloneState, placePlayerUnit, removeUnitByUid,
+  resolveBoard, getBackMostIdleUid, findUnitAnchorByUid, findDropRow,
+  countEnemies, resolveVolley
 } from "./engine.js";
 import { encodePuzzle, decodePuzzle } from "./serializer.js";
 
@@ -12,13 +13,15 @@ const STARTER_PUZZLES = [
   buildPuzzle("1. First Strike", 1, [[0,3,"R"],[1,3,"R"],[0,4,"R"]], [[5,3,9]]),
   buildPuzzle("2. Free Delete Cascade", 1, [[0,3,"R"],[1,3,"R"],[2,3,"G"],[3,3,"R"],[4,3,"R"],[2,2,"R"],[2,4,"R"]], [[5,3,9]]),
   buildPuzzle("3. Link Power", 2, [[0,2,"B"],[1,2,"B"],[0,5,"B"],[1,5,"B"],[0,3,"B"],[0,4,"B"]], [[5,2,12],[5,5,12]]),
-  buildPuzzle("4. Double Fusion", 2, [[0,3,"R"],[1,3,"R"],[2,3,"G"],[3,3,"R"],[4,3,"R"],[0,4,"R"],[1,4,"R"]], [[5,3,18]])
+  buildPuzzle("4. Double Fusion", 2, [[0,3,"R"],[1,3,"R"],[2,3,"G"],[3,3,"R"],[4,3,"R"],[0,4,"R"],[1,4,"R"]], [[5,3,18]]),
+  buildPuzzle("5. Elite Charge", 1, [[0,3,"RE"],[2,3,"R"],[0,4,"R"]], [[5,3,18]]),
+  buildPuzzle("6. Champion's Wrath", 2, [[0,3,"RC"],[2,3,"R"],[3,3,"R"],[2,4,"R"],[0,2,"R"],[0,5,"R"]], [[5,3,18],[5,4,18]])
 ];
 
 function buildPuzzle(title, moves, pList, eList) {
   const player = createEmptyGrid();
   const enemy = createEmptyGrid();
-  pList.forEach(([r, c, color]) => player[r][c] = { color, state: "idle" });
+  pList.forEach(([r, c, typeId]) => placePlayerUnit(player, r, c, typeId));
   eList.forEach(([r, c, hp]) => enemy[r][c] = { color: "E", hp });
   return { title, moves, player, enemy };
 }
@@ -28,7 +31,7 @@ let isTestingDraft = false;
 let dismissMode = false;
 let animSpeed = "normal";
 let isAnimating = false;
-let selectedCol = null;
+let selectedUid = null;
 let activeBrush = "R";
 
 let currentPuzzle = cloneState(STARTER_PUZZLES[0]);
@@ -62,7 +65,7 @@ function render(snapshot = state) {
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
       const u = snapshot.player[r][c];
-      if (u && u.state === "attack" && u.isHead) {
+      if (u && u.state === "attack" && u.isHead && u.isAnchor) {
         formations++;
         totalDmg += u.dmg;
       }
@@ -77,26 +80,34 @@ function renderGrid(container, grid, isEnemy) {
     for (let c = 0; c < COLS; c++) {
       const cell = document.createElement("div");
       cell.className = `cell ${(r + c) % 2 === 1 ? "alt" : ""}`;
-      if (!isEnemy && selectedCol === c) cell.classList.add("col-highlight");
 
       const u = grid[r][c];
       if (u) {
         const div = document.createElement("div");
         div.className = `unit color-${u.color}`;
+        if (u.tier === "elite") div.classList.add("tier-elite");
+        if (u.tier === "champion") div.classList.add("tier-champion");
+        if (u.h > 1) div.classList.add(u.dr === 0 ? "join-bottom" : "join-top");
+        if (u.w > 1) div.classList.add(u.dc === 0 ? "join-right" : "join-left");
+
         if (u.state === "wall") div.classList.add("is-wall");
         if (u.state === "attack") div.classList.add("is-attack");
         if (u.state === "attack" && (u.fusionCount || 1) > 1) div.classList.add("is-fused");
-        if (!isEnemy && selectedCol === c && r === getBackMostIdleRow(grid, c)) {
-          div.classList.add("selected");
+        if (!isEnemy && selectedUid && u.uid === selectedUid) div.classList.add("selected");
+
+        // Show SVG icon on anchor tile (or all tiles for 1x1)
+        if (isEnemy || u.state === "wall" || u.isAnchor) {
+          div.innerHTML = u.state === "wall" ? WALL_SVG : UNIT_TYPES[u.typeId || u.color].svg;
+        } else if (u.tier === "elite" || u.tier === "champion") {
+          div.innerHTML = `<span class="tier-pip">${u.tier === "champion" ? "★★" : "★"}</span>`;
         }
-        div.innerHTML = u.state === "wall" ? WALL_SVG : UNIT_TYPES[u.color].svg;
 
         if (isEnemy || u.state === "wall") {
           const b = document.createElement("span");
           b.className = "badge";
           b.textContent = u.hp;
           div.appendChild(b);
-        } else if (u.state === "attack" && u.isHead) {
+        } else if (u.state === "attack" && u.isHead && u.isAnchor) {
           const b = document.createElement("span");
           b.className = "badge badge-top";
           b.textContent = `${u.dmg}⚔`;
@@ -112,12 +123,11 @@ function renderGrid(container, grid, isEnemy) {
         cell.appendChild(div);
       }
 
-      // Unified Mouse + Touchscreen Long-Press Handling
       let pressTimer = null;
       let longPressFired = false;
 
       cell.addEventListener("pointerdown", (e) => {
-        if (e.button === 2) return; // Right-click handled by contextmenu
+        if (e.button === 2) return;
         longPressFired = false;
         pressTimer = setTimeout(() => {
           longPressFired = true;
@@ -173,12 +183,17 @@ async function onCellClick(r, c, isEnemy) {
 
   if (mode === "edit") {
     if (activeBrush === "erase") {
-      (isEnemy ? state.enemy : state.player)[r][c] = null;
+      const target = (isEnemy ? state.enemy : state.player)[r][c];
+      if (isEnemy) state.enemy[r][c] = null;
+      else if (target) removeUnitByUid(state.player, target.uid);
     } else if (activeBrush === "enemy" && isEnemy) {
       const hp = Math.max(1, Math.min(99, Number($("edit-enemy-hp").value) || 9));
       state.enemy[r][c] = { color: "E", hp };
-    } else if (!isEnemy && ["R", "B", "G"].includes(activeBrush)) {
-      state.player[r][c] = { color: activeBrush, state: "idle" };
+    } else if (!isEnemy && UNIT_TYPES[activeBrush]) {
+      const existing = state.player[r][c];
+      if (existing) removeUnitByUid(state.player, existing.uid);
+      const placed = placePlayerUnit(state.player, r, c, activeBrush);
+      if (!placed) setToast("Not enough room here for that unit size.");
     }
     render();
     return;
@@ -191,33 +206,45 @@ async function onCellClick(r, c, isEnemy) {
     return;
   }
 
-  if (selectedCol === null) {
-    if (getBackMostIdleRow(state.player, c) !== -1) {
-      selectedCol = c;
+  if (selectedUid === null) {
+    const uid = getBackMostIdleUid(state.player, c);
+    if (uid) {
+      selectedUid = uid;
       render();
     }
     return;
   }
 
-  if (selectedCol === c) {
-    selectedCol = null;
+  const info = findUnitAnchorByUid(state.player, selectedUid);
+  if (!info) {
+    selectedUid = null;
     render();
     return;
   }
 
-  const srcRow = getBackMostIdleRow(state.player, selectedCol);
-  const dstRow = state.player.findIndex((row) => row[c] === null);
-  if (srcRow === -1 || dstRow === -1) {
-    selectedCol = null;
+  // Clicking the same unit's column deselects
+  if (c >= info.c && c < info.c + info.unit.w) {
+    selectedUid = null;
+    render();
+    return;
+  }
+
+  // Temporarily remove unit to check drop position
+  const trial = cloneState(state);
+  removeUnitByUid(trial.player, selectedUid);
+  const drop = findDropRow(trial.player, c, info.unit.w, info.unit.h);
+  if (!drop) {
+    setToast("Not enough room in that column!");
+    selectedUid = null;
     render();
     return;
   }
 
   history.push(cloneState(state));
-  state.player[dstRow][c] = state.player[srcRow][selectedCol];
-  state.player[srcRow][selectedCol] = null;
+  removeUnitByUid(state.player, selectedUid);
+  placePlayerUnit(state.player, drop.r, drop.c, info.unit.typeId);
   state.moves -= 1;
-  selectedCol = null;
+  selectedUid = null;
 
   const steps = resolveBoard(state, "move");
   await playSteps(steps);
@@ -226,7 +253,8 @@ async function onCellClick(r, c, isEnemy) {
 async function onCellRightClick(r, c, isEnemy) {
   if (isAnimating) return;
   if (mode === "edit") {
-    (isEnemy ? state.enemy : state.player)[r][c] = null;
+    if (isEnemy) state.enemy[r][c] = null;
+    else if (state.player[r][c]) removeUnitByUid(state.player, state.player[r][c].uid);
     render();
     return;
   }
@@ -237,9 +265,9 @@ async function attemptDismiss(r, c) {
   const u = state.player[r][c];
   if (!u || u.state !== "idle") return;
   history.push(cloneState(state));
-  state.player[r][c] = null;
+  removeUnitByUid(state.player, u.uid);
   state.moves -= 1;
-  selectedCol = null;
+  selectedUid = null;
   const steps = resolveBoard(state, "dismiss");
   await playSteps(steps);
 }
@@ -254,11 +282,16 @@ function init() {
   });
   sel.addEventListener("change", () => loadPuzzle(STARTER_PUZZLES[Number(sel.value)]));
 
-  ["R", "B", "G"].forEach((code) => {
+  const brushes = [
+    ["R", "Red 1×1"], ["B", "Blue 1×1"], ["G", "Green 1×1"],
+    ["RE", "Red 1×2"], ["BE", "Blue 1×2"], ["GE", "Green 1×2"],
+    ["RC", "Red 2×2"], ["BC", "Blue 2×2"], ["GC", "Green 2×2"]
+  ];
+  brushes.forEach(([code, label]) => {
     const btn = document.createElement("button");
     btn.className = `btn brush-btn ${code === activeBrush ? "active" : ""}`;
     btn.dataset.brush = code;
-    btn.textContent = code === "R" ? "Red" : code === "B" ? "Blue" : "Green";
+    btn.textContent = label;
     $("player-palette").appendChild(btn);
   });
 
@@ -286,7 +319,7 @@ function init() {
   $("btn-undo").addEventListener("click", () => {
     if (history.length && !isAnimating) {
       state = history.pop();
-      selectedCol = null;
+      selectedUid = null;
       render();
     }
   });
@@ -373,7 +406,7 @@ function init() {
 
 function setMode(next) {
   mode = next;
-  selectedCol = null;
+  selectedUid = null;
   $("play-controls").classList.toggle("hidden", mode !== "play");
   $("edit-controls").classList.toggle("hidden", mode !== "edit");
   $("test-banner").classList.toggle("hidden", !(mode === "play" && isTestingDraft));
@@ -386,7 +419,7 @@ function loadPuzzle(puzzle) {
   currentPuzzle = cloneState(puzzle);
   state = cloneState(puzzle);
   history = [];
-  selectedCol = null;
+  selectedUid = null;
   $("puzzle-meta").textContent = currentPuzzle.title;
   setToast("");
   render();
