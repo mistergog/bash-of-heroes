@@ -12,7 +12,7 @@
       <span class="brand-crest">⚔️</span>
       <div>
         <h1>Bash of Heroes</h1>
-        <p class="subtitle">1-Turn Tactical Puzzle Battler</p>
+        <p class="subtitle">Tactical Puzzle &amp; Battle Arena</p>
       </div>
     </div>
 
@@ -39,12 +39,16 @@
     <aside class="panel panel-left">
       <div id="play-controls">
         <div class="panel-section">
-          <label class="field-label" for="puzzle-select">Puzzle</label>
+          <label class="field-label" for="puzzle-select">Level</label>
           <select id="puzzle-select" class="input"></select>
           <p id="puzzle-meta" class="meta-text"></p>
         </div>
 
-        <div class="stats-card">
+        <div id="stats-card" class="stats-card">
+          <div id="turn-stat" class="stat hidden">
+            <span class="stat-label">Turn</span>
+            <span id="turn-display" class="stat-value">1</span>
+          </div>
           <div class="stat">
             <span class="stat-label">Moves Left</span>
             <span id="moves-display" class="stat-value">2</span>
@@ -72,10 +76,28 @@
 
       <div id="edit-controls" class="hidden">
         <div class="panel-section">
-          <label class="field-label">Puzzle Title</label>
+          <label class="field-label" for="edit-title">Level Title</label>
           <input id="edit-title" class="input" type="text" value="My Custom Puzzle" />
-          <label class="field-label">Moves Allowed</label>
+
+          <label class="field-label" for="edit-mode">Level Mode</label>
+          <select id="edit-mode" class="input">
+            <option value="puzzle">1-Turn Puzzle</option>
+            <option value="battle">Multi-Turn Battle</option>
+          </select>
+
+          <label id="edit-moves-label" class="field-label" for="edit-moves">Moves Allowed</label>
           <input id="edit-moves" class="input" type="number" min="1" max="12" value="2" />
+
+          <div id="edit-battle-fields" class="edit-battle-grid hidden">
+            <div>
+              <label class="field-label" for="edit-player-hp">Player HP</label>
+              <input id="edit-player-hp" class="input full-width" type="number" min="5" max="999" value="50" />
+            </div>
+            <div>
+              <label class="field-label" for="edit-enemy-hp-hero">Enemy HP</label>
+              <input id="edit-enemy-hp-hero" class="input full-width" type="number" min="5" max="999" value="50" />
+            </div>
+          </div>
         </div>
 
         <div class="panel-section">
@@ -86,14 +108,19 @@
         <div class="panel-section">
           <span class="field-label">Enemy Brush</span>
           <div class="palette-row">
-            <button class="btn brush-btn" data-brush="enemy">Enemy Unit</button>
-            <input id="edit-enemy-hp" class="input input-hp" type="number" min="1" max="99" value="9" title="Enemy HP" />
+            <button class="btn brush-btn" data-brush="enemy">Raider</button>
+            <button class="btn brush-btn" data-brush="enemy_wall">Wall</button>
+          </div>
+          <div class="edit-enemy-stats">
+            <label class="mini-field"><span>HP</span><input id="edit-enemy-hp" class="input input-mini" type="number" min="1" max="99" value="9" /></label>
+            <label class="mini-field"><span>ATK</span><input id="edit-enemy-atk" class="input input-mini" type="number" min="1" max="99" value="6" /></label>
+            <label class="mini-field"><span>⏳</span><input id="edit-enemy-timer" class="input input-mini" type="number" min="0" max="9" value="0" title="Attack timer in turns (0 = none)" /></label>
           </div>
           <button class="btn brush-btn full-width" data-brush="erase">Eraser (or Right-Click)</button>
         </div>
 
         <div class="action-stack">
-          <button id="btn-test-draft" class="btn btn-launch">Test Puzzle</button>
+          <button id="btn-test-draft" class="btn btn-launch">Test Level</button>
           <button id="btn-clear-board" class="btn">Clear Board</button>
         </div>
       </div>
@@ -102,7 +129,13 @@
     <!-- CENTER STAGE: Battlefield -->
     <section class="battlefield-stage">
       <div class="board-header">
-        <span class="zone-label enemy-label">Enemy Formation (Front = Bottom)</span>
+        <div class="header-left">
+          <span class="zone-label enemy-label">Enemy Formation</span>
+          <div id="enemy-hp-wrap" class="hero-hp-wrap enemy-hp hidden" aria-label="Enemy Hero HP">
+            <div class="hero-hp-bar"><div id="enemy-hp-fill" class="hero-hp-fill" style="width:100%"></div></div>
+            <span id="enemy-hp-text" class="hero-hp-text">50/50</span>
+          </div>
+        </div>
         <span id="status-toast" class="status-toast"></span>
       </div>
       <div id="enemy-grid" class="grid enemy-grid"></div>
@@ -113,7 +146,13 @@
 
       <div id="player-grid" class="grid player-grid"></div>
       <div class="board-header">
-        <span class="zone-label player-label">Your Army (Front = Top)</span>
+        <div class="header-left">
+          <span class="zone-label player-label">Your Army</span>
+          <div id="player-hp-wrap" class="hero-hp-wrap player-hp hidden" aria-label="Player Hero HP">
+            <div class="hero-hp-bar"><div id="player-hp-fill" class="hero-hp-fill" style="width:100%"></div></div>
+            <span id="player-hp-text" class="hero-hp-text">50/50</span>
+          </div>
+        </div>
         <span id="formations-summary" class="summary-pill">0 Formations</span>
       </div>
     </section>
@@ -129,15 +168,20 @@
       </div>
 
       <details class="rules-drawer" open>
-        <summary>Tactical Rules</summary>
+        <summary>Tactical Rules &amp; Unit Traits</summary>
         <ul>
-          <li><strong>Move:</strong> Click a column's back-most idle unit, then click another column to drop it.</li>
-          <li><strong>Dismiss:</strong> Right-click (or toggle Dismiss Mode) to remove an idle unit and slide units behind it forward.</li>
-          <li><strong>Walls First:</strong> 3+ horizontal same-color units form a Wall and slide to the front <em>before</em> vertical Attacks are checked.</li>
-          <li><strong>Attacks:</strong> 3 vertical same-color units form a 9 DMG Attack Formation.</li>
-          <li><strong>Free Delete &amp; Chains:</strong> Dismissing a unit that creates a formation refunds the move. Creating 2+ formations in one action grants +1 Chain Move.</li>
-          <li><strong>Links:</strong> Each extra Attack Formation of the same color adds +3 DMG to all of them.</li>
+          <li><strong>Move / Dismiss:</strong> Click a column's back-most idle unit, then click another column. Right-click or long-press to dismiss.</li>
+          <li><strong>Walls First:</strong> 3+ horizontal Core units form Walls and slide to the front <em>before</em> Attacks. Friendly shots pass through your own walls.</li>
+          <li><strong>Links &amp; Fusion:</strong> Extra same-color formations add +3 DMG (+5 for Green Lancers). Stacking matching formations fuses them (keeps lower charge timer).</li>
+          <li><strong>Free Delete &amp; Chains:</strong> Dismissing into a formation refunds +1 Move. 2+ formations in one action grant +1 Chain Move.</li>
+          <li><strong>Battle Mode:</strong> Formations charge across turns (<code>⏳</code>) and fire on <strong>End Turn</strong> when reaching 0. Overflow hits Enemy Hero HP; enemies with <code>⏳</code> strike down their column when reaching 0.</li>
         </ul>
+        <div class="traits-legend">
+          <strong>Unit Traits:</strong>
+          <div><b>R Core (12 / 1T):</b> Heavy (14 HP wall) · <b>B Core (9 / 1T):</b> Indirect · <b>G Core (10 / 1T):</b> Link Mastery (+5/link)</div>
+          <div><b>RE Elite (22 / 2T):</b> Shieldbreaker (1.5× vs walls) · <b>BE Elite (18 / 2T):</b> Arcane Snipe (Indirect +1⏳) · <b>GE Elite (16 / 1T):</b> Swift</div>
+          <div><b>RC Champ (42 / 3T):</b> Firebreath (4 splash front row) · <b>BC Champ (36 / 3T):</b> Divine Grace (Indirect +10 HP) · <b>GC Champ (34 / 2T):</b> Rootwall (+5 HP friendly walls)</div>
+        </div>
       </details>
     </aside>
   </main>

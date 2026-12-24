@@ -3,6 +3,8 @@ import { UNIT_TYPES } from "./units.js";
 export const COLS = 8;
 export const ROWS = 6;
 
+const IDLE_UNIT_HP = { core: 4, elite: 8, champion: 14 };
+
 let uidCounter = 1;
 export function nextUid() {
   return `u${uidCounter++}`;
@@ -14,6 +16,31 @@ export function createEmptyGrid() {
 
 export function cloneState(state) {
   return JSON.parse(JSON.stringify(state));
+}
+
+export function normalizeState(raw) {
+  const s = cloneState(raw);
+  s.mode = s.mode === "battle" ? "battle" : "puzzle";
+  s.turn = s.turn || 1;
+  s.movesPerTurn = s.movesPerTurn || (s.mode === "battle" ? 3 : (s.moves || 2));
+  s.moves = s.moves ?? s.movesPerTurn;
+  s.playerHp = s.playerHp ?? 50;
+  s.playerMaxHp = s.playerMaxHp ?? s.playerHp;
+  s.enemyHp = s.enemyHp ?? 50;
+  s.enemyMaxHp = s.enemyMaxHp ?? s.enemyHp;
+  s.outcome = s.outcome || null;
+
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const e = s.enemy?.[r]?.[c];
+      if (!e) continue;
+      if (!e.isWall) {
+        if (e.atk == null) e.atk = UNIT_TYPES.E.defaultAtk;
+        if (e.timer != null && e.maxTimer == null) e.maxTimer = e.timer;
+      }
+    }
+  }
+  return s;
 }
 
 /**
@@ -111,28 +138,32 @@ export function compactPlayerGrid(grid) {
         formationId: cell.formationId,
         isHead: cell.isHead,
         fusionCount: cell.fusionCount,
+        turnsLeft: cell.turnsLeft,
+        dmgPenalty: cell.dmgPenalty,
         dmg: cell.dmg
       });
     }
   }
 }
 
-function recalcDamage(state) {
+export function recalcDamage(state) {
   const colorCounts = { R: 0, B: 0, G: 0 };
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
       const u = state.player[r][c];
-      if (u && u.state === "attack" && u.isHead) colorCounts[u.color]++;
+      if (u && u.state === "attack" && u.isHead && u.isAnchor) colorCounts[u.color]++;
     }
   }
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
       const u = state.player[r][c];
       if (u && u.state === "attack") {
+        const def = UNIT_TYPES[u.typeId];
         const extra = Math.max(0, colorCounts[u.color] - 1);
+        const linkBonus = def.trait === "link_mastery" ? 5 : 3;
         const mult = u.fusionCount || 1;
-        const base = UNIT_TYPES[u.typeId].baseDmg;
-        u.dmg = base * mult + extra * 3;
+        const penalty = u.dmgPenalty || 0;
+        u.dmg = Math.max(1, def.baseDmg * mult + extra * linkBonus - penalty);
       }
     }
   }
@@ -156,6 +187,11 @@ function checkFusion(state, steps) {
       const frontHead = state.player[front.headRow][c];
       const rearHead = state.player[rear.headRow][c];
       const newFusionCount = (frontHead.fusionCount || 1) + (rearHead.fusionCount || 1);
+      const minTurnsLeft = Math.min(
+        frontHead.turnsLeft ?? UNIT_TYPES[front.typeId].charge ?? 1,
+        rearHead.turnsLeft ?? UNIT_TYPES[rear.typeId].charge ?? 1
+      );
+      const combinedPenalty = (frontHead.dmgPenalty || 0) + (rearHead.dmgPenalty || 0);
 
       for (let r = 0; r < ROWS; r++) {
         for (let cc = 0; cc < COLS; cc++) {
@@ -163,6 +199,8 @@ function checkFusion(state, steps) {
           if (!u) continue;
           if (u.formationId === front.formationId) {
             u.fusionCount = newFusionCount;
+            u.turnsLeft = minTurnsLeft;
+            u.dmgPenalty = combinedPenalty;
           } else if (u.formationId === rear.formationId) {
             state.player[r][cc] = null;
           }
@@ -228,7 +266,7 @@ export function resolveBoard(state, actionType) {
             type: "wall",
             color: start.color,
             snapshot: cloneState(state),
-            text: `Wall formed (${len} ${UNIT_TYPES[start.typeId].name}s)!`
+            text: `Wall formed (${len} ${UNIT_TYPES[start.typeId].name}s, ${UNIT_TYPES[start.typeId].wallHp} HP each)!`
           });
           break;
         }
@@ -249,7 +287,7 @@ export function resolveBoard(state, actionType) {
         ];
         if (req.every((u) => u && u.state === "idle" && u.tier === "core" && u.color === ch.color)) {
           const fid = nextFormationId++;
-          // Consume the 4 core units
+          const def = UNIT_TYPES[ch.typeId];
           state.player[r + 2][c] = null;
           state.player[r + 3][c] = null;
           state.player[r + 2][c + 1] = null;
@@ -262,7 +300,9 @@ export function resolveBoard(state, actionType) {
               tile.formationId = fid;
               tile.isHead = dr === 0 && dc === 0;
               tile.fusionCount = 1;
-              tile.dmg = UNIT_TYPES[ch.typeId].baseDmg;
+              tile.turnsLeft = def.charge;
+              tile.dmgPenalty = 0;
+              tile.dmg = def.baseDmg;
             }
           }
           formationsCreated++;
@@ -274,7 +314,7 @@ export function resolveBoard(state, actionType) {
             color: ch.color,
             col: c,
             snapshot: cloneState(state),
-            text: `CHAMPION ${UNIT_TYPES[ch.typeId].name} charged in Cols ${c + 1}-${c + 2}!`
+            text: `CHAMPION ${def.name} charging (${def.charge}T) in Cols ${c + 1}-${c + 2}!`
           });
           break;
         }
@@ -297,6 +337,7 @@ export function resolveBoard(state, actionType) {
           b1.color === el.color && b2.color === el.color
         ) {
           const fid = nextFormationId++;
+          const def = UNIT_TYPES[el.typeId];
           state.player[r + 2][c] = null;
           state.player[r + 3][c] = null;
           for (let dr = 0; dr < 2; dr++) {
@@ -305,7 +346,9 @@ export function resolveBoard(state, actionType) {
             tile.formationId = fid;
             tile.isHead = dr === 0;
             tile.fusionCount = 1;
-            tile.dmg = UNIT_TYPES[el.typeId].baseDmg;
+            tile.turnsLeft = def.charge;
+            tile.dmgPenalty = 0;
+            tile.dmg = def.baseDmg;
           }
           formationsCreated++;
           changed = true;
@@ -316,7 +359,7 @@ export function resolveBoard(state, actionType) {
             color: el.color,
             col: c,
             snapshot: cloneState(state),
-            text: `ELITE ${UNIT_TYPES[el.typeId].name} charged in Col ${c + 1}!`
+            text: `ELITE ${def.name} charging (${def.charge}T) in Col ${c + 1}!`
           });
           break;
         }
@@ -338,12 +381,15 @@ export function resolveBoard(state, actionType) {
           a.color === b.color && b.color === d.color
         ) {
           const fid = nextFormationId++;
+          const def = UNIT_TYPES[a.typeId];
           [a, b, d].forEach((u, idx) => {
             u.state = "attack";
             u.formationId = fid;
             u.isHead = idx === 0;
             u.fusionCount = 1;
-            u.dmg = UNIT_TYPES[a.typeId].baseDmg;
+            u.turnsLeft = def.charge;
+            u.dmgPenalty = 0;
+            u.dmg = def.baseDmg;
           });
           formationsCreated++;
           changed = true;
@@ -354,7 +400,7 @@ export function resolveBoard(state, actionType) {
             color: a.color,
             col: c,
             snapshot: cloneState(state),
-            text: `Attack Formation locked in Col ${c + 1}!`
+            text: `${def.name} Formation locked in Col ${c + 1}!`
           });
           break;
         }
@@ -443,27 +489,132 @@ export function countEnemies(enemyGrid) {
   return count;
 }
 
-export function resolveVolley(state) {
+function findFrontmostOccupiedEnemyRow(enemyGrid) {
+  for (let r = ROWS - 1; r >= 0; r--) {
+    for (let c = 0; c < COLS; c++) {
+      if (enemyGrid[r][c]) return r;
+    }
+  }
+  return -1;
+}
+
+/**
+ * Resolves volleys for player Attack Formations.
+ * - In puzzle mode (or when onlyReady is false), fires all Attack Formations immediately.
+ * - When onlyReady is true (battle mode endTurn), fires only formations with turnsLeft <= 0.
+ */
+export function resolveVolley(state, { onlyReady = false } = {}) {
   const steps = [];
+  const checkTimer = onlyReady && state.mode === "battle";
+
   for (let c = 0; c < COLS; c++) {
     for (let r = 0; r < ROWS; r++) {
       const u = state.player[r][c];
       if (!u || u.state !== "attack" || !u.isHead || !u.isAnchor) continue;
+      if (checkTimer && (u.turnsLeft ?? 0) > 0) continue;
+
+      const def = UNIT_TYPES[u.typeId] || UNIT_TYPES[u.color];
+      const trait = def?.trait;
+      const isIndirect = trait === "indirect" || trait === "arcane_snipe" || trait === "divine_grace";
+      const isShieldbreaker = trait === "shieldbreaker";
+      const isArcaneSnipe = trait === "arcane_snipe";
+      const traitNotes = [];
+
+      // Launch traits: Divine Grace (heal), Rootwall (fortify friendly walls), Firebreath (splash front row)
+      let healed = 0;
+      if (trait === "divine_grace") {
+        const before = state.playerHp ?? 50;
+        const maxHp = state.playerMaxHp ?? before;
+        state.playerHp = Math.min(maxHp, before + 10);
+        healed = state.playerHp - before;
+        traitNotes.push(`Divine Grace +${healed || 10} HP`);
+      }
+
+      let fortifiedCount = 0;
+      if (trait === "rootwall") {
+        for (let wr = 0; wr < ROWS; wr++) {
+          for (let wc = 0; wc < COLS; wc++) {
+            const wUnit = state.player[wr][wc];
+            if (wUnit && wUnit.state === "wall") {
+              wUnit.hp = (wUnit.hp || 0) + 5;
+              fortifiedCount++;
+            }
+          }
+        }
+        if (fortifiedCount > 0) traitNotes.push(`Rootwall +5 HP (${fortifiedCount} wall${fortifiedCount === 1 ? "" : "s"})`);
+      }
+
+      if (trait === "firebreath") {
+        const frontRow = findFrontmostOccupiedEnemyRow(state.enemy);
+        if (frontRow !== -1) {
+          let hitCount = 0;
+          for (let ec = 0; ec < COLS; ec++) {
+            const target = state.enemy[frontRow][ec];
+            if (!target) continue;
+            target.hp -= 4;
+            hitCount++;
+            if (target.hp <= 0) state.enemy[frontRow][ec] = null;
+          }
+          if (hitCount > 0) traitNotes.push(`Firebreath 4 splash to Row ${ROWS - frontRow}`);
+        }
+      }
 
       const lanes = u.w === 2 ? [c, c + 1] : [c];
-      const dmgPerLane = Math.floor(u.dmg / lanes.length);
+      let totalHeroDmg = 0;
+      let snipedCount = 0;
+      let brokeWallBonus = false;
+      let arcedWall = false;
 
-      for (const lane of lanes) {
-        let remainingDmg = dmgPerLane;
+      lanes.forEach((lane, idx) => {
+        let remainingDmg = lanes.length === 2
+          ? (idx === 0 ? Math.ceil(u.dmg / 2) : Math.floor(u.dmg / 2))
+          : u.dmg;
+
         for (let er = ROWS - 1; er >= 0 && remainingDmg > 0; er--) {
           const enemy = state.enemy[er][lane];
           if (!enemy) continue;
+
+          if (isIndirect && enemy.isWall) {
+            arcedWall = true;
+            continue;
+          }
+
+          if (isShieldbreaker && enemy.isWall) {
+            brokeWallBonus = true;
+            const boosted = Math.floor(remainingDmg * 1.5);
+            if (boosted >= enemy.hp) {
+              const cost = Math.ceil(enemy.hp / 1.5);
+              enemy.hp = 0;
+              remainingDmg = Math.max(0, remainingDmg - cost);
+              state.enemy[er][lane] = null;
+            } else {
+              enemy.hp -= boosted;
+              remainingDmg = 0;
+            }
+            continue;
+          }
+
           const dealt = Math.min(enemy.hp, remainingDmg);
           enemy.hp -= dealt;
           remainingDmg -= dealt;
-          if (enemy.hp <= 0) state.enemy[er][lane] = null;
+
+          if (enemy.hp <= 0) {
+            state.enemy[er][lane] = null;
+          } else if (isArcaneSnipe && !enemy.isWall && enemy.timer != null) {
+            enemy.timer += 1;
+            snipedCount++;
+          }
         }
-      }
+
+        if (remainingDmg > 0) {
+          totalHeroDmg += remainingDmg;
+          state.enemyHp = Math.max(0, (state.enemyHp ?? 50) - remainingDmg);
+        }
+      });
+
+      if (arcedWall) traitNotes.push("Indirect over wall");
+      if (brokeWallBonus) traitNotes.push("Shieldbreaker 1.5×");
+      if (snipedCount > 0) traitNotes.push(`Arcane Snipe +1T`);
 
       const fid = u.formationId;
       for (let pr = 0; pr < ROWS; pr++) {
@@ -472,16 +623,198 @@ export function resolveVolley(state) {
         }
       }
 
+      const laneText = u.w === 2
+        ? `Cols ${c + 1}-${c + 2} ${def.name} strikes for ${u.dmg} DMG`
+        : `Col ${c + 1} ${def.name} strikes for ${u.dmg} DMG`;
+      const heroNote = state.mode === "battle" && totalHeroDmg > 0 ? ` (${totalHeroDmg} to Enemy Hero)` : "";
+      const extraNote = traitNotes.length ? ` [${traitNotes.join(" · ")}]` : "";
+
       steps.push({
         type: "volley",
         col: c,
         dmg: u.dmg,
+        heroDmg: totalHeroDmg,
+        healed,
+        fortifiedCount,
         snapshot: cloneState(state),
-        text: u.w === 2
-          ? `Cols ${c + 1}-${c + 2} Champion strikes for ${dmgPerLane} DMG per lane!`
-          : `Col ${c + 1} strikes for ${u.dmg} DMG!`
+        text: `${laneText}${heroNote}!${extraNote}`
       });
     }
   }
+  return steps;
+}
+
+function applyEnemyColumnAttack(state, col, atk) {
+  let rem = atk;
+
+  for (let pr = 0; pr < ROWS && rem > 0; pr++) {
+    const target = state.player[pr][col];
+    if (!target) continue;
+
+    if (target.state === "wall") {
+      const dealt = Math.min(target.hp, rem);
+      target.hp -= dealt;
+      rem -= dealt;
+      if (target.hp <= 0) state.player[pr][col] = null;
+      continue;
+    }
+
+    if (target.state === "attack") {
+      const fid = target.formationId;
+      const curDmg = target.dmg || 1;
+      const dealt = Math.min(curDmg, rem);
+      rem -= dealt;
+
+      if (dealt >= curDmg) {
+        for (let rr = 0; rr < ROWS; rr++) {
+          for (let cc = 0; cc < COLS; cc++) {
+            if (state.player[rr][cc]?.formationId === fid) state.player[rr][cc] = null;
+          }
+        }
+      } else {
+        for (let rr = 0; rr < ROWS; rr++) {
+          for (let cc = 0; cc < COLS; cc++) {
+            const tile = state.player[rr][cc];
+            if (tile && tile.formationId === fid) {
+              tile.dmgPenalty = (tile.dmgPenalty || 0) + dealt;
+              tile.dmg = Math.max(1, (tile.dmg || 1) - dealt);
+            }
+          }
+        }
+      }
+      continue;
+    }
+
+    // Idle player unit
+    const curHp = target.hp ?? IDLE_UNIT_HP[target.tier] ?? 4;
+    const dealt = Math.min(curHp, rem);
+    rem -= dealt;
+    if (dealt >= curHp) {
+      removeUnitByUid(state.player, target.uid);
+    } else {
+      const newHp = curHp - dealt;
+      for (let rr = 0; rr < ROWS; rr++) {
+        for (let cc = 0; cc < COLS; cc++) {
+          if (state.player[rr][cc]?.uid === target.uid) state.player[rr][cc].hp = newHp;
+        }
+      }
+    }
+  }
+
+  let heroDmg = 0;
+  if (rem > 0) {
+    heroDmg = rem;
+    state.playerHp = Math.max(0, (state.playerHp ?? 50) - rem);
+  }
+  return heroDmg;
+}
+
+/**
+ * Multi-turn Battle Mode end-of-turn resolution:
+ * 1. Tick player Attack Formation timers & fire volleys reaching 0.
+ * 2. Tick enemy timers & execute attacks reaching 0 (resetting their timers).
+ * 3. Advance turn, refill moves, and evaluate victory/defeat.
+ */
+export function endTurn(state) {
+  const steps = [];
+  if (state.outcome) return steps;
+
+  // 1. Decrement turnsLeft on all player Attack Formations
+  let tickedFormations = 0;
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const u = state.player[r][c];
+      if (u && u.state === "attack") {
+        u.turnsLeft = Math.max(0, (u.turnsLeft ?? 1) - 1);
+        if (u.isHead && u.isAnchor) tickedFormations++;
+      }
+    }
+  }
+  if (tickedFormations > 0) {
+    steps.push({
+      type: "charge",
+      snapshot: cloneState(state),
+      text: "Attack formations advance their charge..."
+    });
+  }
+
+  // Fire ready formations (turnsLeft === 0)
+  const volleySteps = resolveVolley(state, { onlyReady: true });
+  steps.push(...volleySteps);
+
+  // Check Victory right after player volleys
+  if ((state.enemyHp ?? 50) <= 0 || countEnemies(state.enemy) === 0) {
+    state.outcome = "victory";
+    steps.push({
+      type: "victory",
+      snapshot: cloneState(state),
+      text: (state.enemyHp ?? 50) <= 0
+        ? "VICTORY! Enemy Hero defeated!"
+        : "VICTORY! All enemies cleared!"
+    });
+    return steps;
+  }
+
+  // 2. Decrement enemy timers and fire any reaching 0
+  const readyEnemies = [];
+  let tickedEnemies = 0;
+  for (let c = 0; c < COLS; c++) {
+    for (let r = ROWS - 1; r >= 0; r--) {
+      const e = state.enemy[r][c];
+      if (!e || e.isWall || e.timer == null) continue;
+      e.timer = Math.max(0, e.timer - 1);
+      tickedEnemies++;
+      if (e.timer <= 0) readyEnemies.push({ r, c });
+    }
+  }
+  if (tickedEnemies > 0 && readyEnemies.length === 0) {
+    steps.push({
+      type: "enemy_tick",
+      snapshot: cloneState(state),
+      text: "Enemy timers tick down..."
+    });
+  }
+
+  for (const { r, c } of readyEnemies) {
+    const enemy = state.enemy[r][c];
+    if (!enemy) continue;
+    const atk = enemy.atk ?? UNIT_TYPES.E.defaultAtk;
+    const heroDmg = applyEnemyColumnAttack(state, c, atk);
+    enemy.timer = enemy.maxTimer || UNIT_TYPES.E.defaultTimer;
+
+    steps.push({
+      type: "enemy_attack",
+      r,
+      c,
+      atk,
+      heroDmg,
+      snapshot: cloneState(state),
+      text: heroDmg > 0
+        ? `Col ${c + 1} Enemy strikes for ${atk} ATK (${heroDmg} to Your Hero)!`
+        : `Col ${c + 1} Enemy strikes for ${atk} ATK (blocked by your frontline)!`
+    });
+
+    if ((state.playerHp ?? 50) <= 0) {
+      state.outcome = "defeat";
+      steps.push({
+        type: "defeat",
+        snapshot: cloneState(state),
+        text: "DEFEAT! Your Hero has fallen. Try Reset!"
+      });
+      return steps;
+    }
+  }
+
+  // 3. Compact gaps, advance turn, and refill moves
+  compactPlayerGrid(state.player);
+  recalcDamage(state);
+  state.turn = (state.turn || 1) + 1;
+  state.moves = state.movesPerTurn || 3;
+  steps.push({
+    type: "turn",
+    snapshot: cloneState(state),
+    text: `Turn ${state.turn} begins! ${state.moves} moves ready.`
+  });
+
   return steps;
 }

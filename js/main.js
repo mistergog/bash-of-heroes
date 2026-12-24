@@ -1,8 +1,8 @@
 import { UNIT_TYPES, WALL_SVG } from "./units.js";
 import {
-  COLS, ROWS, createEmptyGrid, cloneState, placePlayerUnit, removeUnitByUid,
+  COLS, ROWS, createEmptyGrid, cloneState, normalizeState, placePlayerUnit, removeUnitByUid,
   resolveBoard, getBackMostIdleUid, findUnitAnchorByUid, findDropRow,
-  countEnemies, resolveVolley
+  countEnemies, resolveVolley, endTurn
 } from "./engine.js";
 import { encodePuzzle, decodePuzzle } from "./serializer.js";
 
@@ -23,9 +23,9 @@ const ART_FILES = {
   WALL: "wall_w.webp"
 };
 
-function getArtSrc(style, unit) {
+function getArtSrc(style, unit, isEnemy = false) {
   if (style === "classic") return null;
-  const key = unit.state === "wall" ? "WALL" : (unit.typeId || unit.color);
+  const key = (unit.state === "wall" || (isEnemy && unit.isWall)) ? "WALL" : (unit.typeId || unit.color);
   const file = ART_FILES[key];
   return file ? `assets/art/${style}/${file}` : null;
 }
@@ -36,15 +36,55 @@ const STARTER_PUZZLES = [
   buildPuzzle("3. Link Power", 2, [[0,2,"B"],[1,2,"B"],[0,5,"B"],[1,5,"B"],[0,3,"B"],[0,4,"B"]], [[5,2,12],[5,5,12]]),
   buildPuzzle("4. Double Fusion", 2, [[0,3,"R"],[1,3,"R"],[2,3,"G"],[3,3,"R"],[4,3,"R"],[0,4,"R"],[1,4,"R"]], [[5,3,18]]),
   buildPuzzle("5. Elite Charge", 1, [[0,3,"RE"],[2,3,"R"],[0,4,"R"]], [[5,3,18]]),
-  buildPuzzle("6. Champion's Wrath", 2, [[0,3,"RC"],[2,3,"R"],[3,3,"R"],[2,4,"R"],[0,2,"R"],[0,5,"R"]], [[5,3,18],[5,4,18]])
+  buildPuzzle("6. Champion's Wrath", 2, [[0,3,"RC"],[2,3,"R"],[3,3,"R"],[2,4,"R"],[0,2,"R"],[0,5,"R"]], [[5,3,18],[5,4,18]]),
+  buildPuzzle(
+    "7. Multi-Turn Skirmish (Battle Mode)",
+    3,
+    [
+      [0,0,"R"], [1,0,"R"], [2,0,"B"],
+      [0,1,"RE"], [2,1,"R"],
+      [0,2,"G"], [1,2,"G"], [2,2,"R"],
+      [0,3,"B"], [1,3,"R"], [2,3,"G"],
+      [0,4,"BE"], [2,4,"B"],
+      [0,5,"B"], [1,5,"G"], [2,5,"R"],
+      [0,6,"GE"], [2,6,"G"],
+      [0,7,"G"], [1,7,"B"], [2,7,"R"]
+    ],
+    [
+      [5,1,{ hp: 18, isWall: true }],
+      [4,1,{ hp: 14, atk: 7, timer: 2 }],
+      [5,2,{ hp: 12, atk: 6, timer: 2 }],
+      [5,4,{ hp: 16, isWall: true }],
+      [4,4,{ hp: 18, atk: 8, timer: 2 }],
+      [5,5,{ hp: 16, isWall: true }],
+      [4,5,{ hp: 16, atk: 7, timer: 3 }],
+      [5,6,{ hp: 14, atk: 6, timer: 2 }]
+    ],
+    { mode: "battle", movesPerTurn: 3, playerHp: 50, enemyHp: 50 }
+  )
 ];
 
-function buildPuzzle(title, moves, pList, eList) {
+function buildPuzzle(title, moves, pList, eList, opts = {}) {
   const player = createEmptyGrid();
   const enemy = createEmptyGrid();
   pList.forEach(([r, c, typeId]) => placePlayerUnit(player, r, c, typeId));
-  eList.forEach(([r, c, hp]) => enemy[r][c] = { color: "E", hp });
-  return { title, moves, player, enemy };
+  eList.forEach(([r, c, spec]) => {
+    if (typeof spec === "number") {
+      enemy[r][c] = { color: "E", hp: spec };
+    } else {
+      enemy[r][c] = { color: "E", ...spec };
+    }
+  });
+  return normalizeState({
+    title,
+    mode: opts.mode || "puzzle",
+    moves,
+    movesPerTurn: opts.movesPerTurn || moves,
+    playerHp: opts.playerHp ?? 50,
+    enemyHp: opts.enemyHp ?? 50,
+    player,
+    enemy
+  });
 }
 
 let mode = "play";
@@ -110,7 +150,6 @@ function animateFlipSlides(beforeRects) {
   });
 
   if (!moved.length) return;
-  // Force layout so browser commits starting offsets
   $("player-grid").getBoundingClientRect();
 
   requestAnimationFrame(() => {
@@ -132,10 +171,34 @@ function spawnCallout(gridEl, r, c, text, variant = "gold") {
 }
 
 function render(snapshot = state) {
-  renderGrid($("enemy-grid"), snapshot.enemy, true);
-  renderGrid($("player-grid"), snapshot.player, false);
+  const isBattle = snapshot.mode === "battle";
+  renderGrid($("enemy-grid"), snapshot.enemy, true, snapshot.mode);
+  renderGrid($("player-grid"), snapshot.player, false, snapshot.mode);
   $("moves-display").textContent = snapshot.moves;
   $("enemies-display").textContent = countEnemies(snapshot.enemy);
+
+  $("turn-stat")?.classList.toggle("hidden", !isBattle);
+  $("stats-card")?.classList.toggle("battle-stats", isBattle);
+  if ($("turn-display")) $("turn-display").textContent = snapshot.turn || 1;
+
+  $("enemy-hp-wrap")?.classList.toggle("hidden", !isBattle);
+  $("player-hp-wrap")?.classList.toggle("hidden", !isBattle);
+  if (isBattle) {
+    const pMax = Math.max(1, snapshot.playerMaxHp || 50);
+    const eMax = Math.max(1, snapshot.enemyMaxHp || 50);
+    const pHp = Math.max(0, snapshot.playerHp ?? pMax);
+    const eHp = Math.max(0, snapshot.enemyHp ?? eMax);
+    $("player-hp-text").textContent = `${pHp}/${pMax}`;
+    $("player-hp-fill").style.width = `${Math.round((pHp / pMax) * 100)}%`;
+    $("enemy-hp-text").textContent = `${eHp}/${eMax}`;
+    $("enemy-hp-fill").style.width = `${Math.round((eHp / eMax) * 100)}%`;
+  }
+
+  const launchBtn = $("btn-launch");
+  if (launchBtn) {
+    launchBtn.textContent = isBattle ? "End Turn" : "Launch Attack!";
+    launchBtn.disabled = Boolean(snapshot.outcome);
+  }
 
   let formations = 0;
   let totalDmg = 0;
@@ -151,7 +214,20 @@ function render(snapshot = state) {
   $("formations-summary").textContent = `${formations} Formation${formations === 1 ? "" : "s"} (${totalDmg} DMG)`;
 }
 
-function renderGrid(container, grid, isEnemy) {
+function getUnitTooltip(u, isEnemy) {
+  if (isEnemy) {
+    if (u.isWall) return `Enemy Wall (${u.hp} HP) — Blocks direct shots; bypassed by Indirect.`;
+    const timerInfo = u.timer != null ? `, attacks in ${u.timer}T for ${u.atk ?? 6} ATK` : "";
+    return `Enemy Raider (${u.hp} HP${timerInfo})`;
+  }
+  const def = UNIT_TYPES[u.typeId || u.color];
+  if (!def) return "";
+  if (u.state === "wall") return `${def.name} Wall (${u.hp} HP)`;
+  const traitStr = def.traitLabel ? ` — ${def.traitLabel}: ${def.traitDesc}` : "";
+  return `${def.name} (${def.baseDmg} DMG, ${def.charge}T charge)${traitStr}`;
+}
+
+function renderGrid(container, grid, isEnemy, levelMode = "puzzle") {
   container.innerHTML = "";
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
@@ -161,6 +237,8 @@ function renderGrid(container, grid, isEnemy) {
       cell.dataset.c = c;
 
       const u = grid[r][c];
+      if (u) cell.title = getUnitTooltip(u, isEnemy);
+
       if (u && (isEnemy || u.isAnchor)) {
         const div = document.createElement("div");
         div.className = `unit color-${u.color}`;
@@ -172,20 +250,25 @@ function renderGrid(container, grid, isEnemy) {
         if (u.tier === "elite") div.classList.add("tier-elite");
         if (u.tier === "champion") div.classList.add("tier-champion");
 
-        if (u.state === "wall") div.classList.add("is-wall");
+        if (u.state === "wall" || (isEnemy && u.isWall)) div.classList.add("is-wall");
+        if (isEnemy && u.isWall) div.classList.add("enemy-wall");
         if (u.state === "attack") div.classList.add("is-attack");
         if (u.state === "attack" && (u.fusionCount || 1) > 1) div.classList.add("is-fused");
         if (!isEnemy && selectedUid && u.uid === selectedUid) div.classList.add("selected");
 
-        const fallbackSvg = u.state === "wall" ? WALL_SVG : UNIT_TYPES[u.typeId || u.color].svg;
-        const artSrc = getArtSrc(artStyle, u);
+        const fallbackSvg = (u.state === "wall" || (isEnemy && u.isWall))
+          ? WALL_SVG
+          : UNIT_TYPES[u.typeId || u.color].svg;
+        const artSrc = getArtSrc(artStyle, u, isEnemy);
 
         if (artSrc) {
           div.classList.add("has-art");
           const img = document.createElement("img");
           img.className = "unit-art";
           img.src = artSrc;
-          img.alt = u.state === "wall" ? "Wall" : (UNIT_TYPES[u.typeId || u.color]?.name || "Unit");
+          img.alt = (u.state === "wall" || (isEnemy && u.isWall))
+            ? "Wall"
+            : (UNIT_TYPES[u.typeId || u.color]?.name || "Unit");
           img.draggable = false;
           img.addEventListener("error", () => {
             div.classList.remove("has-art");
@@ -204,7 +287,24 @@ function renderGrid(container, grid, isEnemy) {
           div.appendChild(pip);
         }
 
-        if (isEnemy || u.state === "wall") {
+        if (isEnemy) {
+          const b = document.createElement("span");
+          b.className = "badge";
+          b.textContent = u.hp;
+          div.appendChild(b);
+
+          if (!u.isWall && u.timer != null) {
+            const tb = document.createElement("span");
+            tb.className = "badge badge-top badge-timer";
+            tb.textContent = `⏳${u.timer}`;
+            div.appendChild(tb);
+
+            const ab = document.createElement("span");
+            ab.className = "badge badge-atk";
+            ab.textContent = `${u.atk ?? 6}⚔`;
+            div.appendChild(ab);
+          }
+        } else if (u.state === "wall" || (u.state === "idle" && u.hp != null)) {
           const b = document.createElement("span");
           b.className = "badge";
           b.textContent = u.hp;
@@ -220,6 +320,13 @@ function renderGrid(container, grid, isEnemy) {
             fb.className = "badge badge-fuse";
             fb.textContent = `${u.fusionCount}×`;
             div.appendChild(fb);
+          }
+
+          if (levelMode === "battle" && (u.turnsLeft ?? 0) > 0) {
+            const tb = document.createElement("span");
+            tb.className = "badge badge-timer";
+            tb.textContent = `⏳${u.turnsLeft}`;
+            div.appendChild(tb);
           }
         }
         cell.appendChild(div);
@@ -303,7 +410,6 @@ async function playSteps(steps, preSnapshot) {
 
   for (const step of steps) {
     if (step.type === "volley") {
-      // 1. Lunge the firing formation upward
       for (let r = 0; r < ROWS; r++) {
         for (let c = 0; c < COLS; c++) {
           if (prev.player[r][c]?.state === "attack" && !step.snapshot.player[r][c]) {
@@ -311,9 +417,10 @@ async function playSteps(steps, preSnapshot) {
           }
         }
       }
+      if (step.healed > 0) spawnCallout($("player-grid"), 0, step.col, `+${step.healed} HP`, "green");
+      if (step.fortifiedCount > 0) spawnCallout($("player-grid"), 0, step.col, "WALLS +5", "blue");
       await delay(180);
 
-      // 2. Shake hit enemies & pop floating damage numbers
       for (let er = 0; er < ROWS; er++) {
         for (let ec = 0; ec < COLS; ec++) {
           const beforeEnemy = prev.enemy[er][ec];
@@ -326,18 +433,50 @@ async function playSteps(steps, preSnapshot) {
           }
         }
       }
+      if (step.heroDmg > 0 && step.snapshot.mode === "battle") {
+        spawnCallout($("enemy-grid"), 0, step.col, `HERO -${step.heroDmg}`, "dmg");
+      }
       setToast(step.text);
       logEvent(step.text);
       await delay(260);
 
-      // 3. Commit defeated enemies & clear fired formation
       render(step.snapshot);
       await delay(240);
       prev = step.snapshot;
       continue;
     }
 
-    // Standard board step with FLIP slide
+    if (step.type === "enemy_attack") {
+      getCellEl($("enemy-grid"), step.r, step.c)?.querySelector(".unit")?.classList.add("anim-lunge-down");
+      await delay(180);
+
+      for (let pr = 0; pr < ROWS; pr++) {
+        const beforeP = prev.player[pr][step.c];
+        const afterP = step.snapshot.player[pr][step.c];
+        const tookHit = beforeP && (
+          !afterP ||
+          (beforeP.hp != null && afterP.hp < beforeP.hp) ||
+          (beforeP.dmg != null && afterP.dmg < beforeP.dmg)
+        );
+        if (tookHit) {
+          getCellEl($("player-grid"), pr, step.c)?.querySelector(".unit")?.classList.add("anim-hit");
+          spawnCallout($("player-grid"), pr, step.c, "HIT!", "dmg");
+        }
+      }
+      if (step.heroDmg > 0) {
+        spawnCallout($("player-grid"), ROWS - 1, step.c, `HERO -${step.heroDmg}`, "dmg");
+      }
+
+      setToast(step.text);
+      logEvent(step.text);
+      await delay(260);
+
+      render(step.snapshot);
+      await delay(240);
+      prev = step.snapshot;
+      continue;
+    }
+
     const beforeRects = capturePlayerRects();
     render(step.snapshot);
     animateFlipSlides(beforeRects);
@@ -357,7 +496,8 @@ async function playSteps(steps, preSnapshot) {
 
     setToast(step.text);
     logEvent(step.text);
-    await delay(step.type === "compact" ? 300 : 500);
+    const stepMs = (step.type === "compact" || step.type === "charge" || step.type === "enemy_tick") ? 280 : 460;
+    await delay(stepMs);
     prev = step.snapshot;
   }
 
@@ -375,7 +515,17 @@ async function onCellClick(r, c, isEnemy) {
       else if (target) removeUnitByUid(state.player, target.uid);
     } else if (activeBrush === "enemy" && isEnemy) {
       const hp = Math.max(1, Math.min(99, Number($("edit-enemy-hp").value) || 9));
-      state.enemy[r][c] = { color: "E", hp };
+      const atk = Math.max(1, Math.min(99, Number($("edit-enemy-atk")?.value) || 6));
+      const timerVal = Math.max(0, Math.min(9, Number($("edit-enemy-timer")?.value) || 0));
+      const obj = { color: "E", hp, atk };
+      if (timerVal > 0) {
+        obj.timer = timerVal;
+        obj.maxTimer = timerVal;
+      }
+      state.enemy[r][c] = obj;
+    } else if (activeBrush === "enemy_wall" && isEnemy) {
+      const hp = Math.max(1, Math.min(99, Number($("edit-enemy-hp").value) || 14));
+      state.enemy[r][c] = { color: "E", hp, isWall: true };
     } else if (!isEnemy && UNIT_TYPES[activeBrush]) {
       const existing = state.player[r][c];
       if (existing) removeUnitByUid(state.player, existing.uid);
@@ -386,7 +536,7 @@ async function onCellClick(r, c, isEnemy) {
     return;
   }
 
-  if (isEnemy || state.moves <= 0) return;
+  if (isEnemy || state.moves <= 0 || state.outcome) return;
 
   if (dismissMode) {
     await attemptDismiss(r, c);
@@ -428,7 +578,6 @@ async function onCellClick(r, c, isEnemy) {
   const preSnapshot = cloneState(state);
   history.push(preSnapshot);
   removeUnitByUid(state.player, selectedUid);
-  // Preserve uid so FLIP smoothly slides the moved unit into its new column
   placePlayerUnit(state.player, drop.r, drop.c, info.unit.typeId, { uid: info.unit.uid });
   state.moves -= 1;
   selectedUid = null;
@@ -445,7 +594,7 @@ async function onCellRightClick(r, c, isEnemy) {
     render();
     return;
   }
-  if (!isEnemy && state.moves > 0) await attemptDismiss(r, c);
+  if (!isEnemy && state.moves > 0 && !state.outcome) await attemptDismiss(r, c);
 }
 
 async function attemptDismiss(r, c) {
@@ -458,6 +607,42 @@ async function attemptDismiss(r, c) {
   selectedUid = null;
   const steps = resolveBoard(state, "dismiss");
   await playSteps(steps, preSnapshot);
+}
+
+function buildEditorDraft() {
+  const editMode = $("edit-mode")?.value === "battle" ? "battle" : "puzzle";
+  const moves = Math.max(1, Number($("edit-moves").value) || (editMode === "battle" ? 3 : 2));
+  const playerHp = Math.max(5, Number($("edit-player-hp")?.value) || 50);
+  const enemyHp = Math.max(5, Number($("edit-enemy-hp-hero")?.value) || 50);
+  return normalizeState({
+    ...cloneState(state),
+    title: $("edit-title").value || (editMode === "battle" ? "Custom Battle" : "Custom Draft"),
+    mode: editMode,
+    turn: 1,
+    moves,
+    movesPerTurn: moves,
+    playerHp,
+    playerMaxHp: playerHp,
+    enemyHp,
+    enemyMaxHp: enemyHp,
+    outcome: null
+  });
+}
+
+function syncEditorModeUI() {
+  const isBattle = $("edit-mode")?.value === "battle";
+  $("edit-battle-fields")?.classList.toggle("hidden", !isBattle);
+  if ($("edit-moves-label")) {
+    $("edit-moves-label").textContent = isBattle ? "Moves / Turn" : "Moves Allowed";
+  }
+  if (mode === "edit") {
+    state.mode = isBattle ? "battle" : "puzzle";
+    state.playerHp = Math.max(5, Number($("edit-player-hp")?.value) || 50);
+    state.playerMaxHp = state.playerHp;
+    state.enemyHp = Math.max(5, Number($("edit-enemy-hp-hero")?.value) || 50);
+    state.enemyMaxHp = state.enemyHp;
+    render();
+  }
 }
 
 function init() {
@@ -476,10 +661,12 @@ function init() {
     ["RC", "Red 2×2"], ["BC", "Blue 2×2"], ["GC", "Green 2×2"]
   ];
   brushes.forEach(([code, label]) => {
+    const def = UNIT_TYPES[code];
     const btn = document.createElement("button");
     btn.className = `btn brush-btn ${code === activeBrush ? "active" : ""}`;
     btn.dataset.brush = code;
     btn.textContent = label;
+    btn.title = `${def.name} (${def.baseDmg} DMG, ${def.charge}T) — ${def.traitLabel}: ${def.traitDesc}`;
     $("player-palette").appendChild(btn);
   });
 
@@ -510,6 +697,14 @@ function init() {
     });
   }
 
+  $("edit-mode")?.addEventListener("change", () => {
+    if ($("edit-mode").value === "battle") {
+      if (Number($("edit-enemy-timer")?.value) === 0) $("edit-enemy-timer").value = "2";
+      if (Number($("edit-moves").value) < 3) $("edit-moves").value = "3";
+    }
+    syncEditorModeUI();
+  });
+
   $("btn-mode-play").addEventListener("click", () => setMode("play"));
   $("btn-mode-edit").addEventListener("click", () => setMode("edit"));
   $("btn-dismiss-mode").addEventListener("click", () => {
@@ -527,6 +722,7 @@ function init() {
     if (history.length && !isAnimating) {
       state = history.pop();
       selectedUid = null;
+      setToast("");
       render();
     }
   });
@@ -536,8 +732,17 @@ function init() {
   });
 
   $("btn-launch").addEventListener("click", async () => {
-    if (isAnimating) return;
+    if (isAnimating || state.outcome) return;
     const preSnapshot = cloneState(state);
+
+    if (state.mode === "battle") {
+      history.push(preSnapshot);
+      selectedUid = null;
+      const steps = endTurn(state);
+      await playSteps(steps, preSnapshot);
+      return;
+    }
+
     const steps = resolveVolley(state);
     await playSteps(steps, preSnapshot);
     const remaining = countEnemies(state.enemy);
@@ -547,9 +752,7 @@ function init() {
   });
 
   $("btn-test-draft").addEventListener("click", () => {
-    currentPuzzle = cloneState(state);
-    currentPuzzle.title = $("edit-title").value || "Custom Draft";
-    currentPuzzle.moves = Math.max(1, Number($("edit-moves").value) || 2);
+    currentPuzzle = buildEditorDraft();
     isTestingDraft = true;
     setMode("play");
     loadPuzzle(currentPuzzle);
@@ -559,6 +762,7 @@ function init() {
     isTestingDraft = false;
     setMode("edit");
     state = cloneState(currentPuzzle);
+    syncEditorFromState();
     render();
   });
 
@@ -571,7 +775,7 @@ function init() {
   $("btn-clear-log").addEventListener("click", () => ($("combat-log").innerHTML = ""));
 
   $("btn-share").addEventListener("click", async () => {
-    const code = encodePuzzle(mode === "edit" ? { ...state, title: $("edit-title").value, moves: Number($("edit-moves").value) || 2 } : currentPuzzle);
+    const code = encodePuzzle(mode === "edit" ? buildEditorDraft() : currentPuzzle);
     const url = `${location.origin}${location.pathname}#p=${code}`;
     await navigator.clipboard.writeText(url).catch(() => {});
     setToast("Share link copied to clipboard!");
@@ -597,7 +801,7 @@ function init() {
       "(Describe the bug or suggestion here)",
       "",
       "### Context (auto-filled)",
-      `- **Mode:** ${mode}`,
+      `- **Mode:** ${mode} (${state.mode})`,
       `- **Viewport:** ${window.innerWidth}x${window.innerHeight}`,
       `- **Puzzle Link:** ${shareUrl}`
     ].join("\n");
@@ -612,6 +816,15 @@ function init() {
   }
 }
 
+function syncEditorFromState() {
+  if ($("edit-title")) $("edit-title").value = state.title || "My Custom Puzzle";
+  if ($("edit-mode")) $("edit-mode").value = state.mode === "battle" ? "battle" : "puzzle";
+  if ($("edit-moves")) $("edit-moves").value = state.movesPerTurn || state.moves || 2;
+  if ($("edit-player-hp")) $("edit-player-hp").value = state.playerMaxHp || 50;
+  if ($("edit-enemy-hp-hero")) $("edit-enemy-hp-hero").value = state.enemyMaxHp || 50;
+  syncEditorModeUI();
+}
+
 function setMode(next) {
   mode = next;
   selectedUid = null;
@@ -620,15 +833,17 @@ function setMode(next) {
   $("test-banner").classList.toggle("hidden", !(mode === "play" && isTestingDraft));
   $("btn-mode-play").classList.toggle("btn-primary", mode === "play");
   $("btn-mode-edit").classList.toggle("btn-primary", mode === "edit");
+  if (mode === "edit") syncEditorFromState();
   render();
 }
 
 function loadPuzzle(puzzle) {
-  currentPuzzle = cloneState(puzzle);
-  state = cloneState(puzzle);
+  currentPuzzle = normalizeState(puzzle);
+  state = cloneState(currentPuzzle);
   history = [];
   selectedUid = null;
-  $("puzzle-meta").textContent = currentPuzzle.title;
+  const modeTag = currentPuzzle.mode === "battle" ? "Multi-Turn Battle" : "1-Turn Puzzle";
+  $("puzzle-meta").textContent = `${currentPuzzle.title} · ${modeTag}`;
   setToast("");
   render();
 }

@@ -1,20 +1,38 @@
-import { COLS, ROWS, createEmptyGrid, placePlayerUnit } from "./engine.js";
+import { COLS, ROWS, createEmptyGrid, placePlayerUnit, normalizeState } from "./engine.js";
 
 export function encodePuzzle(puzzle) {
+  const isBattle = puzzle.mode === "battle";
   const payload = {
     t: puzzle.title || "Custom Puzzle",
-    m: puzzle.moves || 2,
+    m: puzzle.movesPerTurn || puzzle.moves || (isBattle ? 3 : 2),
     p: [],
     e: []
   };
+
+  if (isBattle) {
+    payload.mode = "battle";
+    payload.php = puzzle.playerMaxHp ?? puzzle.playerHp ?? 50;
+    payload.ehp = puzzle.enemyMaxHp ?? puzzle.enemyHp ?? 50;
+  }
+
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
       const pu = puzzle.player[r][c];
       if (pu && pu.isAnchor) payload.p.push([r, c, pu.typeId || pu.color]);
+
       const eu = puzzle.enemy[r][c];
-      if (eu) payload.e.push([r, c, eu.hp]);
+      if (eu) {
+        if (eu.isWall) {
+          payload.e.push([r, c, eu.hp, 0, null, 1]);
+        } else if (eu.timer != null || (eu.atk != null && eu.atk !== 6)) {
+          payload.e.push([r, c, eu.hp, eu.atk ?? 6, eu.maxTimer ?? eu.timer ?? null]);
+        } else {
+          payload.e.push([r, c, eu.hp]);
+        }
+      }
     }
   }
+
   const json = JSON.stringify(payload);
   return btoa(unescape(encodeURIComponent(json)))
     .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -28,12 +46,39 @@ export function decodePuzzle(hashStr) {
 
   const player = createEmptyGrid();
   const enemy = createEmptyGrid();
+
   (data.p || []).forEach(([r, c, typeId]) => {
     placePlayerUnit(player, r, c, typeId);
   });
-  (data.e || []).forEach(([r, c, hp]) => {
-    enemy[r][c] = { color: "E", hp };
+
+  (data.e || []).forEach((entry) => {
+    const [r, c, hp, atk, timer, isWall] = entry;
+    const obj = { color: "E", hp };
+    if (isWall) {
+      obj.isWall = true;
+    } else {
+      if (atk != null) obj.atk = atk;
+      if (timer != null) {
+        obj.timer = timer;
+        obj.maxTimer = timer;
+      }
+    }
+    enemy[r][c] = obj;
   });
 
-  return { title: data.t || "Shared Puzzle", moves: data.m || 2, player, enemy };
+  const isBattle = data.mode === "battle";
+  const moves = data.m || (isBattle ? 3 : 2);
+  return normalizeState({
+    title: data.t || "Shared Puzzle",
+    mode: isBattle ? "battle" : "puzzle",
+    turn: 1,
+    moves,
+    movesPerTurn: moves,
+    playerHp: data.php ?? 50,
+    playerMaxHp: data.php ?? 50,
+    enemyHp: data.ehp ?? 50,
+    enemyMaxHp: data.ehp ?? 50,
+    player,
+    enemy
+  });
 }
