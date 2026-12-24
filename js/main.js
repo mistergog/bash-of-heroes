@@ -9,19 +9,26 @@ import { encodePuzzle, decodePuzzle } from "./serializer.js";
 const REPO_ISSUES_URL = "https://github.com/mistergog/bash-of-heroes/issues/new";
 const LONG_PRESS_MS = 450;
 const STYLE_STORAGE_KEY = "boh_art_style";
-const WOOD_ART = {
-  R: "assets/art/wood/core_r.webp",
-  B: "assets/art/wood/core_b.webp",
-  G: "assets/art/wood/core_g.webp",
-  RE: "assets/art/wood/elite_re.webp",
-  BE: "assets/art/wood/elite_be.webp",
-  GE: "assets/art/wood/elite_ge.webp",
-  RC: "assets/art/wood/champ_rc.webp",
-  BC: "assets/art/wood/champ_bc.webp",
-  GC: "assets/art/wood/champ_gc.webp",
-  E: "assets/art/wood/enemy_e.webp",
-  WALL: "assets/art/wood/wall_w.webp"
+const ART_FILES = {
+  R: "core_r.webp",
+  B: "core_b.webp",
+  G: "core_g.webp",
+  RE: "elite_re.webp",
+  BE: "elite_be.webp",
+  GE: "elite_ge.webp",
+  RC: "champ_rc.webp",
+  BC: "champ_bc.webp",
+  GC: "champ_gc.webp",
+  E: "enemy_e.webp",
+  WALL: "wall_w.webp"
 };
+
+function getArtSrc(style, unit) {
+  if (style === "classic") return null;
+  const key = unit.state === "wall" ? "WALL" : (unit.typeId || unit.color);
+  const file = ART_FILES[key];
+  return file ? `assets/art/${style}/${file}` : null;
+}
 
 const STARTER_PUZZLES = [
   buildPuzzle("1. First Strike", 1, [[0,3,"R"],[1,3,"R"],[0,4,"R"]], [[5,3,9]]),
@@ -171,14 +178,13 @@ function renderGrid(container, grid, isEnemy) {
         if (!isEnemy && selectedUid && u.uid === selectedUid) div.classList.add("selected");
 
         const fallbackSvg = u.state === "wall" ? WALL_SVG : UNIT_TYPES[u.typeId || u.color].svg;
-        const woodKey = u.state === "wall" ? "WALL" : (u.typeId || u.color);
-        const woodSrc = artStyle === "wood" ? WOOD_ART[woodKey] : null;
+        const artSrc = getArtSrc(artStyle, u);
 
-        if (woodSrc) {
+        if (artSrc) {
           div.classList.add("has-art");
           const img = document.createElement("img");
           img.className = "unit-art";
-          img.src = woodSrc;
+          img.src = artSrc;
           img.alt = u.state === "wall" ? "Wall" : (UNIT_TYPES[u.typeId || u.color]?.name || "Unit");
           img.draggable = false;
           img.addEventListener("error", () => {
@@ -486,15 +492,18 @@ function init() {
   });
 
   const styleSel = $("style-select");
+  const validStyles = styleSel?.options?.length
+    ? Array.from(styleSel.options, (o) => o.value)
+    : ["classic", "wood", "tactical"];
   try {
     const saved = localStorage.getItem(STYLE_STORAGE_KEY);
-    if (saved === "wood" || saved === "classic") artStyle = saved;
+    if (saved && validStyles.includes(saved)) artStyle = saved;
   } catch {}
   document.body.dataset.style = artStyle;
   if (styleSel) {
     styleSel.value = artStyle;
     styleSel.addEventListener("change", () => {
-      artStyle = styleSel.value === "wood" ? "wood" : "classic";
+      artStyle = validStyles.includes(styleSel.value) ? styleSel.value : "classic";
       document.body.dataset.style = artStyle;
       try { localStorage.setItem(STYLE_STORAGE_KEY, artStyle); } catch {}
       render();
