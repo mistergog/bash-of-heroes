@@ -734,7 +734,7 @@ function render(snapshot = state) {
   $("formations-summary").textContent = `${formations} Formation${formations === 1 ? "" : "s"} (${totalDmg} DMG)`;
 }
 
-function getUnitTooltip(u, isEnemy) {
+function getUnitTooltip(u, isEnemy, levelMode = "puzzle") {
   if (isEnemy) {
     if (u.isWall) return `Enemy Wall (${u.hp} HP) — Blocks direct shots; bypassed by Indirect.`;
     const def = UNIT_TYPES[u.typeId || "E"] || UNIT_TYPES.E;
@@ -754,6 +754,12 @@ function getUnitTooltip(u, isEnemy) {
     return `${def.name}${tierStr} Wall (${u.hp} HP) — ${perk}`;
   }
   const traitStr = def.traitLabel ? ` — ${def.traitLabel}: ${def.traitDesc}` : "";
+  if (levelMode === "battle" && u.state === "attack" && u.fullDmg && u.dmg < u.fullDmg) {
+    return `${def.name} (Charging: ${u.dmg}/${u.fullDmg} DMG, ${u.turnsLeft}T left)${traitStr}`;
+  }
+  if (levelMode === "battle" && u.state === "idle" && (u.tier === "elite" || u.tier === "champion")) {
+    return `${def.name} (${def.baseDmg} DMG, ${def.charge}T charge) — Exposed! Shatters immediately if hit while idle.${traitStr}`;
+  }
   return `${def.name} (${def.baseDmg} DMG, ${def.charge}T charge)${traitStr}`;
 }
 
@@ -767,7 +773,7 @@ function renderGrid(container, grid, isEnemy, levelMode = "puzzle") {
       cell.dataset.c = c;
 
       const u = grid[r][c];
-      if (u) cell.title = getUnitTooltip(u, isEnemy);
+      if (u) cell.title = getUnitTooltip(u, isEnemy, levelMode);
 
       if (u && u.isAnchor !== false) {
         const div = document.createElement("div");
@@ -848,9 +854,10 @@ function renderGrid(container, grid, isEnemy, levelMode = "puzzle") {
             div.appendChild(wt);
           }
         } else if (u.state === "attack" && u.isHead) {
+          const isRamping = levelMode === "battle" && u.fullDmg && u.dmg < u.fullDmg;
           const b = document.createElement("span");
-          b.className = "badge badge-top";
-          b.textContent = `${u.dmg}⚔`;
+          b.className = isRamping ? "badge badge-top badge-ramping" : "badge badge-top";
+          b.textContent = isRamping ? `${u.dmg}→${u.fullDmg}⚔` : `${u.dmg}⚔`;
           div.appendChild(b);
 
           if ((u.fusionCount || 1) > 1) {
@@ -1499,8 +1506,10 @@ async function playSteps(steps, preSnapshot, kind = "board") {
       getCellEl($("enemy-grid"), step.r, step.c)?.querySelector(".unit")?.classList.add("anim-lunge-down");
       await delay(180, myRunId);
       if (myRunId !== animRunId) return;
-      sfx.playHit();
+      if (step.shatteredIdles?.length) sfx.playShatter();
+      else sfx.playHit();
 
+      const shatteredKeys = new Set((step.shatteredIdles || []).map((s) => `${s.r}_${s.c}`));
       const atkLanes = step.lanes || [step.c];
       for (const laneCol of atkLanes) {
         for (let pr = 0; pr < ROWS; pr++) {
@@ -1511,11 +1520,27 @@ async function playSteps(steps, preSnapshot, kind = "board") {
             (beforeP.hp != null && afterP.hp < beforeP.hp) ||
             (beforeP.dmg != null && afterP.dmg < beforeP.dmg)
           );
-          if (tookHit) {
+          if (tookHit && !shatteredKeys.has(`${pr}_${laneCol}`)) {
             getCellEl($("player-grid"), pr, laneCol)?.querySelector(".unit")?.classList.add("anim-hit");
             spawnCallout($("player-grid"), pr, laneCol, "HIT!", "dmg");
           }
         }
+      }
+      if (step.shatteredIdles?.length) {
+        const pGrid = $("player-grid");
+        step.shatteredIdles.forEach((sh) => {
+          getCellEl(pGrid, sh.r, sh.c)?.querySelector(".unit")?.classList.add("anim-hit");
+          if (!prefersReducedMotion()) {
+            const pt = getStageCellCenter(pGrid, sh.r, sh.c);
+            if (pt) {
+              addVfxNode(svgEl("circle", {
+                cx: pt.x, cy: pt.y, r: pt.size * 0.55,
+                class: "vfx-fuse-ring", stroke: "#ff4838"
+              }, 300), 320);
+            }
+          }
+          spawnCallout(pGrid, sh.r, sh.c, "SHATTERED!", "dmg");
+        });
       }
       if (step.thornsDealt > 0) {
         getCellEl($("enemy-grid"), step.r, step.c)?.querySelector(".unit")?.classList.add("anim-hit");
@@ -1676,6 +1701,11 @@ async function playSteps(steps, preSnapshot, kind = "board") {
     } else if (step.type === "chain") {
       sfx.playBonus();
       spawnCallout($("player-grid"), 0, 3, "CHAIN +1 MOVE!", "green");
+    } else if (step.type === "charge" && step.rampedCells?.length) {
+      step.rampedCells.forEach((rc) => {
+        const badge = getCellEl($("player-grid"), rc.r, rc.c)?.querySelector(".badge-top");
+        triggerClassPulse(badge, "anim-badge-bulge", 240);
+      });
     } else if (step.type === "turn" && step.regenCells?.length) {
       step.regenCells.forEach((rc) => {
         const wEl = getCellEl($("player-grid"), rc.r, rc.c)?.querySelector(".unit");

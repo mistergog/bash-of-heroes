@@ -1344,6 +1344,15 @@ body[data-style="pixel"] .unit.has-art.is-fused {
   animation: vfxSmiteBeam var(--vfx-dur, 380ms) ease-out forwards;
 }
 
+.badge-top.badge-ramping {
+  font-size: 0.6rem;
+  padding: 1px 4px;
+  white-space: nowrap;
+  background: rgba(30, 22, 12, 0.92);
+  color: #ffe28c;
+  border-color: #d99b26;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .vfx-layer { display: none !important; }
   .vfx-micro-shake, .vfx-heal-shimmer, .vfx-wall-glow,

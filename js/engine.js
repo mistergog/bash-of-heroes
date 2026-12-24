@@ -315,8 +315,10 @@ export function compactPlayerGrid(grid) {
         isHead: cell.isHead,
         fusionCount: cell.fusionCount,
         turnsLeft: cell.turnsLeft,
+        chargeTotal: cell.chargeTotal,
         dmgPenalty: cell.dmgPenalty,
-        dmg: cell.dmg
+        dmg: cell.dmg,
+        fullDmg: cell.fullDmg
       });
     }
   }
@@ -343,7 +345,18 @@ export function recalcDamage(state) {
         if (state.mode === "battle" && state.artifact === "doubling_cape" && mult > 1) {
           raw = Math.round(raw * 1.25);
         }
-        u.dmg = Math.max(1, raw - penalty);
+        const fullDmg = Math.max(1, raw - penalty);
+        u.fullDmg = fullDmg;
+
+        const chargeTotal = u.chargeTotal ?? def.charge ?? 1;
+        const turnsLeft = u.turnsLeft ?? 0;
+        if (state.mode === "battle" && chargeTotal >= 2 && turnsLeft > 0) {
+          const progress = Math.max(0, Math.min(1, 1 - (turnsLeft / chargeTotal)));
+          const rampFactor = 0.65 + 0.35 * progress;
+          u.dmg = Math.max(1, Math.round(raw * rampFactor) - penalty);
+        } else {
+          u.dmg = fullDmg;
+        }
       }
     }
   }
@@ -406,6 +419,10 @@ function checkFusion(state, steps) {
         frontHead.turnsLeft ?? UNIT_TYPES[front.typeId].charge ?? 1,
         rearHead.turnsLeft ?? UNIT_TYPES[rear.typeId].charge ?? 1
       );
+      const fusedChargeTotal = Math.max(
+        minTurnsLeft,
+        frontHead.chargeTotal ?? UNIT_TYPES[front.typeId].charge ?? 1
+      );
       const combinedPenalty = (frontHead.dmgPenalty || 0) + (rearHead.dmgPenalty || 0);
 
       for (let r = 0; r < ROWS; r++) {
@@ -415,6 +432,7 @@ function checkFusion(state, steps) {
           if (u.formationId === front.formationId) {
             u.fusionCount = newFusionCount;
             u.turnsLeft = minTurnsLeft;
+            u.chargeTotal = fusedChargeTotal;
             u.dmgPenalty = combinedPenalty;
           } else if (u.formationId === rear.formationId) {
             state.player[r][cc] = null;
@@ -533,6 +551,7 @@ export function resolveBoard(state, actionType) {
               tile.isHead = dr === 0 && dc === 0;
               tile.fusionCount = 1;
               tile.turnsLeft = def.charge;
+              tile.chargeTotal = def.charge;
               tile.dmgPenalty = 0;
               tile.dmg = def.baseDmg;
             }
@@ -583,6 +602,7 @@ export function resolveBoard(state, actionType) {
             tile.isHead = dr === 0;
             tile.fusionCount = 1;
             tile.turnsLeft = chargeTurns;
+            tile.chargeTotal = chargeTurns;
             tile.dmgPenalty = 0;
             tile.dmg = def.baseDmg;
           }
@@ -626,6 +646,7 @@ export function resolveBoard(state, actionType) {
             u.isHead = idx === 0;
             u.fusionCount = 1;
             u.turnsLeft = def.charge;
+            u.chargeTotal = def.charge;
             u.dmgPenalty = 0;
             u.dmg = def.baseDmg;
           });
@@ -950,6 +971,7 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null) {
   let thornsDealt = 0;
   let wardReduced = 0;
   let mpGained = 0;
+  const shatteredIdles = [];
 
   for (let pr = 0; pr < ROWS && rem > 0; pr++) {
     const target = state.player[pr][col];
@@ -998,6 +1020,7 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null) {
             if (tile && tile.formationId === fid) {
               tile.dmgPenalty = (tile.dmgPenalty || 0) + dealt;
               tile.dmg = Math.max(1, (tile.dmg || 1) - dealt);
+              if (tile.fullDmg != null) tile.fullDmg = Math.max(1, tile.fullDmg - dealt);
             }
           }
         }
@@ -1005,7 +1028,23 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null) {
       continue;
     }
 
-    // Idle player unit
+    // Idle player unit: in Battle Mode, exposed uncharged Elites & Champions shatter immediately!
+    if (state.mode === "battle" && (target.tier === "elite" || target.tier === "champion")) {
+      const anchor = findUnitAnchorByUid(state.player, target.uid);
+      const def = UNIT_TYPES[target.typeId] || { name: target.tier };
+      const soak = Math.min(4, rem);
+      rem -= soak;
+      removeUnitByUid(state.player, target.uid);
+      shatteredIdles.push({
+        r: anchor ? anchor.r : pr,
+        c: anchor ? anchor.c : col,
+        name: def.name,
+        tier: target.tier
+      });
+      continue;
+    }
+
+    // Core idle unit (or Puzzle Mode)
     const curHp = target.hp ?? IDLE_UNIT_HP[target.tier] ?? 4;
     const dealt = Math.min(curHp, rem);
     rem -= dealt;
@@ -1027,7 +1066,7 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null) {
     state.playerHp = Math.max(0, (state.playerHp ?? 50) - rem);
     mpGained += addPlayerMp(state, heroDmg * 2);
   }
-  return { heroDmg, thornsDealt, wardReduced, mpGained };
+  return { heroDmg, thornsDealt, wardReduced, mpGained, shatteredIdles };
 }
 
 /**
@@ -1040,20 +1079,31 @@ export function endTurn(state) {
   const steps = [];
   if (state.outcome) return steps;
 
-  // 1. Decrement turnsLeft on all player Attack Formations
+  // 1. Decrement turnsLeft on all player Attack Formations & ramp charging power
   let tickedFormations = 0;
+  const rampedCells = [];
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
       const u = state.player[r][c];
       if (u && u.state === "attack") {
+        const prevDmg = u.dmg;
         u.turnsLeft = Math.max(0, (u.turnsLeft ?? 1) - 1);
-        if (u.isHead && u.isAnchor) tickedFormations++;
+        if (u.isHead && u.isAnchor) {
+          tickedFormations++;
+          if ((u.chargeTotal ?? 1) >= 2) rampedCells.push({ r, c, prevDmg });
+        }
       }
     }
   }
   if (tickedFormations > 0) {
+    recalcDamage(state);
+    const boostedCells = rampedCells.filter(({ r, c, prevDmg }) => {
+      const u = state.player[r][c];
+      return u && u.dmg > prevDmg;
+    }).map(({ r, c }) => ({ r, c }));
     steps.push({
       type: "charge",
+      rampedCells: boostedCells,
       snapshot: cloneState(state),
       text: "Attack formations advance their charge..."
     });
@@ -1108,6 +1158,7 @@ export function endTurn(state) {
     let totalThorns = 0;
     let totalWard = 0;
     let totalMpGained = 0;
+    const shatteredIdles = [];
     lanes.forEach((lane, idx) => {
       const laneAtk = lanes.length === 2
         ? (idx === 0 ? Math.ceil(atk / 2) : Math.floor(atk / 2))
@@ -1117,6 +1168,7 @@ export function endTurn(state) {
       totalThorns += res.thornsDealt;
       totalWard += res.wardReduced;
       totalMpGained += res.mpGained;
+      if (res.shatteredIdles?.length) shatteredIdles.push(...res.shatteredIdles);
     });
     const resetTimer = enemy.maxTimer || def.defaultTimer || UNIT_TYPES.E.defaultTimer;
     if (state.enemy[r][c]) {
@@ -1126,6 +1178,9 @@ export function endTurn(state) {
 
     const colLabel = lanes.length === 2 ? `Cols ${c + 1}-${c + 2}` : `Col ${c + 1}`;
     const perkNotes = [];
+    if (shatteredIdles.length) {
+      perkNotes.push(`SHATTERED idle ${shatteredIdles.map((s) => s.name).join(", ")}!`);
+    }
     if (totalThorns > 0) perkNotes.push(`Thorns -${totalThorns}`);
     if (totalWard > 0) perkNotes.push(`Ward -${totalWard} ATK`);
     if (totalMpGained > 0) perkNotes.push(`+${totalMpGained} MP`);
@@ -1140,6 +1195,7 @@ export function endTurn(state) {
       heroDmg,
       thornsDealt: totalThorns,
       mpGained: totalMpGained,
+      shatteredIdles,
       snapshot: cloneState(state),
       text: heroDmg > 0
         ? `${colLabel} ${def.name} strikes for ${atk} ATK (${heroDmg} to Your Hero)!${perkText}`
@@ -1550,6 +1606,7 @@ export function castHeroSpell(state, targetCol = null) {
         }
       }
     }
+    recalcDamage(state);
     steps.push({
       type: "hero_spell",
       spellId,

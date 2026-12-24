@@ -177,3 +177,9 @@ export function playMpFull() {
   tone(880.0, 0.1, { type: "sine", gain: 0.09 });
   tone(1318.51, 0.16, { type: "sine", gain: 0.09, delay: 0.06 });
 }
+
+export function playShatter() {
+  noiseBurst(0.18, { gain: 0.14, cutoff: 1900 });
+  tone(190, 0.16, { type: "sawtooth", gain: 0.12, endFreq: 55 });
+  tone(420, 0.09, { type: "square", gain: 0.07, endFreq: 120, delay: 0.03 });
+}
