@@ -87,6 +87,12 @@ body {
 }
 .btn-launch:hover { background: #a8322c; }
 .btn-feedback { background: #e8dfd0; }
+.btn-reinforce {
+  background: var(--accent-emerald);
+  color: #fff;
+  width: 100%;
+}
+.btn-reinforce:hover:not(:disabled) { background: #236932; }
 .btn-toggle.active { background: var(--accent-crimson); color: #fff; }
 .btn-small { padding: 0.28rem 0.55rem; font-size: 0.78rem; }
 .btn-link { background: none; border: none; color: var(--accent-cobalt); cursor: pointer; font-weight: 700; font-size: 0.86rem; }
@@ -523,6 +529,12 @@ body[data-style]:not([data-style="classic"]) .unit.has-art.enemy-wall .unit-art 
   100% { transform: scale(1); }
 }
 .anim-lock { animation: pulseLock 0.38s ease; z-index: 4; }
+
+@keyframes reinforcePop {
+  0% { opacity: 0; transform: translateY(16px) scale(0.82); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+.anim-spawn { animation: reinforcePop 0.22s ease-out; }
 
 @keyframes volleyLunge {
   0% { transform: translateY(0) scale(1); }

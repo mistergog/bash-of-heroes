@@ -2,7 +2,7 @@ import { UNIT_TYPES, WALL_SVG } from "./units.js";
 import {
   COLS, ROWS, createEmptyGrid, cloneState, normalizeState, placePlayerUnit, removeUnitByUid,
   resolveBoard, getBackMostIdleUid, findUnitAnchorByUid, findDropRow,
-  countEnemies, resolveVolley, endTurn
+  countEnemies, resolveVolley, endTurn, callReinforcements, canCallReinforcements
 } from "./engine.js";
 import { encodePuzzle, decodePuzzle } from "./serializer.js";
 
@@ -240,6 +240,12 @@ function render(snapshot = state) {
   if (launchBtn) {
     launchBtn.textContent = isBattle ? "End Turn" : "Launch Attack!";
     launchBtn.disabled = Boolean(snapshot.outcome);
+  }
+
+  const reinforceBtn = $("btn-reinforce");
+  if (reinforceBtn) {
+    reinforceBtn.classList.toggle("hidden", !isBattle);
+    reinforceBtn.disabled = !canCallReinforcements(snapshot);
   }
 
   let formations = 0;
@@ -519,6 +525,21 @@ async function playSteps(steps, preSnapshot) {
       continue;
     }
 
+    if (step.type === "reinforce") {
+      render(step.snapshot);
+      if (step.spawnedUids?.length) {
+        step.spawnedUids.forEach((uid) => {
+          const el = $("player-grid").querySelector(`.unit[data-tile-key="${uid}_0_0"]`);
+          if (el) el.classList.add("anim-spawn");
+        });
+      }
+      setToast(step.text);
+      logEvent(step.text);
+      await delay(220);
+      prev = step.snapshot;
+      continue;
+    }
+
     const beforeRects = capturePlayerRects();
     render(step.snapshot);
     animateFlipSlides(beforeRects);
@@ -753,6 +774,19 @@ function init() {
     dismissMode = !dismissMode;
     $("btn-dismiss-mode").textContent = `Dismiss Mode: ${dismissMode ? "ON" : "OFF"}`;
     $("btn-dismiss-mode").classList.toggle("active", dismissMode);
+  });
+
+  $("btn-reinforce")?.addEventListener("click", async () => {
+    if (isAnimating || !canCallReinforcements(state)) return;
+    const preSnapshot = cloneState(state);
+    history.push(preSnapshot);
+    selectedUid = null;
+    const steps = callReinforcements(state);
+    if (!steps.length) {
+      history.pop();
+      return;
+    }
+    await playSteps(steps, preSnapshot);
   });
 
   $("btn-speed").addEventListener("click", () => {

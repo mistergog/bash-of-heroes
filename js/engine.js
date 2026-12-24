@@ -4,6 +4,22 @@ export const COLS = 8;
 export const ROWS = 6;
 
 const IDLE_UNIT_HP = { core: 4, elite: 8, champion: 14 };
+export const REINFORCE_TILE_TARGET = 18;
+export const REINFORCE_MAX_UNITS = 8;
+
+const CORE_IDS = ["R", "B", "G"];
+const ELITE_IDS = ["RE", "BE", "GE"];
+const CHAMP_IDS = ["RC", "BC", "GC"];
+
+/**
+ * Deterministic Mulberry32 PRNG step stored purely as uint32 `state.rngSeed`.
+ */
+export function nextRng(state) {
+  let t = (state.rngSeed = ((state.rngSeed >>> 0) + 0x6D2B79F5) >>> 0);
+  t = Math.imul(t ^ (t >>> 15), t | 1);
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
 
 let uidCounter = 1;
 export function nextUid() {
@@ -29,6 +45,7 @@ export function normalizeState(raw) {
   s.enemyHp = s.enemyHp ?? 50;
   s.enemyMaxHp = s.enemyMaxHp ?? s.enemyHp;
   s.outcome = s.outcome || null;
+  s.rngSeed = (s.rngSeed != null ? (Number(s.rngSeed) >>> 0) : ((Math.floor(Math.random() * 0xffffffff) >>> 0) || 1)) || 1;
 
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
@@ -818,3 +835,219 @@ export function endTurn(state) {
 
   return steps;
 }
+
+export function countOccupiedTiles(grid) {
+  let count = 0;
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      if (grid[r][c]) count++;
+    }
+  }
+  return count;
+}
+
+function hasActiveChampion(grid) {
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      if (grid[r][c]?.tier === "champion") return true;
+    }
+  }
+  return false;
+}
+
+function findRearSpawnSlot(grid, col, w, h) {
+  if (col < 0 || col + w > COLS) return null;
+  for (let r = ROWS - h; r >= 0; r--) {
+    let fits = true;
+    for (let dr = 0; dr < h; dr++) {
+      for (let dc = 0; dc < w; dc++) {
+        if (grid[r + dr][col + dc]) {
+          fits = false;
+          break;
+        }
+      }
+      if (!fits) break;
+    }
+    if (fits) return { r, c: col };
+  }
+  return null;
+}
+
+/**
+ * Checks whether a compacted grid has any unformed match (horizontal wall,
+ * vertical core attack, or Elite/Champion activation) ready to auto-trigger.
+ */
+export function hasAutoMatch(grid) {
+  // 1. Horizontal 3+ Core idle units
+  for (let r = 0; r < ROWS; r++) {
+    let run = 0;
+    let prevColor = null;
+    for (let c = 0; c < COLS; c++) {
+      const u = grid[r][c];
+      if (u && u.state === "idle" && u.tier === "core") {
+        if (u.color === prevColor) run++;
+        else { prevColor = u.color; run = 1; }
+        if (run >= 3) return true;
+      } else {
+        prevColor = null;
+        run = 0;
+      }
+    }
+  }
+
+  // 2. Vertical 3+ Core idle units
+  for (let c = 0; c < COLS; c++) {
+    let run = 0;
+    let prevColor = null;
+    for (let r = 0; r < ROWS; r++) {
+      const u = grid[r][c];
+      if (u && u.state === "idle" && u.tier === "core") {
+        if (u.color === prevColor) run++;
+        else { prevColor = u.color; run = 1; }
+        if (run >= 3) return true;
+      } else {
+        prevColor = null;
+        run = 0;
+      }
+    }
+  }
+
+  // 3. Elite 1x2 activation (2 matching Core idle behind)
+  for (let c = 0; c < COLS; c++) {
+    for (let r = 0; r <= ROWS - 4; r++) {
+      const el = grid[r][c];
+      if (!el || !el.isAnchor || el.state !== "idle" || el.tier !== "elite") continue;
+      const b1 = grid[r + 2][c];
+      const b2 = grid[r + 3][c];
+      if (
+        b1 && b2 &&
+        b1.state === "idle" && b2.state === "idle" &&
+        b1.tier === "core" && b2.tier === "core" &&
+        b1.color === el.color && b2.color === el.color
+      ) return true;
+    }
+  }
+
+  // 4. Champion 2x2 activation (4 matching Core idle behind)
+  for (let r = 0; r <= ROWS - 4; r++) {
+    for (let c = 0; c <= COLS - 2; c++) {
+      const ch = grid[r][c];
+      if (!ch || !ch.isAnchor || ch.state !== "idle" || ch.tier !== "champion") continue;
+      const req = [
+        grid[r + 2][c], grid[r + 3][c],
+        grid[r + 2][c + 1], grid[r + 3][c + 1]
+      ];
+      if (req.every((u) => u && u.state === "idle" && u.tier === "core" && u.color === ch.color)) {
+        return true;
+      }
+    }
+  }
+
+  return false;
+}
+
+function shuffleWithRng(arr, state) {
+  const out = [...arr];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(nextRng(state) * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+export function canCallReinforcements(state, grid = state.player) {
+  if (!state || state.mode !== "battle" || state.outcome) return false;
+  if ((state.moves ?? 0) < 1) return false;
+  if (countOccupiedTiles(grid) >= REINFORCE_TILE_TARGET) return false;
+  for (let c = 0; c < COLS; c++) {
+    if (findRearSpawnSlot(grid, c, 1, 1)) return true;
+  }
+  return false;
+}
+
+/**
+ * Spawns deterministic reinforcements into open rear slots of `grid` (battle mode).
+ * Costs 1 Move, avoids creating immediate 3-in-a-row walls/attacks or multi-tile
+ * activations on compaction, and compacts units forward cleanly.
+ */
+export function callReinforcements(state, grid = state.player) {
+  const steps = [];
+  if (!canCallReinforcements(state, grid)) return steps;
+
+  const workGrid = cloneState(grid);
+  const spawnedUids = [];
+  const counts = { core: 0, elite: 0, champion: 0 };
+
+  const tryPlaceTier = (tier) => {
+    const ids = tier === "champion" ? CHAMP_IDS : tier === "elite" ? ELITE_IDS : CORE_IDS;
+    const def = UNIT_TYPES[ids[0]];
+    const maxCol = COLS - def.w;
+    const cols = shuffleWithRng(Array.from({ length: maxCol + 1 }, (_, i) => i), state);
+    const types = shuffleWithRng(ids, state);
+
+    for (const col of cols) {
+      const slot = findRearSpawnSlot(workGrid, col, def.w, def.h);
+      if (!slot) continue;
+
+      for (const typeId of types) {
+        const trial = cloneState(workGrid);
+        if (!placePlayerUnit(trial, slot.r, slot.c, typeId)) continue;
+        compactPlayerGrid(trial);
+        if (hasAutoMatch(trial)) continue;
+
+        const uid = nextUid();
+        placePlayerUnit(workGrid, slot.r, slot.c, typeId, { uid });
+        spawnedUids.push(uid);
+        counts[tier]++;
+        return true;
+      }
+    }
+    return false;
+  };
+
+  while (spawnedUids.length < REINFORCE_MAX_UNITS && countOccupiedTiles(workGrid) < REINFORCE_TILE_TARGET) {
+    const roll = nextRng(state);
+    let placed = false;
+
+    if (roll < 0.05 && !hasActiveChampion(workGrid)) {
+      placed = tryPlaceTier("champion");
+    }
+    if (!placed && roll < 0.20) {
+      placed = tryPlaceTier("elite");
+    }
+    if (!placed) {
+      placed = tryPlaceTier("core");
+    }
+    if (!placed) break;
+  }
+
+  if (spawnedUids.length === 0) return steps;
+
+  state.moves -= 1;
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) grid[r][c] = workGrid[r][c];
+  }
+
+  const total = spawnedUids.length;
+  const details = [];
+  if (counts.core) details.push(`${counts.core} Core`);
+  if (counts.elite) details.push(`${counts.elite} Elite`);
+  if (counts.champion) details.push(`${counts.champion} Champion`);
+
+  steps.push({
+    type: "reinforce",
+    spawnedUids,
+    snapshot: cloneState(state),
+    text: `Reinforcements arrived! +${total} unit${total === 1 ? "" : "s"} (${details.join(", ")}).`
+  });
+
+  compactPlayerGrid(grid);
+  steps.push({
+    type: "compact",
+    snapshot: cloneState(state),
+    text: "Reinforcements march into formation."
+  });
+
+  return steps;
+}
+

@@ -13,6 +13,7 @@ export function encodePuzzle(puzzle) {
     payload.mode = "battle";
     payload.php = puzzle.playerMaxHp ?? puzzle.playerHp ?? 50;
     payload.ehp = puzzle.enemyMaxHp ?? puzzle.enemyHp ?? 50;
+    if (puzzle.rngSeed != null) payload.seed = puzzle.rngSeed >>> 0;
   }
 
   for (let r = 0; r < ROWS; r++) {
@@ -78,6 +79,7 @@ export function decodePuzzle(hashStr) {
     playerMaxHp: data.php ?? 50,
     enemyHp: data.ehp ?? 50,
     enemyMaxHp: data.ehp ?? 50,
+    rngSeed: data.seed,
     player,
     enemy
   });
