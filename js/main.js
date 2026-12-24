@@ -4,8 +4,10 @@ import {
   placePlayerUnit, placeEnemyUnit, removeUnitByUid, resolveBoard,
   getBackMostIdleUid, findUnitAnchorByUid, findDropRow,
   countEnemies, resolveVolley, endTurn, callReinforcements, canCallReinforcements,
-  isFreeReinforceAvailable, canCastHeroSpell, castHeroSpell
+  isFreeReinforceAvailable, canCastHeroSpell, castHeroSpell,
+  flipGridRows, createSkirmishGrid
 } from "./engine.js";
+import { runAiTurn } from "./ai.js";
 import { encodePuzzle, decodePuzzle } from "./serializer.js";
 import * as sfx from "./sfx.js";
 
@@ -34,11 +36,36 @@ const ART_FILES = {
 function getArtSrc(style, unit, isEnemy = false) {
   if (style === "classic") return null;
   let key;
-  if (isEnemy && (unit.isWall || unit.typeId === "EW")) key = "EW";
+  if (isEnemy && !unit.state && (unit.isWall || unit.typeId === "EW")) key = "EW";
   else if (unit.state === "wall") key = "WALL";
   else key = unit.typeId || unit.color;
   const file = ART_FILES[key];
   return file ? `assets/art/${style}/${file}` : null;
+}
+
+function buildSkirmishLevel(title, seed, opts = {}) {
+  const seedHolder = { rngSeed: seed >>> 0 };
+  const player = createSkirmishGrid(seedHolder, { targetTiles: 14, elites: 1, champions: 0 });
+  const enemyFront = createSkirmishGrid(seedHolder, { targetTiles: 14, elites: 1, champions: 0 });
+  const enemy = flipGridRows(enemyFront);
+  return normalizeState({
+    title,
+    mode: "battle",
+    aiEnabled: true,
+    aiDifficulty: opts.aiDifficulty || "tactician",
+    moves: opts.movesPerTurn || 3,
+    movesPerTurn: opts.movesPerTurn || 3,
+    enemyMovesPerTurn: opts.enemyMovesPerTurn || 3,
+    playerHp: opts.playerHp ?? 50,
+    enemyHp: opts.enemyHp ?? 50,
+    rngSeed: seedHolder.rngSeed,
+    reserves: opts.reserves || { elites: 4, champions: 2 },
+    enemyReserves: opts.enemyReserves || { elites: 4, champions: 2 },
+    artifact: opts.artifact || "none",
+    heroSpellId: opts.heroSpellId || "smite",
+    player,
+    enemy
+  });
 }
 
 const STARTER_PUZZLES = [
@@ -390,7 +417,17 @@ const STARTER_PUZZLES = [
       [4,6,12],
       [5,7,4]
     ]
-  )
+  ),
+  buildSkirmishLevel("31. Skirmish: Casual Duel (vs AI)", 1337, {
+    aiDifficulty: "casual",
+    playerHp: 50,
+    enemyHp: 50
+  }),
+  buildSkirmishLevel("32. Skirmish: Tactician's Clash (vs AI)", 4242, {
+    aiDifficulty: "tactician",
+    playerHp: 50,
+    enemyHp: 60
+  })
 ];
 
 function buildPuzzle(title, moves, pList, eList, opts = {}) {
@@ -556,19 +593,24 @@ function getCellEl(gridEl, r, c) {
   return gridEl.querySelector(`.cell[data-r="${r}"][data-c="${c}"]`);
 }
 
-function capturePlayerRects() {
+function captureGridRects(gridEl) {
   const map = new Map();
-  $("player-grid").querySelectorAll(".unit[data-tile-key]").forEach((el) => {
+  gridEl?.querySelectorAll(".unit[data-tile-key]").forEach((el) => {
     map.set(el.dataset.tileKey, el.getBoundingClientRect());
   });
   return map;
 }
 
-function animateFlipSlides(beforeRects) {
+function capturePlayerRects() {
+  return captureGridRects($("player-grid"));
+}
+
+function animateGridFlipSlides(gridEl, beforeRects) {
+  if (!gridEl) return;
   const slideMs = Math.round(260 * speedFactor());
   const moved = [];
 
-  $("player-grid").querySelectorAll(".unit[data-tile-key]").forEach((el) => {
+  gridEl.querySelectorAll(".unit[data-tile-key]").forEach((el) => {
     const oldRect = beforeRects.get(el.dataset.tileKey);
     if (!oldRect) return;
     const newRect = el.getBoundingClientRect();
@@ -582,7 +624,7 @@ function animateFlipSlides(beforeRects) {
   });
 
   if (!moved.length) return;
-  $("player-grid").getBoundingClientRect();
+  gridEl.getBoundingClientRect();
 
   requestAnimationFrame(() => {
     moved.forEach((el) => {
@@ -590,6 +632,10 @@ function animateFlipSlides(beforeRects) {
       el.style.transform = "";
     });
   });
+}
+
+function animateFlipSlides(beforeRects) {
+  animateGridFlipSlides($("player-grid"), beforeRects);
 }
 
 function spawnCallout(gridEl, r, c, text, variant = "gold") {
@@ -735,7 +781,7 @@ function render(snapshot = state) {
 }
 
 function getUnitTooltip(u, isEnemy, levelMode = "puzzle") {
-  if (isEnemy) {
+  if (isEnemy && !u.state) {
     if (u.isWall) return `Enemy Wall (${u.hp} HP) — Blocks direct shots; bypassed by Indirect.`;
     const def = UNIT_TYPES[u.typeId || "E"] || UNIT_TYPES.E;
     const sizeInfo = u.w > 1 || u.h > 1 ? ` ${u.w}×${u.h}` : "";
@@ -744,6 +790,7 @@ function getUnitTooltip(u, isEnemy, levelMode = "puzzle") {
   }
   const def = UNIT_TYPES[u.typeId || u.color];
   if (!def) return "";
+  const prefix = isEnemy ? "AI " : "";
   if (u.state === "wall") {
     const tierStr = (u.wallTier || 1) > 1 ? ` Tier ${u.wallTier === 3 ? "III" : "II"}` : "";
     const perk = u.color === "R"
@@ -751,16 +798,17 @@ function getUnitTooltip(u, isEnemy, levelMode = "puzzle") {
       : u.color === "G"
         ? "Regenerate: +2 HP/turn"
         : "Ward: -2 ATK & +6 Hero MP when hit";
-    return `${def.name}${tierStr} Wall (${u.hp} HP) — ${perk}`;
+    const dismissHint = isEnemy ? "" : " (Right-click/Dismiss to remove)";
+    return `${prefix}${def.name}${tierStr} Wall (${u.hp} HP) — ${perk}${dismissHint}`;
   }
   const traitStr = def.traitLabel ? ` — ${def.traitLabel}: ${def.traitDesc}` : "";
   if (levelMode === "battle" && u.state === "attack" && u.fullDmg && u.dmg < u.fullDmg) {
-    return `${def.name} (Charging: ${u.dmg}/${u.fullDmg} DMG, ${u.turnsLeft}T left)${traitStr}`;
+    return `${prefix}${def.name} (Charging: ${u.dmg}/${u.fullDmg} DMG, ${u.turnsLeft}T left)${traitStr}`;
   }
   if (levelMode === "battle" && u.state === "idle" && (u.tier === "elite" || u.tier === "champion")) {
-    return `${def.name} (${def.baseDmg} DMG, ${def.charge}T charge) — Exposed! Shatters immediately if hit while idle.${traitStr}`;
+    return `${prefix}${def.name} (${def.baseDmg} DMG, ${def.charge}T charge) — Exposed! Shatters immediately if hit while idle.${traitStr}`;
   }
-  return `${def.name} (${def.baseDmg} DMG, ${def.charge}T charge)${traitStr}`;
+  return `${prefix}${def.name} (${def.baseDmg} DMG, ${def.charge}T charge)${traitStr}`;
 }
 
 function renderGrid(container, grid, isEnemy, levelMode = "puzzle") {
@@ -776,9 +824,11 @@ function renderGrid(container, grid, isEnemy, levelMode = "puzzle") {
       if (u) cell.title = getUnitTooltip(u, isEnemy, levelMode);
 
       if (u && u.isAnchor !== false) {
+        const isAiUnit = isEnemy && Boolean(u.state);
         const div = document.createElement("div");
         div.className = `unit color-${u.color}`;
-        if (!isEnemy && u.uid) {
+        if (isAiUnit) div.classList.add("is-ai-army");
+        if (u.uid) {
           div.dataset.tileKey = `${u.uid}_0_0`;
         }
         if (u.w === 1 && u.h === 2) div.classList.add("size-1x2");
@@ -787,7 +837,7 @@ function renderGrid(container, grid, isEnemy, levelMode = "puzzle") {
         if (u.tier === "champion" || u.tier === "enemy_champion") div.classList.add("tier-champion");
 
         if (u.state === "wall" || (isEnemy && u.isWall)) div.classList.add("is-wall");
-        if (!isEnemy && u.state === "wall" && (u.wallTier || 1) > 1) div.classList.add("is-wall-fused");
+        if (u.state === "wall" && (u.wallTier || 1) > 1) div.classList.add("is-wall-fused");
         if (isEnemy && u.isWall) div.classList.add("enemy-wall");
         if (u.state === "attack") div.classList.add("is-attack");
         if (u.state === "attack" && (u.fusionCount || 1) > 1) div.classList.add("is-fused");
@@ -824,7 +874,7 @@ function renderGrid(container, grid, isEnemy, levelMode = "puzzle") {
           div.appendChild(pip);
         }
 
-        if (isEnemy) {
+        if (isEnemy && !isAiUnit) {
           const b = document.createElement("span");
           b.className = "badge";
           b.textContent = u.hp;
@@ -1643,6 +1693,36 @@ async function playSteps(steps, preSnapshot, kind = "board") {
       continue;
     }
 
+    if (step.type === "ai_action") {
+      const eGrid = $("enemy-grid");
+      const beforeEnemyRects = captureGridRects(eGrid);
+      render(step.snapshot);
+      animateGridFlipSlides(eGrid, beforeEnemyRects);
+      if (step.actionKind === "reinforce") {
+        sfx.playReinforce();
+        (step.spawnedUids || []).forEach((uid) => {
+          const el = eGrid.querySelector(`.unit[data-tile-key="${uid}_0_0"]`);
+          if (el) el.classList.add("anim-spawn");
+        });
+      } else if (step.callout?.includes("FUSION")) {
+        sfx.playFusion();
+      } else if (step.callout?.includes("ATTACK")) {
+        sfx.playAttackLock();
+      } else if (step.callout?.includes("WALL")) {
+        sfx.playWall();
+      } else {
+        sfx.playMove();
+      }
+      if (step.callout) {
+        spawnCallout(eGrid, step.row ?? (ROWS - 1), step.col ?? 3, step.callout, step.calloutVariant || "gold");
+      }
+      setToast(step.text);
+      logEvent(step.text);
+      await delay(300, myRunId);
+      prev = step.snapshot;
+      continue;
+    }
+
     if (step.type === "reinforce") {
       sfx.playReinforce();
       render(step.snapshot);
@@ -1900,14 +1980,18 @@ async function attemptDismiss(r, c) {
   clearDropPreview();
   if (activeAnimKind === "board") flushAnimations();
   const u = state.player[r][c];
-  if (!u || u.state !== "idle") return;
+  if (!u || (u.state !== "idle" && u.state !== "wall")) return;
   const preSnapshot = cloneState(state);
   history.push(preSnapshot);
-  removeUnitByUid(state.player, u.uid);
+  if (u.uid) removeUnitByUid(state.player, u.uid);
+  else state.player[r][c] = null;
   state.moves -= 1;
   selectedUid = null;
   sfx.playDismiss();
   const steps = resolveBoard(state, "dismiss");
+  if (u.state === "wall" && steps.length && steps[0].type === "compact") {
+    steps[0].text = `Wall dismantled in Col ${c + 1}. Units slide forward.`;
+  }
   await playSteps(steps, preSnapshot, "board");
 }
 
@@ -1920,10 +2004,21 @@ function buildEditorDraft() {
   const champions = Math.max(0, Number($("edit-res-champs")?.value ?? 2));
   const artifact = $("edit-artifact")?.value || "none";
   const heroSpellId = $("edit-spell")?.value || "smite";
+  const aiSetting = $("edit-ai")?.value || "none";
+  const aiEnabled = editMode === "battle" && (aiSetting === "casual" || aiSetting === "tactician");
+  const aiDifficulty = aiSetting === "casual" ? "casual" : "tactician";
+  const draft = cloneState(state);
+  if (aiEnabled && countEnemies(draft.enemy) === 0) {
+    const seedHolder = { rngSeed: (draft.rngSeed || 2025) >>> 0 };
+    draft.enemy = flipGridRows(createSkirmishGrid(seedHolder, { targetTiles: 14, elites: 1, champions: 0 }));
+    draft.rngSeed = seedHolder.rngSeed;
+  }
   return normalizeState({
-    ...cloneState(state),
-    title: $("edit-title").value || (editMode === "battle" ? "Custom Battle" : "Custom Draft"),
+    ...draft,
+    title: $("edit-title").value || (aiEnabled ? "Custom Skirmish (vs AI)" : editMode === "battle" ? "Custom Battle" : "Custom Draft"),
     mode: editMode,
+    aiEnabled,
+    aiDifficulty,
     turn: 1,
     moves,
     movesPerTurn: moves,
@@ -1933,6 +2028,7 @@ function buildEditorDraft() {
     enemyHp,
     enemyMaxHp: enemyHp,
     reserves: { elites, champions },
+    enemyReserves: { elites, champions },
     artifact,
     heroSpellId,
     playerMp: 0,
@@ -2218,7 +2314,7 @@ function init() {
     if (state.mode === "battle") {
       history.push(preSnapshot);
       selectedUid = null;
-      const steps = endTurn(state);
+      const steps = endTurn(state, { runAiTurn });
       await playSteps(steps, preSnapshot, "combat");
       return;
     }
@@ -2313,6 +2409,7 @@ function syncEditorFromState() {
   if ($("edit-res-champs")) $("edit-res-champs").value = state.reserves?.champions ?? 2;
   if ($("edit-artifact")) $("edit-artifact").value = state.artifact || "none";
   if ($("edit-spell")) $("edit-spell").value = state.heroSpellId || "smite";
+  if ($("edit-ai")) $("edit-ai").value = state.aiEnabled ? (state.aiDifficulty || "tactician") : "none";
   syncEditorModeUI();
 }
 
@@ -2354,7 +2451,11 @@ function loadPuzzle(puzzle, starterIdx = null) {
   isAimingSpell = false;
   clearSpellAim();
   if (starterIdx !== null && $("puzzle-select")) $("puzzle-select").value = String(starterIdx);
-  const modeTag = currentPuzzle.mode === "battle" ? "Multi-Turn Battle" : "1-Turn Puzzle";
+  const modeTag = currentPuzzle.aiEnabled
+    ? `Skirmish vs AI (${currentPuzzle.aiDifficulty === "casual" ? "Casual" : "Tactician"})`
+    : currentPuzzle.mode === "battle"
+      ? "Multi-Turn Battle"
+      : "1-Turn Puzzle";
   $("puzzle-meta").textContent = `${currentPuzzle.title} · ${modeTag}`;
   setToast("");
   render();

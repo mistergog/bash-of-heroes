@@ -1353,6 +1353,14 @@ body[data-style="pixel"] .unit.has-art.is-fused {
   border-color: #d99b26;
 }
 
+.unit.is-ai-army {
+  box-shadow: inset 0 0 0 2px rgba(210, 52, 42, 0.65), 0 2px 4px rgba(0, 0, 0, 0.35);
+}
+
+.unit.is-ai-army.is-attack {
+  box-shadow: inset 0 0 0 2px rgba(255, 198, 72, 0.85), 0 0 8px rgba(220, 56, 40, 0.5);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .vfx-layer { display: none !important; }
   .vfx-micro-shake, .vfx-heal-shimmer, .vfx-wall-glow,

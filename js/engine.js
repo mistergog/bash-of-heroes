@@ -53,6 +53,10 @@ export function normalizeState(raw) {
   s.artifact = (s.artifact && ARTIFACTS[s.artifact]) ? s.artifact : "none";
   s.freeReinforceUsed = Boolean(s.freeReinforceUsed);
   s.artifactHpApplied = Boolean(s.artifactHpApplied);
+  s.aiEnabled = Boolean(s.aiEnabled);
+  s.aiDifficulty = s.aiDifficulty === "casual" ? "casual" : "tactician";
+  s.enemyMovesPerTurn = s.enemyMovesPerTurn || 3;
+  s.aiNextFormationId = s.aiNextFormationId || 5000;
   if (s.mode === "battle" && s.artifact === "leaf_plate" && !s.artifactHpApplied) {
     s.playerMaxHp = s.basePlayerMaxHp + 15;
     s.playerHp = Math.min(s.playerMaxHp, s.playerHp + 15);
@@ -63,6 +67,11 @@ export function normalizeState(raw) {
   s.reserves = {
     elites: Math.max(0, rawRes.elites != null ? Math.floor(Number(rawRes.elites)) : DEFAULT_RESERVES.elites),
     champions: Math.max(0, rawRes.champions != null ? Math.floor(Number(rawRes.champions)) : DEFAULT_RESERVES.champions)
+  };
+  const rawERes = s.enemyReserves || {};
+  s.enemyReserves = {
+    elites: Math.max(0, rawERes.elites != null ? Math.floor(Number(rawERes.elites)) : DEFAULT_RESERVES.elites),
+    champions: Math.max(0, rawERes.champions != null ? Math.floor(Number(rawERes.champions)) : DEFAULT_RESERVES.champions)
   };
 
   for (let r = 0; r < ROWS; r++) {
@@ -78,13 +87,78 @@ export function normalizeState(raw) {
       if (e.dr == null) e.dr = 0;
       if (e.dc == null) e.dc = 0;
       if (e.isAnchor == null) e.isAnchor = e.dr === 0 && e.dc === 0;
-      if (!e.isWall) {
+      if (!e.state && !e.isWall) {
         if (e.atk == null) e.atk = def.defaultAtk ?? UNIT_TYPES.E.defaultAtk;
         if (e.timer != null && e.maxTimer == null) e.maxTimer = e.timer;
       }
     }
   }
   return s;
+}
+
+/**
+ * Vertically mirrors a ROWS x COLS grid so row-0-front (player orientation)
+ * and row-5-front (enemy orientation) can share 100% identical board rules.
+ * Keeps top-left anchor (dr=0, dc=0) intact for 1x2 and 2x2 unified cards.
+ */
+export function flipGridRows(grid) {
+  const out = createEmptyGrid();
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const cell = grid[r]?.[c];
+      if (!cell || cell.isAnchor === false) continue;
+      const h = cell.h || 1;
+      const w = cell.w || 1;
+      const newAnchorR = ROWS - r - h;
+      if (newAnchorR < 0 || newAnchorR + h > ROWS) continue;
+      for (let dr = 0; dr < h; dr++) {
+        for (let dc = 0; dc < w; dc++) {
+          const copy = { ...cell, dr, dc, isAnchor: dr === 0 && dc === 0 };
+          if (h > 1 && copy.state === "attack") {
+            copy.isHead = dr === 0 && dc === 0;
+          }
+          out[newAnchorR + dr][c + dc] = copy;
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Generates a balanced, deterministic, anti-auto-match starting army in row-0-front
+ * orientation (used for Skirmish presets and Quick Skirmish duels).
+ */
+export function createSkirmishGrid(seedState, { targetTiles = 14, elites = 1, champions = 0 } = {}) {
+  const grid = createEmptyGrid();
+  const trySpawn = (tier) => {
+    const ids = tier === "champion" ? CHAMP_IDS : tier === "elite" ? ELITE_IDS : CORE_IDS;
+    const def = UNIT_TYPES[ids[0]];
+    const cols = shuffleWithRng(Array.from({ length: COLS - def.w + 1 }, (_, i) => i), seedState);
+    const types = shuffleWithRng(ids, seedState);
+    for (const col of cols) {
+      const slot = findRearSpawnSlot(grid, col, def.w, def.h);
+      if (!slot) continue;
+      for (const typeId of types) {
+        const trial = cloneState(grid);
+        if (!placePlayerUnit(trial, slot.r, slot.c, typeId)) continue;
+        compactPlayerGrid(trial);
+        if (hasAutoMatch(trial)) continue;
+        placePlayerUnit(grid, slot.r, slot.c, typeId);
+        compactPlayerGrid(grid);
+        return true;
+      }
+    }
+    return false;
+  };
+  for (let i = 0; i < champions; i++) trySpawn("champion");
+  for (let i = 0; i < elites; i++) trySpawn("elite");
+  let guard = 0;
+  while (countOccupiedTiles(grid) < targetTiles && guard++ < 40) {
+    if (!trySpawn("core")) break;
+  }
+  compactPlayerGrid(grid);
+  return grid;
 }
 
 /**
@@ -202,19 +276,56 @@ function getEnemyUnitAnchor(enemyGrid, r, c) {
   return enemyGrid[ar]?.[ac] || cell;
 }
 
-function applyEnemyDamage(enemyGrid, r, c, dmg) {
+function applyEnemyDamage(enemyGrid, r, c, dmg, { battleMode = false } = {}) {
   const target = getEnemyUnitAnchor(enemyGrid, r, c);
-  if (!target) return { dealt: 0, killed: false, target: null };
-  const dealt = Math.min(target.hp, dmg);
-  const newHp = target.hp - dealt;
+  if (!target) return { dealt: 0, killed: false, target: null, shatteredIdle: false };
+
+  // Skirmish AI Attack Formation: uses current ramped `dmg` as its HP pool
+  if (target.state === "attack") {
+    const fid = target.formationId;
+    const curPow = target.dmg || 1;
+    const dealt = Math.min(curPow, dmg);
+    if (dealt >= curPow) {
+      for (let rr = 0; rr < ROWS; rr++) {
+        for (let cc = 0; cc < COLS; cc++) {
+          if (enemyGrid[rr][cc]?.formationId === fid) enemyGrid[rr][cc] = null;
+        }
+      }
+      return { dealt, killed: true, target, shatteredIdle: false };
+    }
+    for (let rr = 0; rr < ROWS; rr++) {
+      for (let cc = 0; cc < COLS; cc++) {
+        const tile = enemyGrid[rr][cc];
+        if (tile && tile.formationId === fid) {
+          tile.dmgPenalty = (tile.dmgPenalty || 0) + dealt;
+          tile.dmg = Math.max(1, (tile.dmg || 1) - dealt);
+          if (tile.fullDmg != null) tile.fullDmg = Math.max(1, tile.fullDmg - dealt);
+        }
+      }
+    }
+    return { dealt, killed: false, target, shatteredIdle: false };
+  }
+
+  // Skirmish AI Idle Elite / Champion: Idle Boss Vulnerability applies symmetrically!
+  if (battleMode && target.state === "idle" && (target.tier === "elite" || target.tier === "champion")) {
+    const soak = Math.min(4, dmg);
+    if (target.uid) removeUnitByUid(enemyGrid, target.uid);
+    else enemyGrid[r][c] = null;
+    return { dealt: soak, killed: true, target, shatteredIdle: true };
+  }
+
+  // Skirmish AI Core Idle unit (4 HP meat shield) or Wall or static Enemy
+  const curHp = target.hp ?? (target.state === "idle" ? (IDLE_UNIT_HP[target.tier] ?? 4) : 9);
+  const dealt = Math.min(curHp, dmg);
+  const newHp = curHp - dealt;
   if (newHp <= 0) {
     if (target.uid) removeUnitByUid(enemyGrid, target.uid);
     else enemyGrid[r][c] = null;
-    return { dealt, killed: true, target };
+    return { dealt, killed: true, target, shatteredIdle: false };
   }
   if (target.uid) setEnemyUnitFields(enemyGrid, target.uid, { hp: newHp });
   else target.hp = newHp;
-  return { dealt, killed: false, target };
+  return { dealt, killed: false, target, shatteredIdle: false };
 }
 
 /**
@@ -745,7 +856,7 @@ export function countEnemies(enemyGrid) {
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
       const e = enemyGrid[r][c];
-      if (e && !e.isWall && e.isAnchor !== false) count++;
+      if (e && !e.isWall && e.state !== "wall" && e.isAnchor !== false) count++;
     }
   }
   return count;
@@ -834,7 +945,7 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
             if (!target) continue;
             if (target.uid && splashedUids.has(target.uid)) continue;
             if (target.uid) splashedUids.add(target.uid);
-            applyEnemyDamage(state.enemy, frontRow, ec, 4);
+            applyEnemyDamage(state.enemy, frontRow, ec, 4, { battleMode: state.mode === "battle" });
             hitCount++;
           }
           if (hitCount > 0) traitNotes.push(`Firebreath 4 splash to Row ${ROWS - frontRow}`);
@@ -866,41 +977,61 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
           const enemy = getEnemyUnitAnchor(state.enemy, er, lane);
           if (!enemy) continue;
 
-          if (isIndirect && enemy.isWall) {
+          const targetIsWall = Boolean(enemy.isWall || enemy.state === "wall");
+          if (isIndirect && targetIsWall) {
             arcedWall = true;
             continue;
           }
 
           if (enemy.uid) hitUidsInLane.add(enemy.uid);
+          if (enemy.state === "attack" && enemy.formationId) hitUidsInLane.add(`fid_${enemy.formationId}`);
           if (!laneFirstHit) laneFirstHit = { r: er, c: lane, isHero: false };
 
-          if (isShieldbreaker && enemy.isWall) {
+          if (isShieldbreaker && targetIsWall) {
             brokeWallBonus = true;
             wallShatterCells.push({ r: er, c: lane });
             const boosted = Math.floor(remainingDmg * 1.5);
             if (boosted >= enemy.hp) {
               const cost = Math.ceil(enemy.hp / 1.5);
               totalDmgDealt += enemy.hp;
-              applyEnemyDamage(state.enemy, er, lane, enemy.hp);
+              applyEnemyDamage(state.enemy, er, lane, enemy.hp, { battleMode: state.mode === "battle" });
               remainingDmg = Math.max(0, remainingDmg - cost);
             } else {
               totalDmgDealt += boosted;
-              applyEnemyDamage(state.enemy, er, lane, boosted);
+              applyEnemyDamage(state.enemy, er, lane, boosted, { battleMode: state.mode === "battle" });
               remainingDmg = 0;
             }
             continue;
           }
 
-          const { dealt, killed } = applyEnemyDamage(state.enemy, er, lane, remainingDmg);
-          totalDmgDealt += dealt;
-          remainingDmg -= dealt;
+          // AI Blue Wall Ward (-2 incoming strike DMG, min 1)
+          let incomingDmg = remainingDmg;
+          if (state.mode === "battle" && enemy.state === "wall" && enemy.color === "B" && incomingDmg > 1) {
+            incomingDmg -= Math.min(2, incomingDmg - 1);
+          }
 
-          if (!killed && isArcaneSnipe && !enemy.isWall && enemy.timer != null) {
-            const nextTimer = enemy.timer + 1;
-            if (enemy.uid) setEnemyUnitFields(state.enemy, enemy.uid, { timer: nextTimer });
-            else enemy.timer = nextTimer;
-            snipedCount++;
-            snipedCells.push({ r: er, c: lane });
+          const { dealt, killed } = applyEnemyDamage(state.enemy, er, lane, incomingDmg, { battleMode: state.mode === "battle" });
+          totalDmgDealt += dealt;
+          remainingDmg = Math.max(0, incomingDmg - dealt);
+
+          if (!killed && isArcaneSnipe && !targetIsWall) {
+            if (enemy.timer != null) {
+              const nextTimer = enemy.timer + 1;
+              if (enemy.uid) setEnemyUnitFields(state.enemy, enemy.uid, { timer: nextTimer });
+              else enemy.timer = nextTimer;
+              snipedCount++;
+              snipedCells.push({ r: er, c: lane });
+            } else if (enemy.state === "attack" && (enemy.turnsLeft ?? 0) > 0) {
+              const fid = enemy.formationId;
+              for (let sr = 0; sr < ROWS; sr++) {
+                for (let sc = 0; sc < COLS; sc++) {
+                  const stTile = state.enemy[sr][sc];
+                  if (stTile && stTile.formationId === fid) stTile.turnsLeft += 1;
+                }
+              }
+              snipedCount++;
+              snipedCells.push({ r: er, c: lane });
+            }
           }
         }
 
@@ -966,7 +1097,8 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
   return steps;
 }
 
-function applyEnemyColumnAttack(state, col, atk, attackerPos = null) {
+function applyEnemyColumnAttack(state, col, atk, attackerPos = null, opts = {}) {
+  const { isIndirect = false, isShieldbreaker = false, isArcaneSnipe = false } = opts;
   let rem = atk;
   let thornsDealt = 0;
   let wardReduced = 0;
@@ -978,6 +1110,8 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null) {
     if (!target) continue;
 
     if (target.state === "wall") {
+      if (isIndirect) continue;
+
       // Blue Wall perk (Ward): reduces incoming strike damage by 2 (min 1) & grants +6 Hero MP
       let incoming = rem;
       if (state.mode === "battle" && target.color === "B") {
@@ -988,15 +1122,34 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null) {
         }
         mpGained += addPlayerMp(state, 6);
       }
-      const dealt = Math.min(target.hp, incoming);
-      target.hp -= dealt;
-      rem = Math.max(0, incoming - dealt);
-      if (target.hp <= 0) state.player[pr][col] = null;
 
-      // Red Wall perk (Thorns): retaliates 3 DMG back to the attacking enemy
-      if (state.mode === "battle" && target.color === "R" && attackerPos) {
-        const { dealt: refl } = applyEnemyDamage(state.enemy, attackerPos.r, attackerPos.c, 3);
-        thornsDealt += refl;
+      if (isShieldbreaker) {
+        const boosted = Math.floor(incoming * 1.5);
+        if (boosted >= target.hp) {
+          const cost = Math.ceil(target.hp / 1.5);
+          state.player[pr][col] = null;
+          rem = Math.max(0, incoming - cost);
+        } else {
+          target.hp -= boosted;
+          rem = 0;
+        }
+      } else {
+        const dealt = Math.min(target.hp, incoming);
+        target.hp -= dealt;
+        rem = Math.max(0, incoming - dealt);
+        if (target.hp <= 0) state.player[pr][col] = null;
+      }
+
+      // Red Wall perk (Thorns): retaliates 3 DMG back to the attacking enemy (or Enemy Hero in Skirmish)
+      if (state.mode === "battle" && target.color === "R") {
+        if (attackerPos && state.enemy[attackerPos.r]?.[attackerPos.c]) {
+          const { dealt: refl } = applyEnemyDamage(state.enemy, attackerPos.r, attackerPos.c, 3, { battleMode: true });
+          thornsDealt += refl;
+        } else if (state.aiEnabled) {
+          const refl = Math.min(3, state.enemyHp ?? 50);
+          state.enemyHp = Math.max(0, (state.enemyHp ?? 50) - refl);
+          thornsDealt += refl;
+        }
       }
       continue;
     }
@@ -1021,6 +1174,7 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null) {
               tile.dmgPenalty = (tile.dmgPenalty || 0) + dealt;
               tile.dmg = Math.max(1, (tile.dmg || 1) - dealt);
               if (tile.fullDmg != null) tile.fullDmg = Math.max(1, tile.fullDmg - dealt);
+              if (isArcaneSnipe && (tile.turnsLeft ?? 0) > 0) tile.turnsLeft += 1;
             }
           }
         }
@@ -1069,13 +1223,191 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null) {
   return { heroDmg, thornsDealt, wardReduced, mpGained, shatteredIdles };
 }
 
+function resolveAiVolleys(state, steps) {
+  const aiGrid = flipGridRows(state.enemy);
+  let ticked = 0;
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const u = aiGrid[r][c];
+      if (u && u.state === "attack") {
+        u.turnsLeft = Math.max(0, (u.turnsLeft ?? 1) - 1);
+        if (u.isHead && u.isAnchor) ticked++;
+      }
+    }
+  }
+  const aiShadow = { mode: "battle", player: aiGrid, artifact: "none" };
+  recalcDamage(aiShadow);
+  state.enemy = flipGridRows(aiGrid);
+
+  if (ticked > 0) {
+    steps.push({
+      type: "enemy_tick",
+      snapshot: cloneState(state),
+      text: "AI attack formations advance their charge..."
+    });
+  }
+
+  for (let c = 0; c < COLS; c++) {
+    for (let r = 0; r < ROWS; r++) {
+      const u = aiGrid[r][c];
+      if (!u || u.state !== "attack" || !u.isHead || !u.isAnchor || (u.turnsLeft ?? 0) > 0) continue;
+
+      const def = UNIT_TYPES[u.typeId] || UNIT_TYPES[u.color];
+      const trait = def?.trait;
+      const isIndirect = trait === "indirect" || trait === "arcane_snipe" || trait === "divine_grace";
+      const isShieldbreaker = trait === "shieldbreaker";
+      const isArcaneSnipe = trait === "arcane_snipe";
+      const atk = u.dmg || def.baseDmg;
+      const lanes = u.w === 2 ? [c, c + 1] : [c];
+      const enemyAnchorR = ROWS - r - (u.h || 1);
+
+      const perkNotes = [];
+      if (trait === "divine_grace") {
+        const before = state.enemyHp ?? 50;
+        const maxHp = state.enemyMaxHp ?? before;
+        state.enemyHp = Math.min(maxHp, before + 10);
+        const gained = state.enemyHp - before;
+        if (gained > 0) perkNotes.push(`AI Divine Grace +${gained} HP`);
+      }
+      if (trait === "rootwall") {
+        let count = 0;
+        for (let wr = 0; wr < ROWS; wr++) {
+          for (let wc = 0; wc < COLS; wc++) {
+            const w = aiGrid[wr][wc];
+            if (w && w.state === "wall") {
+              w.hp = (w.hp || 10) + 5;
+              w.maxHp = Math.max(w.maxHp || 0, w.hp);
+              count++;
+            }
+          }
+        }
+        if (count > 0) perkNotes.push(`AI Rootwall +5 HP`);
+      }
+      if (trait === "firebreath") {
+        let frontPRow = -1;
+        for (let pr = 0; pr < ROWS; pr++) {
+          for (let pc = 0; pc < COLS; pc++) {
+            if (state.player[pr][pc]) { frontPRow = pr; break; }
+          }
+          if (frontPRow !== -1) break;
+        }
+        if (frontPRow !== -1) {
+          const hitUids = new Set();
+          for (let pc = 0; pc < COLS; pc++) {
+            const pTarget = state.player[frontPRow][pc];
+            if (!pTarget) continue;
+            const key = pTarget.state === "attack" ? `f_${pTarget.formationId}` : pTarget.uid;
+            if (key && hitUids.has(key)) continue;
+            if (key) hitUids.add(key);
+            if (pTarget.state === "wall") {
+              pTarget.hp -= 4;
+              if (pTarget.hp <= 0) state.player[frontPRow][pc] = null;
+            } else if (pTarget.state === "attack") {
+              const fid = pTarget.formationId;
+              const cur = pTarget.dmg || 1;
+              if (4 >= cur) {
+                for (let rr = 0; rr < ROWS; rr++) for (let cc = 0; cc < COLS; cc++) if (state.player[rr][cc]?.formationId === fid) state.player[rr][cc] = null;
+              } else {
+                for (let rr = 0; rr < ROWS; rr++) for (let cc = 0; cc < COLS; cc++) {
+                  const t = state.player[rr][cc];
+                  if (t && t.formationId === fid) { t.dmgPenalty = (t.dmgPenalty || 0) + 4; t.dmg = Math.max(1, t.dmg - 4); if (t.fullDmg != null) t.fullDmg = Math.max(1, t.fullDmg - 4); }
+                }
+              }
+            } else if (pTarget.tier === "elite" || pTarget.tier === "champion") {
+              removeUnitByUid(state.player, pTarget.uid);
+            } else {
+              const nh = (pTarget.hp ?? 4) - 4;
+              if (nh <= 0) removeUnitByUid(state.player, pTarget.uid);
+              else pTarget.hp = nh;
+            }
+          }
+          perkNotes.push("AI Firebreath 4 splash");
+        }
+      }
+
+      const fid = u.formationId;
+      for (let ar = 0; ar < ROWS; ar++) {
+        for (let ac = 0; ac < COLS; ac++) {
+          if (aiGrid[ar][ac]?.formationId === fid) aiGrid[ar][ac] = null;
+        }
+      }
+      compactPlayerGrid(aiGrid);
+      recalcDamage(aiShadow);
+      state.enemy = flipGridRows(aiGrid);
+
+      let heroDmg = 0;
+      let totalThorns = 0;
+      let totalWard = 0;
+      let totalMpGained = 0;
+      const shatteredIdles = [];
+      lanes.forEach((lane, idx) => {
+        const laneAtk = lanes.length === 2
+          ? (idx === 0 ? Math.ceil(atk / 2) : Math.floor(atk / 2))
+          : atk;
+        const res = applyEnemyColumnAttack(state, lane, laneAtk, null, { isIndirect, isShieldbreaker, isArcaneSnipe });
+        heroDmg += res.heroDmg;
+        totalThorns += res.thornsDealt;
+        totalWard += res.wardReduced;
+        totalMpGained += res.mpGained;
+        if (res.shatteredIdles?.length) shatteredIdles.push(...res.shatteredIdles);
+      });
+
+      const colLabel = lanes.length === 2 ? `Cols ${c + 1}-${c + 2}` : `Col ${c + 1}`;
+      if (shatteredIdles.length) perkNotes.push(`SHATTERED idle ${shatteredIdles.map((s) => s.name).join(", ")}!`);
+      if (totalThorns > 0) perkNotes.push(`Thorns -${totalThorns}`);
+      if (totalWard > 0) perkNotes.push(`Ward -${totalWard} ATK`);
+      if (totalMpGained > 0) perkNotes.push(`+${totalMpGained} MP`);
+      const perkText = perkNotes.length ? ` [${perkNotes.join(" · ")}]` : "";
+
+      steps.push({
+        type: "enemy_attack",
+        r: enemyAnchorR,
+        c,
+        lanes,
+        atk,
+        typeId: u.typeId,
+        trait,
+        heroDmg,
+        thornsDealt: totalThorns,
+        mpGained: totalMpGained,
+        shatteredIdles,
+        snapshot: cloneState(state),
+        text: heroDmg > 0
+          ? `AI ${colLabel} ${def.name} strikes for ${atk} DMG (${heroDmg} to Your Hero)!${perkText}`
+          : `AI ${colLabel} ${def.name} strikes for ${atk} DMG (blocked by your frontline)!${perkText}`
+      });
+
+      if ((state.playerHp ?? 50) <= 0) {
+        state.outcome = "defeat";
+        steps.push({
+          type: "defeat",
+          snapshot: cloneState(state),
+          text: "DEFEAT! Your Hero has fallen. Try Reset!"
+        });
+        return true;
+      }
+      if ((state.enemyHp ?? 50) <= 0) {
+        state.outcome = "victory";
+        steps.push({
+          type: "victory",
+          snapshot: cloneState(state),
+          text: "VICTORY! Enemy Hero fell to your Crimson Thorns!"
+        });
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 /**
  * Multi-turn Battle Mode end-of-turn resolution:
  * 1. Tick player Attack Formation timers & fire volleys reaching 0.
- * 2. Tick enemy timers & execute attacks reaching 0 (resetting their timers).
- * 3. Advance turn, refill moves, and evaluate victory/defeat.
+ * 2. In Skirmish Mode (aiEnabled): fire ready AI volleys & run active AI turn via `runAiTurn`.
+ *    Otherwise: tick static enemy timers & execute attacks reaching 0.
+ * 3. Regenerate Green Walls, advance turn, refill moves, and evaluate victory/defeat.
  */
-export function endTurn(state) {
+export function endTurn(state, { runAiTurn = null } = {}) {
   const steps = [];
   if (state.outcome) return steps;
 
@@ -1113,8 +1445,9 @@ export function endTurn(state) {
   const volleySteps = resolveVolley(state, { onlyReady: true });
   steps.push(...volleySteps);
 
-  // Check Victory right after player volleys
-  if ((state.enemyHp ?? 50) <= 0 || countEnemies(state.enemy) === 0) {
+  // Check Victory right after player volleys (in Skirmish AI mode, win by defeating Enemy Hero!)
+  const enemyBoardCleared = !state.aiEnabled && countEnemies(state.enemy) === 0;
+  if ((state.enemyHp ?? 50) <= 0 || enemyBoardCleared) {
     state.outcome = "victory";
     steps.push({
       type: "victory",
@@ -1126,99 +1459,122 @@ export function endTurn(state) {
     return steps;
   }
 
-  // 2. Decrement enemy timers and fire any reaching 0
-  const readyEnemies = [];
-  let tickedEnemies = 0;
-  for (let c = 0; c < COLS; c++) {
-    for (let r = ROWS - 1; r >= 0; r--) {
-      const e = state.enemy[r][c];
-      if (!e || e.isWall || e.isAnchor === false || e.timer == null) continue;
-      const nextTimer = Math.max(0, e.timer - 1);
-      if (e.uid) setEnemyUnitFields(state.enemy, e.uid, { timer: nextTimer });
-      else e.timer = nextTimer;
-      tickedEnemies++;
-      if (nextTimer <= 0) readyEnemies.push({ r, c });
+  // 2. Enemy Phase: Active AI Skirmish vs. Static Enemy Timers
+  if (state.aiEnabled) {
+    const ended = resolveAiVolleys(state, steps);
+    if (ended) return steps;
+
+    const aiClean = flipGridRows(state.enemy);
+    compactPlayerGrid(aiClean);
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const w = aiClean[r][c];
+        if (w && w.state === "wall" && w.color === "G") {
+          const cap = w.maxHp ?? Math.max(w.hp || 10, UNIT_TYPES.G.wallHp);
+          if ((w.hp || 0) < cap) w.hp = Math.min(cap, (w.hp || 0) + 2);
+        }
+      }
     }
-  }
-  if (tickedEnemies > 0 && readyEnemies.length === 0) {
-    steps.push({
-      type: "enemy_tick",
-      snapshot: cloneState(state),
-      text: "Enemy timers tick down..."
-    });
-  }
+    state.enemy = flipGridRows(aiClean);
 
-  for (const { r, c } of readyEnemies) {
-    const enemy = state.enemy[r][c];
-    if (!enemy) continue;
-    const def = UNIT_TYPES[enemy.typeId] || UNIT_TYPES.E;
-    const atk = enemy.atk ?? def.defaultAtk ?? UNIT_TYPES.E.defaultAtk;
-    const lanes = (enemy.w || 1) === 2 ? [c, c + 1] : [c];
-    let heroDmg = 0;
-    let totalThorns = 0;
-    let totalWard = 0;
-    let totalMpGained = 0;
-    const shatteredIdles = [];
-    lanes.forEach((lane, idx) => {
-      const laneAtk = lanes.length === 2
-        ? (idx === 0 ? Math.ceil(atk / 2) : Math.floor(atk / 2))
-        : atk;
-      const res = applyEnemyColumnAttack(state, lane, laneAtk, { r, c });
-      heroDmg += res.heroDmg;
-      totalThorns += res.thornsDealt;
-      totalWard += res.wardReduced;
-      totalMpGained += res.mpGained;
-      if (res.shatteredIdles?.length) shatteredIdles.push(...res.shatteredIdles);
-    });
-    const resetTimer = enemy.maxTimer || def.defaultTimer || UNIT_TYPES.E.defaultTimer;
-    if (state.enemy[r][c]) {
-      if (enemy.uid) setEnemyUnitFields(state.enemy, enemy.uid, { timer: resetTimer });
-      else enemy.timer = resetTimer;
+    if (typeof runAiTurn === "function") {
+      const aiSteps = runAiTurn(state);
+      if (Array.isArray(aiSteps) && aiSteps.length) steps.push(...aiSteps);
     }
-
-    const colLabel = lanes.length === 2 ? `Cols ${c + 1}-${c + 2}` : `Col ${c + 1}`;
-    const perkNotes = [];
-    if (shatteredIdles.length) {
-      perkNotes.push(`SHATTERED idle ${shatteredIdles.map((s) => s.name).join(", ")}!`);
+  } else {
+    const readyEnemies = [];
+    let tickedEnemies = 0;
+    for (let c = 0; c < COLS; c++) {
+      for (let r = ROWS - 1; r >= 0; r--) {
+        const e = state.enemy[r][c];
+        if (!e || e.isWall || e.isAnchor === false || e.timer == null) continue;
+        const nextTimer = Math.max(0, e.timer - 1);
+        if (e.uid) setEnemyUnitFields(state.enemy, e.uid, { timer: nextTimer });
+        else e.timer = nextTimer;
+        tickedEnemies++;
+        if (nextTimer <= 0) readyEnemies.push({ r, c });
+      }
     }
-    if (totalThorns > 0) perkNotes.push(`Thorns -${totalThorns}`);
-    if (totalWard > 0) perkNotes.push(`Ward -${totalWard} ATK`);
-    if (totalMpGained > 0) perkNotes.push(`+${totalMpGained} MP`);
-    const perkText = perkNotes.length ? ` [${perkNotes.join(" · ")}]` : "";
-
-    steps.push({
-      type: "enemy_attack",
-      r,
-      c,
-      lanes,
-      atk,
-      heroDmg,
-      thornsDealt: totalThorns,
-      mpGained: totalMpGained,
-      shatteredIdles,
-      snapshot: cloneState(state),
-      text: heroDmg > 0
-        ? `${colLabel} ${def.name} strikes for ${atk} ATK (${heroDmg} to Your Hero)!${perkText}`
-        : `${colLabel} ${def.name} strikes for ${atk} ATK (blocked by your frontline)!${perkText}`
-    });
-
-    if ((state.playerHp ?? 50) <= 0) {
-      state.outcome = "defeat";
+    if (tickedEnemies > 0 && readyEnemies.length === 0) {
       steps.push({
-        type: "defeat",
+        type: "enemy_tick",
         snapshot: cloneState(state),
-        text: "DEFEAT! Your Hero has fallen. Try Reset!"
+        text: "Enemy timers tick down..."
       });
-      return steps;
     }
-    if ((state.enemyHp ?? 50) <= 0 || countEnemies(state.enemy) === 0) {
-      state.outcome = "victory";
-      steps.push({
-        type: "victory",
-        snapshot: cloneState(state),
-        text: "VICTORY! Enemy fell to your Crimson Thorns!"
+
+    for (const { r, c } of readyEnemies) {
+      const enemy = state.enemy[r][c];
+      if (!enemy) continue;
+      const def = UNIT_TYPES[enemy.typeId] || UNIT_TYPES.E;
+      const atk = enemy.atk ?? def.defaultAtk ?? UNIT_TYPES.E.defaultAtk;
+      const lanes = (enemy.w || 1) === 2 ? [c, c + 1] : [c];
+      let heroDmg = 0;
+      let totalThorns = 0;
+      let totalWard = 0;
+      let totalMpGained = 0;
+      const shatteredIdles = [];
+      lanes.forEach((lane, idx) => {
+        const laneAtk = lanes.length === 2
+          ? (idx === 0 ? Math.ceil(atk / 2) : Math.floor(atk / 2))
+          : atk;
+        const res = applyEnemyColumnAttack(state, lane, laneAtk, { r, c });
+        heroDmg += res.heroDmg;
+        totalThorns += res.thornsDealt;
+        totalWard += res.wardReduced;
+        totalMpGained += res.mpGained;
+        if (res.shatteredIdles?.length) shatteredIdles.push(...res.shatteredIdles);
       });
-      return steps;
+      const resetTimer = enemy.maxTimer || def.defaultTimer || UNIT_TYPES.E.defaultTimer;
+      if (state.enemy[r][c]) {
+        if (enemy.uid) setEnemyUnitFields(state.enemy, enemy.uid, { timer: resetTimer });
+        else enemy.timer = resetTimer;
+      }
+
+      const colLabel = lanes.length === 2 ? `Cols ${c + 1}-${c + 2}` : `Col ${c + 1}`;
+      const perkNotes = [];
+      if (shatteredIdles.length) {
+        perkNotes.push(`SHATTERED idle ${shatteredIdles.map((s) => s.name).join(", ")}!`);
+      }
+      if (totalThorns > 0) perkNotes.push(`Thorns -${totalThorns}`);
+      if (totalWard > 0) perkNotes.push(`Ward -${totalWard} ATK`);
+      if (totalMpGained > 0) perkNotes.push(`+${totalMpGained} MP`);
+      const perkText = perkNotes.length ? ` [${perkNotes.join(" · ")}]` : "";
+
+      steps.push({
+        type: "enemy_attack",
+        r,
+        c,
+        lanes,
+        atk,
+        heroDmg,
+        thornsDealt: totalThorns,
+        mpGained: totalMpGained,
+        shatteredIdles,
+        snapshot: cloneState(state),
+        text: heroDmg > 0
+          ? `${colLabel} ${def.name} strikes for ${atk} ATK (${heroDmg} to Your Hero)!${perkText}`
+          : `${colLabel} ${def.name} strikes for ${atk} ATK (blocked by your frontline)!${perkText}`
+      });
+
+      if ((state.playerHp ?? 50) <= 0) {
+        state.outcome = "defeat";
+        steps.push({
+          type: "defeat",
+          snapshot: cloneState(state),
+          text: "DEFEAT! Your Hero has fallen. Try Reset!"
+        });
+        return steps;
+      }
+      if ((state.enemyHp ?? 50) <= 0 || countEnemies(state.enemy) === 0) {
+        state.outcome = "victory";
+        steps.push({
+          type: "victory",
+          snapshot: cloneState(state),
+          text: "VICTORY! Enemy fell to your Crimson Thorns!"
+        });
+        return steps;
+      }
     }
   }
 
@@ -1519,10 +1875,14 @@ export function castHeroSpell(state, targetCol = null) {
   if (spellId === "smite") {
     let rem = 15;
     const impactCells = [];
+    const hitKeys = new Set();
     for (let er = ROWS - 1; er >= 0 && rem > 0; er--) {
       const target = state.enemy[er][targetCol];
       if (!target) continue;
-      const { dealt } = applyEnemyDamage(state.enemy, er, targetCol, rem);
+      const key = target.state === "attack" ? `fid_${target.formationId}` : target.uid;
+      if (key && hitKeys.has(key)) continue;
+      if (key) hitKeys.add(key);
+      const { dealt } = applyEnemyDamage(state.enemy, er, targetCol, rem, { battleMode: true });
       rem -= dealt;
       impactCells.push({ r: er, c: targetCol });
     }
@@ -1547,7 +1907,7 @@ export function castHeroSpell(state, targetCol = null) {
     for (let er = ROWS - 1; er >= 0; er--) {
       for (let ec = 0; ec < COLS; ec++) {
         const cell = state.enemy[er][ec];
-        if (cell && cell.isWall) {
+        if (cell && (cell.isWall || cell.state === "wall")) {
           shatteredCells.push({ r: er, c: ec });
           state.enemy[er][ec] = null;
           if (er - 1 >= 0) behindCoords.push({ r: er - 1, c: ec });
@@ -1558,11 +1918,11 @@ export function castHeroSpell(state, targetCol = null) {
     const hitUids = new Set();
     for (const pos of behindCoords) {
       const target = getEnemyUnitAnchor(state.enemy, pos.r, pos.c);
-      if (!target || target.isWall) continue;
-      const key = target.uid || `${pos.r}_${pos.c}`;
+      if (!target || target.isWall || target.state === "wall") continue;
+      const key = target.state === "attack" ? `fid_${target.formationId}` : (target.uid || `${pos.r}_${pos.c}`);
       if (hitUids.has(key)) continue;
       hitUids.add(key);
-      applyEnemyDamage(state.enemy, pos.r, pos.c, 4);
+      applyEnemyDamage(state.enemy, pos.r, pos.c, 4, { battleMode: true });
       impactCells.push({ r: pos.r, c: pos.c });
     }
     steps.push({
@@ -1577,18 +1937,31 @@ export function castHeroSpell(state, targetCol = null) {
     });
   } else if (spellId === "chrono") {
     const delayedCells = [];
-    const delayedUids = new Set();
+    const delayedKeys = new Set();
     for (let er = 0; er < ROWS; er++) {
       for (let ec = 0; ec < COLS; ec++) {
         const e = state.enemy[er][ec];
-        if (!e || e.isWall || e.isAnchor === false || e.timer == null) continue;
-        const key = e.uid || `${er}_${ec}`;
-        if (delayedUids.has(key)) continue;
-        delayedUids.add(key);
-        const nextT = e.timer + 2;
-        if (e.uid) setEnemyUnitFields(state.enemy, e.uid, { timer: nextT });
-        else e.timer = nextT;
-        delayedCells.push({ r: er, c: ec });
+        if (!e || e.isWall || e.state === "wall" || e.isAnchor === false) continue;
+        if (e.timer != null) {
+          const key = e.uid || `${er}_${ec}`;
+          if (delayedKeys.has(key)) continue;
+          delayedKeys.add(key);
+          const nextT = e.timer + 2;
+          if (e.uid) setEnemyUnitFields(state.enemy, e.uid, { timer: nextT });
+          else e.timer = nextT;
+          delayedCells.push({ r: er, c: ec });
+        } else if (e.state === "attack" && e.isHead && (e.turnsLeft ?? 0) > 0) {
+          const key = `fid_${e.formationId}`;
+          if (delayedKeys.has(key)) continue;
+          delayedKeys.add(key);
+          for (let sr = 0; sr < ROWS; sr++) {
+            for (let sc = 0; sc < COLS; sc++) {
+              const stTile = state.enemy[sr][sc];
+              if (stTile && stTile.formationId === e.formationId) stTile.turnsLeft += 2;
+            }
+          }
+          delayedCells.push({ r: er, c: ec });
+        }
       }
     }
     const spedCells = [];
@@ -1650,7 +2023,7 @@ export function castHeroSpell(state, targetCol = null) {
     steps.push(...rSteps);
   }
 
-  if ((state.enemyHp ?? 50) <= 0 || countEnemies(state.enemy) === 0) {
+  if ((state.enemyHp ?? 50) <= 0 || (!state.aiEnabled && countEnemies(state.enemy) === 0)) {
     state.outcome = "victory";
     steps.push({
       type: "victory",

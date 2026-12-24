@@ -1,4 +1,5 @@
 import { COLS, ROWS, createEmptyGrid, placePlayerUnit, placeEnemyUnit, normalizeState } from "./engine.js";
+import { UNIT_TYPES } from "./units.js";
 
 export function encodePuzzle(puzzle) {
   const isBattle = puzzle.mode === "battle";
@@ -26,6 +27,15 @@ export function encodePuzzle(puzzle) {
     if (puzzle.heroSpellId && puzzle.heroSpellId !== "smite") {
       payload.sp = puzzle.heroSpellId;
     }
+    if (puzzle.aiEnabled) {
+      payload.ai = puzzle.aiDifficulty === "casual" ? 1 : 2;
+      if (puzzle.enemyReserves) {
+        payload.eres = [
+          Math.max(0, Number(puzzle.enemyReserves.elites ?? 4)),
+          Math.max(0, Number(puzzle.enemyReserves.champions ?? 2))
+        ];
+      }
+    }
   }
 
   for (let r = 0; r < ROWS; r++) {
@@ -36,7 +46,9 @@ export function encodePuzzle(puzzle) {
       const eu = puzzle.enemy[r][c];
       if (eu && eu.isAnchor !== false) {
         const typeId = eu.typeId || "E";
-        if (eu.isWall) {
+        if (eu.state && UNIT_TYPES[typeId] && typeId !== "E" && typeId !== "EE" && typeId !== "EC") {
+          payload.e.push([r, c, eu.hp ?? 4, 0, null, 0, typeId]);
+        } else if (eu.isWall) {
           payload.e.push([r, c, eu.hp, 0, null, 1]);
         } else if (typeId !== "E") {
           payload.e.push([r, c, eu.hp, eu.atk ?? 6, eu.maxTimer ?? eu.timer ?? null, 0, typeId]);
@@ -69,6 +81,10 @@ export function decodePuzzle(hashStr) {
 
   (data.e || []).forEach((entry) => {
     const [r, c, hp, atk, timer, isWall, typeId] = entry;
+    if (typeId && UNIT_TYPES[typeId] && typeId !== "E" && typeId !== "EE" && typeId !== "EC") {
+      placePlayerUnit(enemy, r, c, typeId);
+      return;
+    }
     placeEnemyUnit(enemy, r, c, typeId || "E", {
       hp,
       isWall: Boolean(isWall),
@@ -79,6 +95,8 @@ export function decodePuzzle(hashStr) {
 
   const isBattle = data.mode === "battle";
   const moves = data.m || (isBattle ? 3 : 2);
+  const aiEnabled = Boolean(data.ai);
+  const aiDifficulty = data.ai === 1 ? "casual" : "tactician";
   return normalizeState({
     title: data.t || "Shared Puzzle",
     mode: isBattle ? "battle" : "puzzle",
@@ -91,6 +109,9 @@ export function decodePuzzle(hashStr) {
     enemyMaxHp: data.ehp ?? 50,
     rngSeed: data.seed,
     reserves: Array.isArray(data.res) ? { elites: data.res[0], champions: data.res[1] } : undefined,
+    enemyReserves: Array.isArray(data.eres) ? { elites: data.eres[0], champions: data.eres[1] } : undefined,
+    aiEnabled,
+    aiDifficulty,
     artifact: data.art || "none",
     heroSpellId: data.sp || "smite",
     player,
