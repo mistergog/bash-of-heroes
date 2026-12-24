@@ -139,26 +139,30 @@ function renderGrid(container, grid, isEnemy) {
       cell.dataset.c = c;
 
       const u = grid[r][c];
-      if (u) {
+const u = grid[r][c];
+      if (u && (isEnemy || u.isAnchor)) {
         const div = document.createElement("div");
         div.className = `unit color-${u.color}`;
         if (!isEnemy && u.uid) {
-          div.dataset.tileKey = `${u.uid}_${u.dr || 0}_${u.dc || 0}`;
+          div.dataset.tileKey = `${u.uid}_0_0`;
         }
+        if (u.w === 1 && u.h === 2) div.classList.add("size-1x2");
+        if (u.w === 2 && u.h === 2) div.classList.add("size-2x2");
         if (u.tier === "elite") div.classList.add("tier-elite");
         if (u.tier === "champion") div.classList.add("tier-champion");
-        if (u.h > 1) div.classList.add(u.dr === 0 ? "join-bottom" : "join-top");
-        if (u.w > 1) div.classList.add(u.dc === 0 ? "join-right" : "join-left");
 
         if (u.state === "wall") div.classList.add("is-wall");
         if (u.state === "attack") div.classList.add("is-attack");
         if (u.state === "attack" && (u.fusionCount || 1) > 1) div.classList.add("is-fused");
         if (!isEnemy && selectedUid && u.uid === selectedUid) div.classList.add("selected");
 
-        if (isEnemy || u.state === "wall" || u.isAnchor) {
-          div.innerHTML = u.state === "wall" ? WALL_SVG : UNIT_TYPES[u.typeId || u.color].svg;
-        } else if (u.tier === "elite" || u.tier === "champion") {
-          div.innerHTML = `<span class="tier-pip">${u.tier === "champion" ? "★★" : "★"}</span>`;
+        div.innerHTML = u.state === "wall" ? WALL_SVG : UNIT_TYPES[u.typeId || u.color].svg;
+
+        if (!isEnemy && (u.tier === "elite" || u.tier === "champion")) {
+          const pip = document.createElement("span");
+          pip.className = "tier-pip";
+          pip.textContent = u.tier === "champion" ? "★★" : "★";
+          div.appendChild(pip);
         }
 
         if (isEnemy || u.state === "wall") {
@@ -166,7 +170,7 @@ function renderGrid(container, grid, isEnemy) {
           b.className = "badge";
           b.textContent = u.hp;
           div.appendChild(b);
-        } else if (u.state === "attack" && u.isHead && u.isAnchor) {
+        } else if (u.state === "attack" && u.isHead) {
           const b = document.createElement("span");
           b.className = "badge badge-top";
           b.textContent = `${u.dmg}⚔`;
