@@ -53,6 +53,11 @@
   --battle-line-text: #faf5e8;
   --battle-line-border: transparent;
   --battle-line-radius: 6px;
+  --backdrop-img: none;
+  --backdrop-scrim: linear-gradient(rgba(240, 232, 214, 0.24), rgba(26, 18, 12, 0.34));
+  --board-enemy-img: none;
+  --board-player-img: none;
+  --board-night-tint: linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, 0));
 
   /* Layout & Shadows */
   --radius: 10px;
@@ -108,22 +113,51 @@ body[data-theme="dark"] {
   --battle-line-bg: #252e3d;
   --battle-line-text: #f3d285;
   --battle-line-border: #5a6a84;
+  --backdrop-scrim: radial-gradient(circle at center, rgba(12, 16, 24, 0.56), rgba(6, 9, 15, 0.74));
+  --board-night-tint: linear-gradient(rgba(10, 14, 22, 0.36), rgba(10, 14, 22, 0.36));
 }
 
 /* ==========================================================================
-   Style-Specific Battlefield Aesthetics (Light + Dark Variants)
+   Style-Specific Battlefield Aesthetics + Art Overlays (Light + Dark)
    ========================================================================== */
 
-/* 1. Carved Wood — Warm Walnut Frame, Recessed Linen/Oak Sockets, Brass Battle Line */
+/* Shared frosted translucent chrome & terrain overlay rules for non-classic styles */
+body[data-style]:not([data-style="classic"]) {
+  background-color: #161412;
+  background-image: var(--backdrop-scrim), var(--backdrop-img);
+  background-size: cover;
+  background-position: center;
+  background-attachment: fixed;
+  --bg-panel: rgba(250, 245, 232, 0.86);
+  --bg-panel-alt: rgba(239, 230, 210, 0.88);
+  --bg-log-item: rgba(243, 236, 220, 0.9);
+}
+
+body[data-theme="dark"][data-style]:not([data-style="classic"]) {
+  --bg-panel: rgba(24, 30, 40, 0.86);
+  --bg-panel-alt: rgba(34, 42, 56, 0.88);
+  --bg-log-item: rgba(32, 40, 54, 0.9);
+}
+
+body[data-style]:not([data-style="classic"]) .panel,
+body[data-style]:not([data-style="classic"]) .topbar {
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+/* 1. Carved Wood — Warm Walnut Frame, Tabletop Grain Overlays, Brass Battle Line */
 body[data-style="wood"] {
+  --backdrop-img: url("../assets/art/wood/board_backdrop.webp");
+  --board-enemy-img: url("../assets/art/wood/board_enemy.webp");
+  --board-player-img: url("../assets/art/wood/board_player.webp");
   --board-frame: linear-gradient(145deg, #4f311d, #311d10);
   --board-frame-shadow: 0 4px 0 #201209, inset 0 1px 0 rgba(242, 206, 140, 0.25);
-  --cell-player: #dcd2ae;
-  --cell-player-alt: #d0c397;
-  --cell-enemy: #d2bc9f;
-  --cell-enemy-alt: #c4ab8c;
-  --cell-border: rgba(66, 38, 18, 0.35);
-  --cell-shadow: inset 0 2px 4px rgba(45, 25, 10, 0.28), inset 0 -1px 0 rgba(255, 248, 224, 0.35);
+  --cell-player: rgba(255, 240, 200, 0.08);
+  --cell-player-alt: rgba(20, 10, 4, 0.14);
+  --cell-enemy: rgba(255, 245, 225, 0.07);
+  --cell-enemy-alt: rgba(12, 8, 5, 0.16);
+  --cell-border: rgba(242, 206, 140, 0.24);
+  --cell-shadow: inset 0 1px 3px rgba(24, 12, 4, 0.28);
   --battle-line-bg: linear-gradient(90deg, #4b2f1c, #6e4527, #4b2f1c);
   --battle-line-text: #f7d98b;
   --battle-line-border: #c59642;
@@ -132,27 +166,26 @@ body[data-style="wood"] {
 body[data-theme="dark"][data-style="wood"] {
   --board-frame: linear-gradient(145deg, #2f1d11, #1c1008);
   --board-frame-shadow: 0 4px 0 #0d0703, inset 0 0 0 1px rgba(206, 159, 86, 0.28);
-  --cell-player: #3a3123;
-  --cell-player-alt: #31281c;
-  --cell-enemy: #3b2620;
-  --cell-enemy-alt: #301e19;
-  --cell-border: rgba(210, 168, 96, 0.14);
-  --cell-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.55);
+  --board-night-tint: linear-gradient(rgba(12, 8, 5, 0.30), rgba(12, 8, 5, 0.30));
+  --cell-border: rgba(210, 168, 96, 0.18);
   --battle-line-bg: linear-gradient(90deg, #29180d, #472a16, #29180d);
   --battle-line-text: #f7d98b;
   --battle-line-border: #a67b30;
 }
 
-/* 2. Heroic Tactical — Fortress Stone Arena, Cool Slate vs Warm Sandstone, Beveled Tiles */
+/* 2. Heroic Tactical — Fortress Stone Arena Overlays, Beveled Grid, Steel/Gold Battle Line */
 body[data-style="tactical"] {
+  --backdrop-img: url("../assets/art/tactical/board_backdrop.webp");
+  --board-enemy-img: url("../assets/art/tactical/board_enemy.webp");
+  --board-player-img: url("../assets/art/tactical/board_player.webp");
   --board-frame: linear-gradient(145deg, #3c4654, #242b35);
   --board-frame-shadow: 0 3px 0 #171c23, inset 0 1px 0 rgba(214, 226, 242, 0.22);
-  --cell-enemy: #b8c1cc;
-  --cell-enemy-alt: #a7b2bf;
-  --cell-player: #cfc7ad;
-  --cell-player-alt: #c1b89b;
-  --cell-border: rgba(34, 42, 54, 0.45);
-  --cell-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.45), inset -1px -1px 0 rgba(28, 34, 42, 0.35);
+  --cell-enemy: rgba(220, 234, 255, 0.08);
+  --cell-enemy-alt: rgba(15, 20, 28, 0.16);
+  --cell-player: rgba(255, 250, 232, 0.09);
+  --cell-player-alt: rgba(24, 30, 38, 0.13);
+  --cell-border: rgba(255, 255, 255, 0.22);
+  --cell-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.18), inset -1px -1px 0 rgba(16, 20, 26, 0.28);
   --cell-radius: 4px;
   --battle-line-bg: linear-gradient(90deg, #2c3542, #4d5b6e, #2c3542);
   --battle-line-text: #f3cf72;
@@ -162,27 +195,26 @@ body[data-style="tactical"] {
 body[data-theme="dark"][data-style="tactical"] {
   --board-frame: linear-gradient(145deg, #232a35, #131820);
   --board-frame-shadow: 0 3px 0 #0a0d12, inset 0 0 0 1px rgba(154, 174, 204, 0.22);
-  --cell-enemy: #2d3542;
-  --cell-enemy-alt: #242b36;
-  --cell-player: #34362a;
-  --cell-player-alt: #2b2d22;
-  --cell-border: rgba(180, 198, 222, 0.14);
-  --cell-shadow: inset 1px 1px 0 rgba(255, 255, 255, 0.08), inset -1px -1px 0 rgba(0, 0, 0, 0.5);
+  --board-night-tint: linear-gradient(rgba(10, 14, 22, 0.36), rgba(10, 14, 22, 0.36));
+  --cell-border: rgba(180, 198, 222, 0.18);
   --battle-line-bg: linear-gradient(90deg, #1a212b, #313d4d, #1a212b);
   --battle-line-text: #f3cf72;
   --battle-line-border: #9a7b33;
 }
 
-/* 3. Illustrated Storybook — Watercolor Parchment, Sage vs Dusty Rose, Double-Line Ink Frame */
+/* 3. Illustrated Storybook — Watercolor Parchment Overlays, Ink Grid, Double-Line Frame */
 body[data-style="storybook"] {
+  --backdrop-img: url("../assets/art/storybook/board_backdrop.webp");
+  --board-enemy-img: url("../assets/art/storybook/board_enemy.webp");
+  --board-player-img: url("../assets/art/storybook/board_player.webp");
   --board-frame: #f2e8d2;
   --board-frame-shadow: inset 0 0 0 2px #5a4636, inset 0 0 0 4px #f2e8d2, inset 0 0 0 5px #8f7761, 0 3px 0 #5a4636;
-  --cell-player: #dce7d5;
-  --cell-player-alt: #cfe0c6;
-  --cell-enemy: #e8d5cf;
-  --cell-enemy-alt: #dec4bc;
-  --cell-border: rgba(90, 70, 54, 0.26);
-  --cell-shadow: inset 0 0 8px rgba(120, 95, 70, 0.13);
+  --cell-player: rgba(255, 252, 240, 0.12);
+  --cell-player-alt: rgba(74, 58, 42, 0.10);
+  --cell-enemy: rgba(255, 246, 242, 0.10);
+  --cell-enemy-alt: rgba(62, 42, 46, 0.12);
+  --cell-border: rgba(90, 70, 54, 0.28);
+  --cell-shadow: inset 0 0 6px rgba(90, 70, 54, 0.10);
   --battle-line-bg: #efe2c6;
   --battle-line-text: #4a3728;
   --battle-line-border: #7a5f49;
@@ -191,28 +223,27 @@ body[data-style="storybook"] {
 body[data-theme="dark"][data-style="storybook"] {
   --board-frame: #27221d;
   --board-frame-shadow: inset 0 0 0 2px #8e7964, inset 0 0 0 4px #27221d, inset 0 0 0 5px #5c4d40, 0 3px 0 #0d0b09;
-  --cell-player: #28362a;
-  --cell-player-alt: #212e23;
-  --cell-enemy: #3b2829;
-  --cell-enemy-alt: #312021;
-  --cell-border: rgba(218, 196, 168, 0.14);
-  --cell-shadow: inset 0 0 8px rgba(0, 0, 0, 0.35);
+  --board-night-tint: linear-gradient(rgba(16, 12, 14, 0.42), rgba(16, 12, 14, 0.42));
+  --cell-border: rgba(218, 196, 168, 0.20);
   --battle-line-bg: #322a22;
   --battle-line-text: #ebd6b5;
   --battle-line-border: #8e7964;
 }
 
-/* 4. 16-Bit Pixel Art — Retro SNES Checkerboard, Hard 2px Borders, Zero Blur, Stepped Battle Line */
+/* 4. 16-Bit Pixel Art — Retro SNES Turf/Ash Overlays, Crisp Pixel Grid, Zero Blur */
 body[data-style="pixel"] {
+  --backdrop-img: url("../assets/art/pixel/board_backdrop.webp");
+  --board-enemy-img: url("../assets/art/pixel/board_enemy.webp");
+  --board-player-img: url("../assets/art/pixel/board_player.webp");
   --board-frame: #1e1c24;
   --board-frame-shadow: 4px 4px 0 #1e1c24;
   --board-radius: 0px;
   --cell-radius: 0px;
-  --cell-player: #8cc468;
-  --cell-player-alt: #7ab356;
-  --cell-enemy: #8e7873;
-  --cell-enemy-alt: #7b6661;
-  --cell-border: #26232e;
+  --cell-player: rgba(255, 255, 220, 0.08);
+  --cell-player-alt: rgba(10, 24, 12, 0.16);
+  --cell-enemy: rgba(220, 210, 240, 0.07);
+  --cell-enemy-alt: rgba(10, 8, 16, 0.18);
+  --cell-border: rgba(20, 18, 28, 0.45);
   --cell-border-w: 2px;
   --cell-shadow: none;
   --battle-line-bg: repeating-linear-gradient(90deg, #2b2836 0 12px, #3f3a4f 12px 24px);
@@ -224,11 +255,8 @@ body[data-style="pixel"] {
 body[data-theme="dark"][data-style="pixel"] {
   --board-frame: #0e0d14;
   --board-frame-shadow: inset 0 0 0 2px #524c66, 4px 4px 0 #07060a;
-  --cell-player: #2f5432;
-  --cell-player-alt: #254528;
-  --cell-enemy: #403237;
-  --cell-enemy-alt: #33272c;
-  --cell-border: #14121c;
+  --board-night-tint: linear-gradient(rgba(8, 8, 16, 0.36), rgba(8, 8, 16, 0.36));
+  --cell-border: rgba(18, 16, 26, 0.55);
   --battle-line-bg: repeating-linear-gradient(90deg, #1a1724 0 12px, #2d283d 12px 24px);
   --battle-line-text: #ffdf6b;
   --battle-line-border: #686082;
@@ -471,6 +499,8 @@ body {
 }
 
 .grid {
+  position: relative;
+  isolation: isolate;
   display: grid;
   grid-template-columns: repeat(8, var(--tile-size));
   grid-template-rows: repeat(6, var(--tile-size));
@@ -479,6 +509,41 @@ body {
   background: var(--board-frame);
   border-radius: var(--board-radius);
   box-shadow: var(--board-frame-shadow);
+}
+
+body[data-style]:not([data-style="classic"]) .grid::before {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border-radius: max(0px, calc(var(--board-radius) - 4px));
+  background-size: cover;
+  background-position: center;
+  pointer-events: none;
+  z-index: -1;
+}
+
+body[data-style]:not([data-style="classic"]) .enemy-grid::before {
+  background-image: var(--board-night-tint), var(--board-enemy-img);
+}
+
+body[data-style]:not([data-style="classic"]) .player-grid::before {
+  background-image: var(--board-night-tint), var(--board-player-img);
+}
+
+body[data-style="pixel"] .grid::before {
+  image-rendering: pixelated;
+}
+
+/* Ensure board header labels remain crisp over illustrated backdrops */
+body[data-style]:not([data-style="classic"]) .zone-label,
+body[data-style]:not([data-style="classic"]) .status-toast {
+  background: var(--bg-panel);
+  border: 1.5px solid var(--border-ui);
+  border-radius: 999px;
+  padding: 1px 9px;
+}
+body[data-style]:not([data-style="classic"]) .status-toast:empty {
+  display: none;
 }
 
 .cell {
