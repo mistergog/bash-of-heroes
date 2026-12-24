@@ -536,6 +536,15 @@ body[data-style="pixel"] .battle-line {
 .unit.color-B { background: linear-gradient(145deg, #4388d1, var(--accent-cobalt)); color: #fff; }
 .unit.color-G { background: linear-gradient(145deg, #44a458, var(--accent-emerald)); color: #fff; }
 .unit.color-E { background: linear-gradient(145deg, #8662ad, var(--accent-violet)); color: #fff; }
+.unit.color-E.tier-elite {
+  background: linear-gradient(145deg, #7e4b9e, #4b276b);
+  border-color: #d7a8ff;
+}
+.unit.color-E.tier-champion {
+  background: linear-gradient(145deg, #8f355c, #421836);
+  border-color: #ffd56b;
+  box-shadow: 0 2px 0 rgba(20, 12, 18, 0.7), inset 0 0 10px rgba(255, 213, 107, 0.25);
+}
 
 .unit svg { width: 62%; height: 62%; pointer-events: none; }
 
@@ -787,6 +796,11 @@ body[data-style]:not([data-style="classic"]) .unit.has-art.enemy-wall .unit-art 
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85);
   pointer-events: none;
   z-index: 3;
+}
+.tier-pip-top {
+  bottom: auto;
+  top: 3px;
+  left: 5px;
 }
 .palette-grid .btn { font-size: 0.76rem; padding: 0.38rem 0.3rem; }
 

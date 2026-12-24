@@ -1,6 +1,6 @@
 import { UNIT_TYPES, WALL_SVG } from "./units.js";
 import {
-  COLS, ROWS, createEmptyGrid, cloneState, normalizeState, placePlayerUnit, removeUnitByUid,
+  COLS, ROWS, createEmptyGrid, cloneState, normalizeState, placePlayerUnit, placeEnemyUnit, removeUnitByUid,
   resolveBoard, getBackMostIdleUid, findUnitAnchorByUid, findDropRow,
   countEnemies, resolveVolley, endTurn, callReinforcements, canCallReinforcements
 } from "./engine.js";
@@ -113,9 +113,9 @@ function buildPuzzle(title, moves, pList, eList, opts = {}) {
   pList.forEach(([r, c, typeId]) => placePlayerUnit(player, r, c, typeId));
   eList.forEach(([r, c, spec]) => {
     if (typeof spec === "number") {
-      enemy[r][c] = { color: "E", hp: spec };
+      placeEnemyUnit(enemy, r, c, "E", { hp: spec });
     } else {
-      enemy[r][c] = { color: "E", ...spec };
+      placeEnemyUnit(enemy, r, c, spec.typeId || "E", spec);
     }
   });
   return normalizeState({
@@ -279,8 +279,10 @@ function render(snapshot = state) {
 function getUnitTooltip(u, isEnemy) {
   if (isEnemy) {
     if (u.isWall) return `Enemy Wall (${u.hp} HP) — Blocks direct shots; bypassed by Indirect.`;
-    const timerInfo = u.timer != null ? `, attacks in ${u.timer}T for ${u.atk ?? 6} ATK` : "";
-    return `Enemy Raider (${u.hp} HP${timerInfo})`;
+    const def = UNIT_TYPES[u.typeId || "E"] || UNIT_TYPES.E;
+    const sizeInfo = u.w > 1 || u.h > 1 ? ` ${u.w}×${u.h}` : "";
+    const timerInfo = u.timer != null ? `, attacks in ${u.timer}T for ${u.atk ?? def.defaultAtk ?? 6} ATK` : "";
+    return `${def.name}${sizeInfo} (${u.hp} HP${timerInfo})`;
   }
   const def = UNIT_TYPES[u.typeId || u.color];
   if (!def) return "";
@@ -301,7 +303,7 @@ function renderGrid(container, grid, isEnemy, levelMode = "puzzle") {
       const u = grid[r][c];
       if (u) cell.title = getUnitTooltip(u, isEnemy);
 
-      if (u && (isEnemy || u.isAnchor)) {
+      if (u && u.isAnchor !== false) {
         const div = document.createElement("div");
         div.className = `unit color-${u.color}`;
         if (!isEnemy && u.uid) {
@@ -309,8 +311,8 @@ function renderGrid(container, grid, isEnemy, levelMode = "puzzle") {
         }
         if (u.w === 1 && u.h === 2) div.classList.add("size-1x2");
         if (u.w === 2 && u.h === 2) div.classList.add("size-2x2");
-        if (u.tier === "elite") div.classList.add("tier-elite");
-        if (u.tier === "champion") div.classList.add("tier-champion");
+        if (u.tier === "elite" || u.tier === "enemy_elite") div.classList.add("tier-elite");
+        if (u.tier === "champion" || u.tier === "enemy_champion") div.classList.add("tier-champion");
 
         if (u.state === "wall" || (isEnemy && u.isWall)) div.classList.add("is-wall");
         if (isEnemy && u.isWall) div.classList.add("enemy-wall");
@@ -320,7 +322,7 @@ function renderGrid(container, grid, isEnemy, levelMode = "puzzle") {
 
         const fallbackSvg = (u.state === "wall" || (isEnemy && u.isWall))
           ? WALL_SVG
-          : UNIT_TYPES[u.typeId || u.color].svg;
+          : (UNIT_TYPES[u.typeId || u.color] || UNIT_TYPES.E).svg;
         const artSrc = getArtSrc(artStyle, u, isEnemy);
 
         if (artSrc) {
@@ -342,10 +344,10 @@ function renderGrid(container, grid, isEnemy, levelMode = "puzzle") {
           div.innerHTML = fallbackSvg;
         }
 
-        if (!isEnemy && (u.tier === "elite" || u.tier === "champion")) {
+        if (u.tier === "elite" || u.tier === "champion" || u.tier === "enemy_elite" || u.tier === "enemy_champion") {
           const pip = document.createElement("span");
-          pip.className = "tier-pip";
-          pip.textContent = u.tier === "champion" ? "★★" : "★";
+          pip.className = isEnemy ? "tier-pip tier-pip-top" : "tier-pip";
+          pip.textContent = (u.tier === "champion" || u.tier === "enemy_champion") ? "★★" : "★";
           div.appendChild(pip);
         }
 
@@ -487,7 +489,7 @@ async function playSteps(steps, preSnapshot) {
         for (let ec = 0; ec < COLS; ec++) {
           const beforeEnemy = prev.enemy[er][ec];
           const afterEnemy = step.snapshot.enemy[er][ec];
-          if (beforeEnemy && (!afterEnemy || afterEnemy.hp < beforeEnemy.hp)) {
+          if (beforeEnemy && beforeEnemy.isAnchor !== false && (!afterEnemy || afterEnemy.hp < beforeEnemy.hp)) {
             const dealt = beforeEnemy.hp - (afterEnemy ? afterEnemy.hp : 0);
             const cell = getCellEl($("enemy-grid"), er, ec);
             cell?.querySelector(".unit")?.classList.add("anim-hit");
@@ -512,17 +514,20 @@ async function playSteps(steps, preSnapshot) {
       getCellEl($("enemy-grid"), step.r, step.c)?.querySelector(".unit")?.classList.add("anim-lunge-down");
       await delay(180);
 
-      for (let pr = 0; pr < ROWS; pr++) {
-        const beforeP = prev.player[pr][step.c];
-        const afterP = step.snapshot.player[pr][step.c];
-        const tookHit = beforeP && (
-          !afterP ||
-          (beforeP.hp != null && afterP.hp < beforeP.hp) ||
-          (beforeP.dmg != null && afterP.dmg < beforeP.dmg)
-        );
-        if (tookHit) {
-          getCellEl($("player-grid"), pr, step.c)?.querySelector(".unit")?.classList.add("anim-hit");
-          spawnCallout($("player-grid"), pr, step.c, "HIT!", "dmg");
+      const atkLanes = step.lanes || [step.c];
+      for (const laneCol of atkLanes) {
+        for (let pr = 0; pr < ROWS; pr++) {
+          const beforeP = prev.player[pr][laneCol];
+          const afterP = step.snapshot.player[pr][laneCol];
+          const tookHit = beforeP && (
+            !afterP ||
+            (beforeP.hp != null && afterP.hp < beforeP.hp) ||
+            (beforeP.dmg != null && afterP.dmg < beforeP.dmg)
+          );
+          if (tookHit) {
+            getCellEl($("player-grid"), pr, laneCol)?.querySelector(".unit")?.classList.add("anim-hit");
+            spawnCallout($("player-grid"), pr, laneCol, "HIT!", "dmg");
+          }
         }
       }
       if (step.heroDmg > 0) {
@@ -587,23 +592,31 @@ async function onCellClick(r, c, isEnemy) {
 
   if (mode === "edit") {
     if (activeBrush === "erase") {
-      const target = (isEnemy ? state.enemy : state.player)[r][c];
-      if (isEnemy) state.enemy[r][c] = null;
-      else if (target) removeUnitByUid(state.player, target.uid);
-    } else if (activeBrush === "enemy" && isEnemy) {
-      const hp = Math.max(1, Math.min(99, Number($("edit-enemy-hp").value) || 9));
-      const atk = Math.max(1, Math.min(99, Number($("edit-enemy-atk")?.value) || 6));
+      const targetGrid = isEnemy ? state.enemy : state.player;
+      const target = targetGrid[r][c];
+      if (target?.uid) removeUnitByUid(targetGrid, target.uid);
+      else targetGrid[r][c] = null;
+    } else if ((activeBrush === "enemy" || activeBrush === "EE" || activeBrush === "EC") && isEnemy) {
+      const typeId = activeBrush === "enemy" ? "E" : activeBrush;
+      const def = UNIT_TYPES[typeId] || UNIT_TYPES.E;
+      const hp = Math.max(1, Math.min(999, Number($("edit-enemy-hp").value) || def.defaultHp || 9));
+      const atk = Math.max(1, Math.min(99, Number($("edit-enemy-atk")?.value) || def.defaultAtk || 6));
       const timerVal = Math.max(0, Math.min(9, Number($("edit-enemy-timer")?.value) || 0));
-      const obj = { color: "E", hp, atk };
-      if (timerVal > 0) {
-        obj.timer = timerVal;
-        obj.maxTimer = timerVal;
-      }
-      state.enemy[r][c] = obj;
+      const existing = state.enemy[r][c];
+      if (existing?.uid) removeUnitByUid(state.enemy, existing.uid);
+      else state.enemy[r][c] = null;
+      const placed = placeEnemyUnit(state.enemy, r, c, typeId, {
+        hp,
+        atk,
+        timer: timerVal > 0 ? timerVal : undefined
+      });
+      if (!placed) setToast("Not enough room here for that enemy size.");
     } else if (activeBrush === "enemy_wall" && isEnemy) {
-      const hp = Math.max(1, Math.min(99, Number($("edit-enemy-hp").value) || 14));
-      state.enemy[r][c] = { color: "E", hp, isWall: true };
-    } else if (!isEnemy && UNIT_TYPES[activeBrush]) {
+      const hp = Math.max(1, Math.min(999, Number($("edit-enemy-hp").value) || 14));
+      const existing = state.enemy[r][c];
+      if (existing?.uid) removeUnitByUid(state.enemy, existing.uid);
+      placeEnemyUnit(state.enemy, r, c, "E", { hp, isWall: true });
+    } else if (!isEnemy && UNIT_TYPES[activeBrush] && activeBrush !== "EE" && activeBrush !== "EC") {
       const existing = state.player[r][c];
       if (existing) removeUnitByUid(state.player, existing.uid);
       const placed = placePlayerUnit(state.player, r, c, activeBrush);
@@ -666,8 +679,10 @@ async function onCellClick(r, c, isEnemy) {
 async function onCellRightClick(r, c, isEnemy) {
   if (isAnimating) return;
   if (mode === "edit") {
-    if (isEnemy) state.enemy[r][c] = null;
-    else if (state.player[r][c]) removeUnitByUid(state.player, state.player[r][c].uid);
+    const targetGrid = isEnemy ? state.enemy : state.player;
+    const target = targetGrid[r][c];
+    if (target?.uid) removeUnitByUid(targetGrid, target.uid);
+    else targetGrid[r][c] = null;
     render();
     return;
   }
@@ -755,6 +770,17 @@ function init() {
       activeBrush = btn.dataset.brush;
       document.querySelectorAll(".brush-btn").forEach((b) => b.classList.remove("active"));
       btn.classList.add("active");
+      const isBattleEdit = $("edit-mode")?.value === "battle";
+      if (activeBrush === "enemy") {
+        $("edit-enemy-hp").value = String(UNIT_TYPES.E.defaultHp);
+        if ($("edit-enemy-atk")) $("edit-enemy-atk").value = String(UNIT_TYPES.E.defaultAtk);
+        if ($("edit-enemy-timer") && isBattleEdit) $("edit-enemy-timer").value = String(UNIT_TYPES.E.defaultTimer);
+      } else if (activeBrush === "EE" || activeBrush === "EC") {
+        const def = UNIT_TYPES[activeBrush];
+        $("edit-enemy-hp").value = String(def.defaultHp);
+        if ($("edit-enemy-atk")) $("edit-enemy-atk").value = String(def.defaultAtk);
+        if ($("edit-enemy-timer") && isBattleEdit) $("edit-enemy-timer").value = String(def.defaultTimer);
+      }
     });
   });
 

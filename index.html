@@ -120,12 +120,14 @@
 
         <div class="panel-section">
           <span class="field-label">Enemy Brush</span>
-          <div class="palette-row">
-            <button class="btn brush-btn" data-brush="enemy">Raider</button>
-            <button class="btn brush-btn" data-brush="enemy_wall">Wall</button>
+          <div class="palette-grid enemy-palette">
+            <button class="btn brush-btn" data-brush="enemy">Raider 1×1</button>
+            <button class="btn brush-btn" data-brush="EE">Elite 1×2</button>
+            <button class="btn brush-btn" data-brush="EC">Champ 2×2</button>
           </div>
+          <button class="btn brush-btn full-width" data-brush="enemy_wall">Enemy Wall (1×1)</button>
           <div class="edit-enemy-stats">
-            <label class="mini-field"><span>HP</span><input id="edit-enemy-hp" class="input input-mini" type="number" min="1" max="99" value="9" /></label>
+            <label class="mini-field"><span>HP</span><input id="edit-enemy-hp" class="input input-mini" type="number" min="1" max="999" value="9" /></label>
             <label class="mini-field"><span>ATK</span><input id="edit-enemy-atk" class="input input-mini" type="number" min="1" max="99" value="6" /></label>
             <label class="mini-field"><span>⏳</span><input id="edit-enemy-timer" class="input input-mini" type="number" min="0" max="9" value="0" title="Attack timer in turns (0 = none)" /></label>
           </div>

@@ -1,4 +1,4 @@
-import { COLS, ROWS, createEmptyGrid, placePlayerUnit, normalizeState } from "./engine.js";
+import { COLS, ROWS, createEmptyGrid, placePlayerUnit, placeEnemyUnit, normalizeState } from "./engine.js";
 
 export function encodePuzzle(puzzle) {
   const isBattle = puzzle.mode === "battle";
@@ -28,9 +28,12 @@ export function encodePuzzle(puzzle) {
       if (pu && pu.isAnchor) payload.p.push([r, c, pu.typeId || pu.color]);
 
       const eu = puzzle.enemy[r][c];
-      if (eu) {
+      if (eu && eu.isAnchor !== false) {
+        const typeId = eu.typeId || "E";
         if (eu.isWall) {
           payload.e.push([r, c, eu.hp, 0, null, 1]);
+        } else if (typeId !== "E") {
+          payload.e.push([r, c, eu.hp, eu.atk ?? 6, eu.maxTimer ?? eu.timer ?? null, 0, typeId]);
         } else if (eu.timer != null || (eu.atk != null && eu.atk !== 6)) {
           payload.e.push([r, c, eu.hp, eu.atk ?? 6, eu.maxTimer ?? eu.timer ?? null]);
         } else {
@@ -59,18 +62,13 @@ export function decodePuzzle(hashStr) {
   });
 
   (data.e || []).forEach((entry) => {
-    const [r, c, hp, atk, timer, isWall] = entry;
-    const obj = { color: "E", hp };
-    if (isWall) {
-      obj.isWall = true;
-    } else {
-      if (atk != null) obj.atk = atk;
-      if (timer != null) {
-        obj.timer = timer;
-        obj.maxTimer = timer;
-      }
-    }
-    enemy[r][c] = obj;
+    const [r, c, hp, atk, timer, isWall, typeId] = entry;
+    placeEnemyUnit(enemy, r, c, typeId || "E", {
+      hp,
+      isWall: Boolean(isWall),
+      atk: atk != null ? atk : undefined,
+      timer: timer != null ? timer : undefined
+    });
   });
 
   const isBattle = data.mode === "battle";

@@ -57,13 +57,105 @@ export function normalizeState(raw) {
     for (let c = 0; c < COLS; c++) {
       const e = s.enemy?.[r]?.[c];
       if (!e) continue;
+      if (!e.uid) e.uid = nextUid();
+      if (!e.typeId) e.typeId = "E";
+      const def = UNIT_TYPES[e.typeId] || UNIT_TYPES.E;
+      if (!e.tier) e.tier = def.tier;
+      if (e.w == null) e.w = def.w;
+      if (e.h == null) e.h = def.h;
+      if (e.dr == null) e.dr = 0;
+      if (e.dc == null) e.dc = 0;
+      if (e.isAnchor == null) e.isAnchor = e.dr === 0 && e.dc === 0;
       if (!e.isWall) {
-        if (e.atk == null) e.atk = UNIT_TYPES.E.defaultAtk;
+        if (e.atk == null) e.atk = def.defaultAtk ?? UNIT_TYPES.E.defaultAtk;
         if (e.timer != null && e.maxTimer == null) e.maxTimer = e.timer;
       }
     }
   }
   return s;
+}
+
+/**
+ * Places an enemy unit (1x1 E / Wall, 1x2 EE, or 2x2 EC) with top-left anchor at (r, c).
+ * Returns true if placed, false if out of bounds or blocked.
+ */
+export function placeEnemyUnit(grid, r, c, typeId = "E", extra = {}) {
+  const def = UNIT_TYPES[typeId] || UNIT_TYPES.E;
+  if (r < 0 || c < 0 || r + def.h > ROWS || c + def.w > COLS) return false;
+
+  for (let dr = 0; dr < def.h; dr++) {
+    for (let dc = 0; dc < def.w; dc++) {
+      if (grid[r + dr][c + dc]) return false;
+    }
+  }
+
+  const uid = extra.uid || nextUid();
+  const isWall = Boolean(extra.isWall);
+  const hp = extra.hp ?? def.defaultHp ?? 9;
+  const atk = isWall ? 0 : (extra.atk ?? def.defaultAtk ?? 6);
+  const timer = isWall ? undefined : extra.timer;
+  const maxTimer = timer != null ? (extra.maxTimer ?? timer) : undefined;
+
+  for (let dr = 0; dr < def.h; dr++) {
+    for (let dc = 0; dc < def.w; dc++) {
+      const cell = {
+        uid,
+        typeId: def.id,
+        color: "E",
+        tier: def.tier,
+        w: def.w,
+        h: def.h,
+        dr,
+        dc,
+        isAnchor: dr === 0 && dc === 0,
+        hp
+      };
+      if (isWall) {
+        cell.isWall = true;
+      } else {
+        cell.atk = atk;
+        if (timer != null) {
+          cell.timer = timer;
+          cell.maxTimer = maxTimer;
+        }
+      }
+      grid[r + dr][c + dc] = cell;
+    }
+  }
+  return true;
+}
+
+function setEnemyUnitFields(enemyGrid, uid, patch) {
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const cell = enemyGrid[r][c];
+      if (cell && cell.uid === uid) Object.assign(cell, patch);
+    }
+  }
+}
+
+function getEnemyUnitAnchor(enemyGrid, r, c) {
+  const cell = enemyGrid[r]?.[c];
+  if (!cell) return null;
+  if (cell.isAnchor !== false) return cell;
+  const ar = r - (cell.dr || 0);
+  const ac = c - (cell.dc || 0);
+  return enemyGrid[ar]?.[ac] || cell;
+}
+
+function applyEnemyDamage(enemyGrid, r, c, dmg) {
+  const target = getEnemyUnitAnchor(enemyGrid, r, c);
+  if (!target) return { dealt: 0, killed: false, target: null };
+  const dealt = Math.min(target.hp, dmg);
+  const newHp = target.hp - dealt;
+  if (newHp <= 0) {
+    if (target.uid) removeUnitByUid(enemyGrid, target.uid);
+    else enemyGrid[r][c] = null;
+    return { dealt, killed: true, target };
+  }
+  if (target.uid) setEnemyUnitFields(enemyGrid, target.uid, { hp: newHp });
+  else target.hp = newHp;
+  return { dealt, killed: false, target };
 }
 
 /**
@@ -506,7 +598,8 @@ export function countEnemies(enemyGrid) {
   let count = 0;
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
-      if (enemyGrid[r][c] && !enemyGrid[r][c].isWall) count++;
+      const e = enemyGrid[r][c];
+      if (e && !e.isWall && e.isAnchor !== false) count++;
     }
   }
   return count;
@@ -571,12 +664,14 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
         const frontRow = findFrontmostOccupiedEnemyRow(state.enemy);
         if (frontRow !== -1) {
           let hitCount = 0;
+          const splashedUids = new Set();
           for (let ec = 0; ec < COLS; ec++) {
             const target = state.enemy[frontRow][ec];
             if (!target) continue;
-            target.hp -= 4;
+            if (target.uid && splashedUids.has(target.uid)) continue;
+            if (target.uid) splashedUids.add(target.uid);
+            applyEnemyDamage(state.enemy, frontRow, ec, 4);
             hitCount++;
-            if (target.hp <= 0) state.enemy[frontRow][ec] = null;
           }
           if (hitCount > 0) traitNotes.push(`Firebreath 4 splash to Row ${ROWS - frontRow}`);
         }
@@ -592,9 +687,14 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
         let remainingDmg = lanes.length === 2
           ? (idx === 0 ? Math.ceil(u.dmg / 2) : Math.floor(u.dmg / 2))
           : u.dmg;
+        const hitUidsInLane = new Set();
 
         for (let er = ROWS - 1; er >= 0 && remainingDmg > 0; er--) {
-          const enemy = state.enemy[er][lane];
+          const cell = state.enemy[er][lane];
+          if (!cell) continue;
+          if (cell.uid && hitUidsInLane.has(cell.uid)) continue;
+
+          const enemy = getEnemyUnitAnchor(state.enemy, er, lane);
           if (!enemy) continue;
 
           if (isIndirect && enemy.isWall) {
@@ -602,29 +702,29 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
             continue;
           }
 
+          if (enemy.uid) hitUidsInLane.add(enemy.uid);
+
           if (isShieldbreaker && enemy.isWall) {
             brokeWallBonus = true;
             const boosted = Math.floor(remainingDmg * 1.5);
             if (boosted >= enemy.hp) {
               const cost = Math.ceil(enemy.hp / 1.5);
-              enemy.hp = 0;
+              applyEnemyDamage(state.enemy, er, lane, enemy.hp);
               remainingDmg = Math.max(0, remainingDmg - cost);
-              state.enemy[er][lane] = null;
             } else {
-              enemy.hp -= boosted;
+              applyEnemyDamage(state.enemy, er, lane, boosted);
               remainingDmg = 0;
             }
             continue;
           }
 
-          const dealt = Math.min(enemy.hp, remainingDmg);
-          enemy.hp -= dealt;
+          const { dealt, killed } = applyEnemyDamage(state.enemy, er, lane, remainingDmg);
           remainingDmg -= dealt;
 
-          if (enemy.hp <= 0) {
-            state.enemy[er][lane] = null;
-          } else if (isArcaneSnipe && !enemy.isWall && enemy.timer != null) {
-            enemy.timer += 1;
+          if (!killed && isArcaneSnipe && !enemy.isWall && enemy.timer != null) {
+            const nextTimer = enemy.timer + 1;
+            if (enemy.uid) setEnemyUnitFields(state.enemy, enemy.uid, { timer: nextTimer });
+            else enemy.timer = nextTimer;
             snipedCount++;
           }
         }
@@ -784,10 +884,12 @@ export function endTurn(state) {
   for (let c = 0; c < COLS; c++) {
     for (let r = ROWS - 1; r >= 0; r--) {
       const e = state.enemy[r][c];
-      if (!e || e.isWall || e.timer == null) continue;
-      e.timer = Math.max(0, e.timer - 1);
+      if (!e || e.isWall || e.isAnchor === false || e.timer == null) continue;
+      const nextTimer = Math.max(0, e.timer - 1);
+      if (e.uid) setEnemyUnitFields(state.enemy, e.uid, { timer: nextTimer });
+      else e.timer = nextTimer;
       tickedEnemies++;
-      if (e.timer <= 0) readyEnemies.push({ r, c });
+      if (nextTimer <= 0) readyEnemies.push({ r, c });
     }
   }
   if (tickedEnemies > 0 && readyEnemies.length === 0) {
@@ -801,20 +903,32 @@ export function endTurn(state) {
   for (const { r, c } of readyEnemies) {
     const enemy = state.enemy[r][c];
     if (!enemy) continue;
-    const atk = enemy.atk ?? UNIT_TYPES.E.defaultAtk;
-    const heroDmg = applyEnemyColumnAttack(state, c, atk);
-    enemy.timer = enemy.maxTimer || UNIT_TYPES.E.defaultTimer;
+    const def = UNIT_TYPES[enemy.typeId] || UNIT_TYPES.E;
+    const atk = enemy.atk ?? def.defaultAtk ?? UNIT_TYPES.E.defaultAtk;
+    const lanes = (enemy.w || 1) === 2 ? [c, c + 1] : [c];
+    let heroDmg = 0;
+    lanes.forEach((lane, idx) => {
+      const laneAtk = lanes.length === 2
+        ? (idx === 0 ? Math.ceil(atk / 2) : Math.floor(atk / 2))
+        : atk;
+      heroDmg += applyEnemyColumnAttack(state, lane, laneAtk);
+    });
+    const resetTimer = enemy.maxTimer || def.defaultTimer || UNIT_TYPES.E.defaultTimer;
+    if (enemy.uid) setEnemyUnitFields(state.enemy, enemy.uid, { timer: resetTimer });
+    else enemy.timer = resetTimer;
 
+    const colLabel = lanes.length === 2 ? `Cols ${c + 1}-${c + 2}` : `Col ${c + 1}`;
     steps.push({
       type: "enemy_attack",
       r,
       c,
+      lanes,
       atk,
       heroDmg,
       snapshot: cloneState(state),
       text: heroDmg > 0
-        ? `Col ${c + 1} Enemy strikes for ${atk} ATK (${heroDmg} to Your Hero)!`
-        : `Col ${c + 1} Enemy strikes for ${atk} ATK (blocked by your frontline)!`
+        ? `${colLabel} ${def.name} strikes for ${atk} ATK (${heroDmg} to Your Hero)!`
+        : `${colLabel} ${def.name} strikes for ${atk} ATK (blocked by your frontline)!`
     });
 
     if ((state.playerHp ?? 50) <= 0) {

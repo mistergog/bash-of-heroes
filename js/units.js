@@ -68,11 +68,21 @@ export const UNIT_TYPES = {
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l6 6h-3l4 5h-4v7H9v-7H5l4-5H6l6-6z"/></svg>`
   },
 
-  // Enemy
+  // Enemies
   E: {
     id: "E", color: "E", tier: "enemy", w: 1, h: 1,
-    name: "Enemy Raider", defaultAtk: 6, defaultTimer: 2,
+    name: "Enemy Raider", defaultHp: 9, defaultAtk: 6, defaultTimer: 2,
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 4v5c0 5-3.5 8-7 9-3.5-1-7-4-7-9V7l7-4z"/><path d="M9 11h.01M15 11h.01M9 15h6"/></svg>`
+  },
+  EE: {
+    id: "EE", color: "E", tier: "enemy_elite", w: 1, h: 2,
+    name: "Enemy Elite", defaultHp: 30, defaultAtk: 10, defaultTimer: 3,
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 4l3 4 4-3 4 3 3-4-1 8c0 4.5-2.5 7.5-6 9-3.5-1.5-6-4.5-6-9L5 4z"/><path d="M9.5 11.5h.01M14.5 11.5h.01"/><path d="M9 15.5l3 1.5 3-1.5"/></svg>`
+  },
+  EC: {
+    id: "EC", color: "E", tier: "enemy_champion", w: 2, h: 2,
+    name: "Enemy Champion", defaultHp: 60, defaultAtk: 16, defaultTimer: 4,
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6l4 4 5-6 5 6 4-4-2 9c-1 3.5-3.5 5.5-7 6.5-3.5-1-6-3-7-6.5L3 6z"/><path d="M8.5 13h2M13.5 13h2"/><path d="M9 17l1.5-1 1.5 1 1.5-1 1.5 1"/></svg>`
   }
 };
 
