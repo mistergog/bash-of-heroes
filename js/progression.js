@@ -3,6 +3,15 @@
 
 export const XP_STORAGE_KEY = "boheroes_xp";
 export const MAX_HERO_LEVEL = 10;
+export const MAX_HERO_XP = 9999999;
+
+function clampXp(val, fallback = 0) {
+  if (typeof val === "number" && Number.isFinite(val)) {
+    return Math.max(0, Math.min(MAX_HERO_XP, Math.floor(val)));
+  }
+  const fb = (typeof fallback === "number" && Number.isFinite(fallback)) ? fallback : 0;
+  return Math.max(0, Math.min(MAX_HERO_XP, Math.floor(fb)));
+}
 
 // Cumulative XP required to reach each Hero Level (index 0 = Lv. 1, index 9 = Lv. 10)
 export const LEVEL_XP_THRESHOLDS = [
@@ -19,7 +28,7 @@ export const LEVEL_XP_THRESHOLDS = [
 ];
 
 export function getHeroLevelFromXp(xp) {
-  const safeXp = Math.max(0, Math.floor(Number(xp) || 0));
+  const safeXp = clampXp(xp, 0);
   let level = 1;
   for (let i = 1; i < LEVEL_XP_THRESHOLDS.length; i++) {
     if (safeXp >= LEVEL_XP_THRESHOLDS[i]) level = i + 1;
@@ -54,7 +63,7 @@ export function getHeroCapsForLevel(level) {
 }
 
 export function getHeroProgressInfo(xp) {
-  const safeXp = Math.max(0, Math.floor(Number(xp) || 0));
+  const safeXp = clampXp(xp, 0);
   const level = getHeroLevelFromXp(safeXp);
   const isMax = level >= MAX_HERO_LEVEL;
   const floorXp = LEVEL_XP_THRESHOLDS[level - 1];
@@ -114,21 +123,24 @@ export function computeRetroactiveXp(starterPuzzles, starterSlugs, completedSlug
 }
 
 export function loadHeroXp(fallbackXp = 0) {
+  const safeFallback = clampXp(fallbackXp, 0);
   try {
     const raw = localStorage.getItem(XP_STORAGE_KEY);
     if (raw != null) {
       const parsed = JSON.parse(raw);
-      if (typeof parsed === "number" && Number.isFinite(parsed)) return Math.max(0, Math.floor(parsed));
-      if (parsed && typeof parsed === "object" && Number.isFinite(Number(parsed.xp))) {
-        return Math.max(0, Math.floor(Number(parsed.xp)));
+      if (typeof parsed === "number" && Number.isFinite(parsed)) {
+        return clampXp(parsed, safeFallback);
+      }
+      if (parsed && typeof parsed === "object" && typeof parsed.xp === "number" && Number.isFinite(parsed.xp)) {
+        return clampXp(parsed.xp, safeFallback);
       }
     }
   } catch {}
-  return Math.max(0, Math.floor(Number(fallbackXp) || 0));
+  return safeFallback;
 }
 
 export function saveHeroXp(xp) {
-  const safeXp = Math.max(0, Math.floor(Number(xp) || 0));
+  const safeXp = clampXp(xp, 0);
   const level = getHeroLevelFromXp(safeXp);
   try {
     localStorage.setItem(XP_STORAGE_KEY, JSON.stringify({ xp: safeXp, level }));

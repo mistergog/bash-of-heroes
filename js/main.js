@@ -664,9 +664,13 @@ const STARTER_SLUGS = (() => {
 })();
 const STARTER_SLUG_SET = new Set(STARTER_SLUGS);
 
+const MAX_COMPLETED_SLUGS = 200;
+const VALID_SLUG_RE = /^[a-z0-9-]{1,80}$/;
+
 function saveCompletedLevels() {
   try {
-    localStorage.setItem(COMPLETED_STORAGE_KEY, JSON.stringify([...completedLevels].sort()));
+    const capped = [...completedLevels].filter((s) => VALID_SLUG_RE.test(s)).sort().slice(0, MAX_COMPLETED_SLUGS);
+    localStorage.setItem(COMPLETED_STORAGE_KEY, JSON.stringify(capped));
   } catch {}
 }
 
@@ -675,14 +679,15 @@ try {
   const saved = JSON.parse(localStorage.getItem(COMPLETED_STORAGE_KEY) || "[]");
   if (Array.isArray(saved)) {
     let migratedFromIndices = false;
-    saved.forEach((entry) => {
-      if (typeof entry === "string" && entry.trim()) {
-        completedLevels.add(entry.trim());
+    for (const entry of saved.slice(0, MAX_COMPLETED_SLUGS)) {
+      if (typeof entry === "string") {
+        const cleanSlug = entry.trim().toLowerCase();
+        if (VALID_SLUG_RE.test(cleanSlug)) completedLevels.add(cleanSlug);
       } else if (Number.isInteger(entry) && entry >= 0 && entry < STARTER_SLUGS.length) {
         completedLevels.add(STARTER_SLUGS[entry]);
         migratedFromIndices = true;
       }
-    });
+    }
     if (migratedFromIndices) saveCompletedLevels();
   }
 } catch {}
@@ -763,6 +768,11 @@ function refreshHeroXpUI() {
 }
 
 function handleLevelVictory(starterIdx, levelState) {
+  // Prevent trivial 1-HP custom/editor drafts from farming Hero XP
+  if (starterIdx === null || starterIdx < 0 || starterIdx >= STARTER_PUZZLES.length) {
+    lastVictoryXpNote = "";
+    return;
+  }
   const isFirstClear = markLevelCompleted(starterIdx);
   const before = getHeroProgressInfo(heroXp);
   const gain = getLevelXpReward(levelState, { isFirstClear });
@@ -813,7 +823,12 @@ let activeStarterIndex = 0;
 
 let currentPuzzle = cloneState(STARTER_PUZZLES[0]);
 let state = cloneState(currentPuzzle);
+const MAX_HISTORY = 60;
 let history = [];
+function pushHistory(snapshot) {
+  if (history.length >= MAX_HISTORY) history.shift();
+  history.push(snapshot);
+}
 
 const $ = (id) => document.getElementById(id);
 
@@ -2853,7 +2868,7 @@ async function onCellClick(r, c, isEnemy) {
       const existing = state.enemy[r][c];
       if (existing?.uid) removeUnitByUid(state.enemy, existing.uid);
       placeEnemyUnit(state.enemy, r, c, "E", { hp, isWall: true });
-    } else if (!isEnemy && UNIT_TYPES[activeBrush] && activeBrush !== "EE" && activeBrush !== "EC") {
+    } else if (!isEnemy && UNIT_TYPES[activeBrush] && activeBrush !== "E" && activeBrush !== "EE" && activeBrush !== "EC") {
       const existing = state.player[r][c];
       if (existing) removeUnitByUid(state.player, existing.uid);
       const placed = placePlayerUnit(state.player, r, c, activeBrush);
@@ -2876,7 +2891,7 @@ async function onCellClick(r, c, isEnemy) {
       return;
     }
     const preSnapshot = cloneState(state);
-    history.push(preSnapshot);
+    pushHistory(preSnapshot);
     selectedUid = null;
     const steps = castHeroSpell(state, c);
     if (!steps.length) {
@@ -2959,7 +2974,7 @@ async function onCellClick(r, c, isEnemy) {
   }
 
   const preSnapshot = cloneState(state);
-  history.push(preSnapshot);
+  pushHistory(preSnapshot);
   removeUnitByUid(state.player, selectedUid);
   placePlayerUnit(state.player, drop.r, drop.c, info.unit.typeId, { uid: info.unit.uid });
   state.moves -= 1;
@@ -2991,7 +3006,7 @@ async function attemptDismiss(r, c) {
   const u = state.player[r][c];
   if (!u || (u.state !== "idle" && u.state !== "wall")) return;
   const preSnapshot = cloneState(state);
-  history.push(preSnapshot);
+  pushHistory(preSnapshot);
   if (u.uid) removeUnitByUid(state.player, u.uid);
   else state.player[r][c] = null;
   state.moves -= 1;
@@ -3208,7 +3223,7 @@ function init() {
       return;
     }
     const preSnapshot = cloneState(state);
-    history.push(preSnapshot);
+    pushHistory(preSnapshot);
     selectedUid = null;
     const steps = castHeroSpell(state);
     if (!steps.length) {
@@ -3459,7 +3474,7 @@ function init() {
     if (activeAnimKind === "board") flushAnimations();
     if (!canCallReinforcements(state)) return;
     const preSnapshot = cloneState(state);
-    history.push(preSnapshot);
+    pushHistory(preSnapshot);
     selectedUid = null;
     const steps = callReinforcements(state);
     if (!steps.length) {
@@ -3503,14 +3518,14 @@ function init() {
     const preSnapshot = cloneState(state);
 
     if (state.mode === "battle") {
-      history.push(preSnapshot);
+      pushHistory(preSnapshot);
       selectedUid = null;
       const steps = endTurn(state, { runAiTurn });
       await playSteps(steps, preSnapshot, "combat");
       return;
     }
 
-    history.push(preSnapshot);
+    pushHistory(preSnapshot);
     const steps = resolveVolley(state);
     const completed = await playSteps(steps, preSnapshot, "combat");
     if (!completed) return;

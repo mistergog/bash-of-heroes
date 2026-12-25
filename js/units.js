@@ -1,6 +1,14 @@
 export const WALL_BASE_HP = 12;
 
-export const UNIT_TYPES = {
+function freezeRegistry(obj) {
+  const dict = Object.create(null);
+  for (const [k, v] of Object.entries(obj)) {
+    dict[k] = Object.freeze(v);
+  }
+  return Object.freeze(dict);
+}
+
+export const UNIT_TYPES = freezeRegistry({
   // ==========================================================================
   // South Faction (Vanguard) — Core 1x1 Units
   // ==========================================================================
@@ -211,9 +219,9 @@ export const UNIT_TYPES = {
     name: "Enemy Champion", defaultHp: 60, defaultAtk: 16, defaultTimer: 4,
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6l4 4 5-6 5 6 4-4-2 9c-1 3.5-3.5 5.5-7 6.5-3.5-1-6-3-7-6.5L3 6z"/><path d="M8.5 13h2M13.5 13h2"/><path d="M9 17l1.5-1 1.5 1 1.5-1 1.5 1"/></svg>`
   }
-};
+});
 
-export const FACTIONS = {
+export const FACTIONS = freezeRegistry({
   south: {
     id: "south",
     name: "Vanguard (South)",
@@ -236,10 +244,12 @@ export const FACTIONS = {
       champions: { R: "NRC", B: "NBC", G: "NGC" }
     }
   }
-};
+});
 
 export function normalizeLoadout(raw, factionId = "south") {
-  const fac = FACTIONS[factionId] || FACTIONS.south;
+  const fac = (typeof factionId === "string" && Object.prototype.hasOwnProperty.call(FACTIONS, factionId))
+    ? FACTIONS[factionId]
+    : FACTIONS.south;
   const def = fac.defaultLoadout;
   const out = {
     elites: { ...def.elites },
@@ -262,7 +272,7 @@ export const WALL_TIER2_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="curr
 
 export const WALL_TIER3_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h4v4h10V4h4v16H3V4z"/><path d="M3 10h18"/><path d="M9 20v-5a3 3 0 0 1 6 0v5"/><path d="M12 12v8"/></svg>`;
 
-export const ARTIFACTS = {
+export const ARTIFACTS = freezeRegistry({
   none: {
     id: "none",
     name: "No Artifact",
@@ -298,9 +308,9 @@ export const ARTIFACTS = {
     name: "Crown of Elrath",
     desc: "Gain +50% faster Hero MP in Battle Mode."
   }
-};
+});
 
-export const HERO_SPELLS = {
+export const HERO_SPELLS = freezeRegistry({
   smite: {
     id: "smite",
     name: "Solar Smite",
@@ -331,4 +341,4 @@ export const HERO_SPELLS = {
     targeted: false,
     desc: "Calls Reinforcements for 0 Moves and guarantees at least 1 Elite (if reserves allow)."
   }
-};
+});

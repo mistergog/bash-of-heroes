@@ -1,10 +1,18 @@
-import { COLS, ROWS, createEmptyGrid, placePlayerUnit, placeEnemyUnit, normalizeState } from "./engine.js";
+import { COLS, ROWS, IDLE_UNIT_HP, createEmptyGrid, placePlayerUnit, placeEnemyUnit, normalizeState } from "./engine.js";
 import { UNIT_TYPES, ARTIFACTS, HERO_SPELLS, normalizeLoadout } from "./units.js";
 
-const MAX_HASH_LENGTH = 32768;
+const MAX_HASH_LENGTH = 8192;
 const MAX_TITLE_LENGTH = 80;
 const MAX_GRID_ENTRIES = 128;
+const BASE64URL_RE = /^[A-Za-z0-9_-]+$/;
+const UNSAFE_TITLE_CHARS_RE = /[\u0000-\u001F\u007F\u202A-\u202E\u2066-\u2069]/g;
 const hasOwn = (obj, key) => typeof key === "string" && Object.prototype.hasOwnProperty.call(obj, key);
+
+function sanitizeTitle(raw, fallback) {
+  if (typeof raw !== "string") return fallback;
+  const cleaned = raw.replace(UNSAFE_TITLE_CHARS_RE, "").trim().slice(0, MAX_TITLE_LENGTH);
+  return cleaned || fallback;
+}
 
 function utf8ToBase64Url(str) {
   const bytes = new TextEncoder().encode(str);
@@ -14,7 +22,11 @@ function utf8ToBase64Url(str) {
 }
 
 function base64UrlToUtf8(b64url) {
-  const b64 = b64url.replace(/-/g, "+").replace(/_/g, "/");
+  if (!BASE64URL_RE.test(b64url) || b64url.length % 4 === 1) {
+    throw new Error("Invalid Base64URL puzzle encoding.");
+  }
+  const padLen = (4 - (b64url.length % 4)) % 4;
+  const b64 = b64url.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat(padLen);
   const bin = atob(b64);
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -23,6 +35,7 @@ function base64UrlToUtf8(b64url) {
 
 function safePositiveInt(val, fallback, min = 1, max = 9999) {
   if (val == null || val === "") return fallback;
+  if (typeof val !== "number" && typeof val !== "string") return fallback;
   const n = Number(val);
   if (!Number.isFinite(n)) return fallback;
   return Math.max(min, Math.min(max, Math.floor(n)));
@@ -30,13 +43,14 @@ function safePositiveInt(val, fallback, min = 1, max = 9999) {
 
 export function encodePuzzle(puzzle) {
   const isBattle = puzzle.mode === "battle";
-  const movesVal = Number.isFinite(Number(puzzle.movesPerTurn))
-    ? Math.max(0, Math.floor(Number(puzzle.movesPerTurn)))
-    : Number.isFinite(Number(puzzle.moves))
-      ? Math.max(0, Math.floor(Number(puzzle.moves)))
-      : (isBattle ? 3 : 2);
+  const movesVal = safePositiveInt(
+    puzzle.movesPerTurn != null ? puzzle.movesPerTurn : puzzle.moves,
+    isBattle ? 3 : 2,
+    0,
+    99
+  );
   const payload = {
-    t: String(puzzle.title || "Custom Puzzle").slice(0, MAX_TITLE_LENGTH),
+    t: sanitizeTitle(puzzle.title, "Custom Puzzle"),
     m: movesVal,
     p: [],
     e: []
@@ -116,7 +130,9 @@ export function encodePuzzle(puzzle) {
 
 export function decodePuzzle(hashStr) {
   if (typeof hashStr !== "string") throw new Error("Invalid puzzle link.");
-  const clean = hashStr.replace(/^.*#p=/, "").trim();
+  if (hashStr.length > MAX_HASH_LENGTH + 512) throw new Error("Puzzle link is too large.");
+  const markerIdx = hashStr.lastIndexOf("#p=");
+  const clean = (markerIdx >= 0 ? hashStr.slice(markerIdx + 3) : hashStr).trim();
   if (!clean || clean.length > MAX_HASH_LENGTH) throw new Error("Puzzle link is empty or too large.");
   const json = base64UrlToUtf8(clean);
   const data = JSON.parse(json);
@@ -147,7 +163,9 @@ export function decodePuzzle(hashStr) {
     if (!Number.isInteger(r) || !Number.isInteger(c)) continue;
     const typeId = hasOwn(UNIT_TYPES, rawTypeId) ? rawTypeId : "E";
     if (rawTypeId && hasOwn(UNIT_TYPES, rawTypeId) && typeId !== "E" && typeId !== "EE" && typeId !== "EC") {
-      const hp = safePositiveInt(rawHp, 4, 1, 999);
+      const unitDef = UNIT_TYPES[typeId];
+      const maxIdleHp = IDLE_UNIT_HP[unitDef.tier] ?? 4;
+      const hp = safePositiveInt(rawHp, maxIdleHp, 1, maxIdleHp);
       placePlayerUnit(enemy, r, c, typeId, { hp });
       continue;
     }
@@ -166,13 +184,15 @@ export function decodePuzzle(hashStr) {
       }
       continue;
     }
-    const def = UNIT_TYPES[typeId] || UNIT_TYPES.E;
+    const wallFlag = Boolean(isWall);
+    const effectiveTypeId = wallFlag ? "E" : typeId;
+    const def = UNIT_TYPES[effectiveTypeId] || UNIT_TYPES.E;
     const hp = safePositiveInt(rawHp, def.defaultHp ?? 9, 1, 9999);
     const atk = rawAtk != null ? safePositiveInt(rawAtk, def.defaultAtk ?? 6, 0, 999) : undefined;
     const timer = rawTimer != null ? safePositiveInt(rawTimer, def.defaultTimer ?? 2, 1, 99) : undefined;
-    placeEnemyUnit(enemy, r, c, typeId, {
+    placeEnemyUnit(enemy, r, c, effectiveTypeId, {
       hp,
-      isWall: Boolean(isWall),
+      isWall: wallFlag,
       atk,
       timer
     });
@@ -180,9 +200,7 @@ export function decodePuzzle(hashStr) {
 
   const moves = safePositiveInt(data.m, isBattle ? 3 : 2, 0, 99);
   const aiDifficulty = data.ai === 1 ? "casual" : data.ai === 3 ? "diabolical" : "tactician";
-  const title = (typeof data.t === "string" && data.t.trim())
-    ? data.t.trim().slice(0, MAX_TITLE_LENGTH)
-    : "Shared Puzzle";
+  const title = sanitizeTitle(data.t, "Shared Puzzle");
   const php = safePositiveInt(data.php, 50, 1, 9999);
   const ehp = safePositiveInt(data.ehp, 50, 1, 9999);
   const seed = (data.seed != null && Number.isFinite(Number(data.seed)))

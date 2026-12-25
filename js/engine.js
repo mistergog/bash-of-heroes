@@ -3,7 +3,7 @@ import { UNIT_TYPES, WALL_BASE_HP, ARTIFACTS, HERO_SPELLS, FACTIONS, normalizeLo
 export const COLS = 8;
 export const ROWS = 6;
 
-export const IDLE_UNIT_HP = { core: 4, elite: 12, champion: 24 };
+export const IDLE_UNIT_HP = Object.freeze(Object.assign(Object.create(null), { core: 4, elite: 12, champion: 24 }));
 export const ARCHER_WALL_COVER_MULT = 0.5;
 export const REINFORCE_TILE_TARGET = 24;
 export const REINFORCE_MAX_UNITS = 12;
@@ -13,7 +13,9 @@ export const MAX_SPECIALTY_PER_CALL = 1;
 export const DEFAULT_RESERVES = { elites: 6, champions: 3 };
 
 function getPoolIdsForTier(tier, { faction = "south", loadout = null } = {}) {
-  const fac = FACTIONS[faction] || FACTIONS.south;
+  const fac = (typeof faction === "string" && Object.prototype.hasOwnProperty.call(FACTIONS, faction))
+    ? FACTIONS[faction]
+    : FACTIONS.south;
   if (tier === "core") return fac.core;
   const ld = normalizeLoadout(loadout, fac.id);
   if (tier === "elite") return Object.values(ld.elites);
@@ -102,7 +104,7 @@ export function normalizeState(raw) {
   s.enemyMaxMp = safeNum(s.enemyMaxMp, 100, 1, 999);
   s.enemyMp = safeNum(s.enemyMp, 0, 0, s.enemyMaxMp);
   s.enemySpellId = hasOwn(HERO_SPELLS, s.enemySpellId) ? s.enemySpellId : "smite";
-  s.outcome = s.outcome || null;
+  s.outcome = (s.outcome === "victory" || s.outcome === "defeat") ? s.outcome : null;
   s.artifact = hasOwn(ARTIFACTS, s.artifact) ? s.artifact : "none";
   s.enemyArtifact = hasOwn(ARTIFACTS, s.enemyArtifact) ? s.enemyArtifact : "none";
   s.freeReinforceUsed = Boolean(s.freeReinforceUsed);
@@ -141,9 +143,60 @@ export function normalizeState(raw) {
     champions: safeNum(rawERes.champions, DEFAULT_RESERVES.champions, 0, 99)
   };
 
+  // Ensure both grids have exact ROWS x COLS shape before validating cells
+  const ensureGridShape = (g) => {
+    const out = createEmptyGrid();
+    if (!Array.isArray(g)) return out;
+    for (let r = 0; r < ROWS; r++) {
+      if (!Array.isArray(g[r])) continue;
+      for (let c = 0; c < COLS; c++) {
+        out[r][c] = g[r][c] && typeof g[r][c] === "object" ? g[r][c] : null;
+      }
+    }
+    return out;
+  };
+  s.player = ensureGridShape(s.player);
+  s.enemy = ensureGridShape(s.enemy);
+
+  // Validate player grid cells (typeId, state, footprint bounds, numeric stats)
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
-      const e = s.enemy?.[r]?.[c];
+      const p = s.player[r][c];
+      if (!p) continue;
+      const typeId = p.typeId || p.color;
+      if (!hasOwn(UNIT_TYPES, typeId) || typeId === "E" || typeId === "EE" || typeId === "EC") {
+        s.player[r][c] = null;
+        continue;
+      }
+      const def = UNIT_TYPES[typeId];
+      if (!p.uid) p.uid = nextUid();
+      p.typeId = def.id;
+      p.color = def.color;
+      p.tier = def.tier;
+      if (p.state !== "idle" && p.state !== "wall" && p.state !== "attack") p.state = "idle";
+      p.w = safeNum(p.w, def.w || 1, 1, 2);
+      p.h = safeNum(p.h, def.h || 1, 1, 2);
+      p.dr = safeNum(p.dr, 0, 0, p.h - 1);
+      p.dc = safeNum(p.dc, 0, 0, p.w - 1);
+      p.isAnchor = p.dr === 0 && p.dc === 0;
+      if (p.state === "wall") {
+        p.wallBaseHp = safeNum(p.wallBaseHp, WALL_BASE_HP, 1, 999);
+        p.hp = safeNum(p.hp, p.wallBaseHp, 1, 999);
+        p.maxHp = safeNum(p.maxHp, p.hp, p.hp, 999);
+        p.wallTier = computeWallTier(p.hp, p.wallBaseHp);
+      } else if (p.state === "idle") {
+        const maxIdle = IDLE_UNIT_HP[def.tier] ?? 4;
+        p.hp = safeNum(p.hp, maxIdle, 1, maxIdle);
+      } else if (p.state === "attack") {
+        p.turnsLeft = safeNum(p.turnsLeft, def.charge ?? 1, 0, 99);
+        if (p.dmg != null) p.dmg = safeNum(p.dmg, def.baseDmg ?? 9, 0, 9999);
+      }
+    }
+  }
+
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const e = s.enemy[r][c];
       if (!e) continue;
       if (!e.uid) e.uid = nextUid();
       if (!hasOwn(UNIT_TYPES, e.typeId)) e.typeId = "E";
@@ -212,7 +265,7 @@ export function flipGridRows(grid) {
       const h = cell.h || 1;
       const w = cell.w || 1;
       const newAnchorR = ROWS - r - h;
-      if (newAnchorR < 0 || newAnchorR + h > ROWS) continue;
+      if (newAnchorR < 0 || newAnchorR + h > ROWS || c < 0 || c + w > COLS) continue;
       for (let dr = 0; dr < h; dr++) {
         for (let dc = 0; dc < w; dc++) {
           const copy = { ...cell, dr, dc, isAnchor: dr === 0 && dc === 0 };
@@ -298,7 +351,7 @@ export function setPlayerLoadout(state, nextLoadout) {
  * adjusting Leaf Plate's +15 Max HP cleanly without double-applying.
  */
 export function setBattleArtifact(state, artifactId) {
-  const next = ARTIFACTS[artifactId] ? artifactId : "none";
+  const next = hasOwn(ARTIFACTS, artifactId) ? artifactId : "none";
   if (state.artifactHpApplied) {
     state.playerMaxHp = state.basePlayerMaxHp || Math.max(5, state.playerMaxHp - 15);
     state.playerHp = Math.min(state.playerMaxHp, Math.max(1, state.playerHp - 15));
@@ -315,7 +368,7 @@ export function setBattleArtifact(state, artifactId) {
 }
 
 export function setHeroSpell(state, spellId) {
-  state.heroSpellId = HERO_SPELLS[spellId] ? spellId : "smite";
+  state.heroSpellId = hasOwn(HERO_SPELLS, spellId) ? spellId : "smite";
   return state;
 }
 
@@ -816,7 +869,8 @@ export function resolveBoard(state, actionType, { captureSnapshots = true } = {}
   steps.push({ type: "compact", snapshot: captureSnapshots ? cloneState(state) : null, text: "Units slide forward." });
 
   let changed = true;
-  while (changed) {
+  let resolveGuard = 0;
+  while (changed && resolveGuard++ < 64) {
     changed = false;
 
     // SIMULTANEOUS PASS: Detect all Walls, Champions, Elites, and Core Attacks on the
@@ -2329,7 +2383,8 @@ export function endTurn(state, { runAiTurn = null } = {}) {
 
   // 3. Compact gaps, cascade any degraded same-tier wall fusions, advance turn, and refill moves
   compactPlayerGrid(state.player);
-  while (checkWallFusion(state, steps)) {
+  let fuseGuard = 0;
+  while (checkWallFusion(state, steps) && fuseGuard++ < 48) {
     // Cascades if enemy damage dropped a front wall to match a stacked wall behind it
   }
   recalcDamage(state);
@@ -2379,8 +2434,8 @@ export function applyHeroLevelCaps(state, caps) {
   state.maxSpecialtyPerCall = Math.max(1, Math.min(3, Math.floor(Number(caps.maxSpecialtyPerCall) || MAX_SPECIALTY_PER_CALL)));
   if ((state.turn || 1) === 1 && !state.outcome && caps.reserves) {
     state.reserves = {
-      elites: Math.max(0, Math.floor(Number(caps.reserves.elites) || DEFAULT_RESERVES.elites)),
-      champions: Math.max(0, Math.floor(Number(caps.reserves.champions) || DEFAULT_RESERVES.champions))
+      elites: safeNum(caps.reserves.elites, DEFAULT_RESERVES.elites, 0, 99),
+      champions: safeNum(caps.reserves.champions, DEFAULT_RESERVES.champions, 0, 99)
     };
   }
   return state;
@@ -2910,7 +2965,7 @@ export function canCastEnemyHeroSpell(state) {
 export function castEnemyHeroSpell(state, targetCol = null) {
   const steps = [];
   if (!canCastEnemyHeroSpell(state)) return steps;
-  const spellId = HERO_SPELLS[state.enemySpellId] ? state.enemySpellId : "smite";
+  const spellId = hasOwn(HERO_SPELLS, state.enemySpellId) ? state.enemySpellId : "smite";
   const spell = HERO_SPELLS[spellId];
   if (spell.targeted && (targetCol == null || targetCol < 0 || targetCol >= COLS)) return steps;
 
