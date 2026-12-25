@@ -570,7 +570,48 @@ const STARTER_PUZZLES = [
     startChamps: 1,
     enemyArtifact: "crown_of_elrath",
     enemySpellId: "shatter"
-  })
+  }),
+  buildPuzzle(
+    "40. Phoenix Rising",
+    2,
+    [
+      [0,2,"BC2"],
+      [2,2,"B"], [3,2,"G"], [4,2,"B"],
+      [2,3,"B"], [3,3,"R"], [4,3,"B"],
+      [0,5,"GE2"], [2,5,"G"],
+      [0,6,"B"], [1,6,"B"], [2,6,"R"], [3,6,"B"],
+      [0,7,"G"]
+    ],
+    [
+      [5,2,{ hp: 30, isWall: true }],
+      [5,3,{ hp: 30, isWall: true }],
+      [3,2,{ typeId: "EC", hp: 55 }],
+      [5,5,{ hp: 30, isWall: true }],
+      [3,5,{ typeId: "EE", hp: 25 }],
+      [5,6,17]
+    ]
+  ),
+  buildPuzzle(
+    "41. Colossal Cleave",
+    1,
+    [
+      [0,0,"G"], [1,0,"B"],
+      [0,1,"B"], [1,1,"R"], [2,1,"B"], [3,1,"R"], [4,1,"R"],
+      [0,2,"G"], [1,2,"B"],
+      [0,3,"RC2"],
+      [2,3,"R"], [3,3,"G"], [4,3,"R"],
+      [2,4,"R"], [3,4,"B"], [4,4,"R"],
+      [0,6,"R"], [1,6,"R"],
+      [0,7,"R"]
+    ],
+    [
+      [5,1,18],
+      [5,3,{ hp: 30, isWall: true }],
+      [5,4,{ hp: 30, isWall: true }],
+      [3,3,{ typeId: "EC", hp: 26 }],
+      [5,6,18]
+    ]
+  )
 ];
 
 function buildPuzzle(title, moves, pList, eList, opts = {}) {
@@ -700,7 +741,7 @@ function refreshHeroXpUI() {
   const barEl = $("hero-xp-bar");
   const card = $("hero-xp-card");
 
-  if (badge) badge.textContent = `⭐ Lv. ${info.level}`;
+  if (badge) badge.textContent = `LV ${info.level}`;
   if (capEl) capEl.textContent = `Cap: ${info.caps.tileCap}/48`;
   if (xpEl) {
     xpEl.textContent = info.isMax
@@ -936,7 +977,7 @@ let statViewEnabled = false;
  * falling back cleanly to `assets/art/chiaroscuro/hud/<file>` for `classic` or missing overrides.
  */
 function getHudAssetPath(fileName, currentStyle = artStyle) {
-  const pack = HUD_PACK_STYLES.has(currentStyle) ? currentStyle : "chiaroscuro";
+  const pack = HUD_PACK_STYLES.has(currentStyle) ? currentStyle : "tactical";
   return `assets/art/${pack}/hud/${fileName}`;
 }
 
@@ -1085,6 +1126,7 @@ function render(snapshot = state) {
   $("enemy-mp-wrap")?.classList.toggle("hidden", !isSkirmish);
   $("enemy-spell-gauge")?.classList.toggle("hidden", !isSkirmish);
   $("player-hp-wrap")?.classList.toggle("hidden", !isBattle);
+  $("player-hp-digits")?.classList.toggle("hidden", !isBattle);
   $("player-mp-wrap")?.classList.toggle("hidden", !isBattle);
   $("btn-cast-spell")?.classList.toggle("hidden", !isBattle);
 
@@ -1094,13 +1136,24 @@ function render(snapshot = state) {
     const pHp = Math.max(0, snapshot.playerHp ?? pMax);
     const eHp = Math.max(0, snapshot.enemyHp ?? eMax);
     if ($("player-hp-text")) $("player-hp-text").textContent = `${pHp}/${pMax}`;
+    if ($("player-hp-cur")) $("player-hp-cur").textContent = String(pHp);
+    if ($("player-hp-max")) $("player-hp-max").textContent = `/${pMax}`;
     if ($("player-hp-fill")) $("player-hp-fill").style.width = `${Math.round((pHp / pMax) * 100)}%`;
     $("player-hp-wrap")?.setAttribute?.("aria-valuemax", String(pMax));
     $("player-hp-wrap")?.setAttribute?.("aria-valuenow", String(pHp));
     if ($("enemy-hp-text")) $("enemy-hp-text").textContent = `${eHp}/${eMax}`;
+    if ($("enemy-hp-cur")) $("enemy-hp-cur").textContent = String(eHp);
+    if ($("enemy-hp-max")) $("enemy-hp-max").textContent = `/${eMax}`;
     if ($("enemy-hp-fill")) $("enemy-hp-fill").style.width = `${Math.round((eHp / eMax) * 100)}%`;
     $("enemy-hp-wrap")?.setAttribute?.("aria-valuemax", String(eMax));
     $("enemy-hp-wrap")?.setAttribute?.("aria-valuenow", String(eHp));
+
+    const enemyLvEl = $("enemy-lv-crest");
+    if (enemyLvEl) {
+      enemyLvEl.textContent = isSkirmish
+        ? (snapshot.aiDifficulty === "diabolical" ? "LV 10" : snapshot.aiDifficulty === "casual" ? "LV 4" : "LV 7")
+        : "BOSS";
+    }
 
     const mpMax = Math.max(1, snapshot.playerMaxMp || 100);
     const mp = Math.max(0, Math.min(mpMax, snapshot.playerMp ?? 0));
@@ -1131,9 +1184,11 @@ function render(snapshot = state) {
         if ($("enemy-spell-label")) $("enemy-spell-label").textContent = eReady ? "READY" : `${eMpPct}%`;
       }
 
-      // Top-Left Enemy Reserve Corner Bracket
+      // Top-Left Enemy Reserve Plaque
       const eTiles = countOccupiedTiles(snapshot.enemy);
       const eRes = snapshot.enemyReserves || DEFAULT_RESERVES;
+      const eOpen = Math.max(0, 24 - eTiles);
+      if ($("enemy-reserves-num")) $("enemy-reserves-num").textContent = String(eOpen);
       if ($("enemy-reserves-short")) $("enemy-reserves-short").textContent = `Army: ${eTiles}/24 tiles`;
       if ($("enemy-reserves-detail")) {
         $("enemy-reserves-detail").textContent = `Pool: ∞ Core · ${eRes.elites ?? 0}E · ${eRes.champions ?? 0}C`;
@@ -1247,17 +1302,18 @@ function render(snapshot = state) {
     reservesEl.classList.toggle("hidden", !isBattle);
     if (isBattle && reinforceInfo) {
       const { occupiedTiles, tileCap, tilesAvailable, activeElites, maxActiveElites, activeChamps, maxActiveChamps, reserves } = reinforceInfo;
+      if ($("player-reserves-num")) $("player-reserves-num").textContent = tilesAvailable > 0 ? `+${tilesAvailable}` : "0";
       const eLabel = reserves.elites === 1 ? "1 Elite" : `${reserves.elites} Elites`;
       const cLabel = reserves.champions === 1 ? "1 Champ" : `${reserves.champions} Champs`;
       reservesEl.innerHTML = "";
       const row1 = document.createElement("div");
       row1.className = "reserves-row reserves-cap";
       row1.textContent = tilesAvailable > 0
-        ? `Army: ${occupiedTiles}/${tileCap} tiles (+${tilesAvailable} open)`
-        : `Army: ${occupiedTiles}/${tileCap} tiles (At Cap)`;
+        ? `Army: ${occupiedTiles}/${tileCap} (+${tilesAvailable} open)`
+        : `Army: ${occupiedTiles}/${tileCap} (At Cap)`;
       const row2 = document.createElement("div");
       row2.className = "reserves-row reserves-pool";
-      row2.textContent = `Pool: ∞ Core · ${eLabel} (${activeElites}/${maxActiveElites} out) · ${cLabel} (${activeChamps}/${maxActiveChamps} out)`;
+      row2.textContent = `Pool: ∞ Core · ${eLabel} (${activeElites}/${maxActiveElites}) · ${cLabel} (${activeChamps}/${maxActiveChamps})`;
       reservesEl.appendChild(row1);
       reservesEl.appendChild(row2);
     }

@@ -26,7 +26,7 @@
 
       <div class="topbar-stage" role="group" aria-label="Stage selector">
         <select id="puzzle-select" class="input topbar-stage-select" aria-label="Select stage"></select>
-        <span id="progress-pill" class="progress-pill">0/39 Cleared</span>
+        <span id="progress-pill" class="progress-pill">0/41 Cleared</span>
       </div>
     </div>
 
@@ -138,49 +138,34 @@
       </div>
     </aside>
 
-    <!-- FULL-BLEED CENTERED BATTLEFIELD STAGE + BOARD-HUGGING FOUR-CORNER PERIMETER HUD -->
+    <!-- FULL-BLEED CENTERED BATTLEFIELD STAGE + CLASH-OF-HEROES PERIMETER HUD -->
     <section class="battlefield-stage" id="battlefield-stage">
       <svg id="vfx-layer" class="vfx-layer" aria-hidden="true"></svg>
       <div id="spell-banner" class="spell-cast-banner hidden" role="status" aria-live="assertive"></div>
 
       <div id="play-controls" class="arena-perimeter">
-        <!-- LEFT PERIMETER WING: Top-Left (Enemy Reserves & Commander XP) + Bottom-Left (Player Hero Cluster) -->
+        <!-- LEFT PERIMETER WING: Top-Left (North Reserve Plaque) + Bottom-Left (South Commander Bust & Vitals) -->
         <div class="hud-wing hud-wing-left" aria-label="Left Battle HUD">
-          <!-- TOP-LEFT CORNER: Commander Progress + Enemy Reserve Corner Bracket -->
+          <!-- TOP-LEFT CORNER: Embossed North Reserve Plaque + Subtle Stage Caption -->
           <div id="corner-top-left" class="hud-corner corner-top-left">
-            <div id="hero-xp-card" class="hud-corner-card hero-xp-card">
-              <div class="hero-xp-info">
-                <div class="hero-xp-top">
-                  <button id="hero-level-badge" class="hero-level-badge" type="button" title="Click to inspect Hero Level army bonuses">⭐ Lv. 1</button>
-                  <span id="hero-cap-text" class="hero-cap-text">Cap: 20/48</span>
-                  <span id="hero-xp-text" class="hero-xp-text">0/100 XP</span>
-                </div>
-                <div id="hero-xp-bar" class="hero-xp-bar" role="progressbar" aria-label="Hero XP Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-                  <div id="hero-xp-fill" class="hero-xp-fill"></div>
-                </div>
-                <p id="puzzle-meta" class="meta-text stage-meta-line"></p>
-              </div>
-            </div>
-
-            <div id="enemy-reserves-card" class="hud-corner-card reserve-bracket reserve-bracket-enemy hidden" aria-live="polite">
-              <div class="reserve-bracket-head">
+            <div id="enemy-reserves-card" class="coh-plaque reserve-bracket reserve-bracket-enemy hidden" aria-live="polite" title="North Army Reserves">
+              <div class="coh-plaque-row">
+                <span id="enemy-reserves-num" class="coh-plaque-num">0</span>
                 <div class="reserve-thumb-frame">
                   <img id="enemy-reserve-thumb" class="reserve-thumb-img" src="assets/art/chiaroscuro/north_core_r.webp" alt="" />
                   <span id="enemy-reserve-svg" class="reserve-thumb-svg hidden" aria-hidden="true"></span>
                 </div>
-                <div class="reserve-summary-col">
-                  <span class="reserve-title">North Reserves</span>
-                  <span id="enemy-reserves-short" class="reserve-short-val">Army: 0/24</span>
-                </div>
               </div>
+              <div id="enemy-reserves-short" class="reserve-detail reserve-sub-line">Army: 0/24</div>
               <div id="enemy-reserves-detail" class="reserve-detail">Pool: ∞ Core · 6E · 3C</div>
             </div>
+            <p id="puzzle-meta" class="coh-stage-caption"></p>
           </div>
 
-          <!-- BOTTOM-LEFT CORNER: Player Hero Cluster (Portrait, HP, Square Spell Gauge, Gear Popover, Stat View) -->
+          <!-- BOTTOM-LEFT CORNER: Iconic Floating South Hero Bust + Overlapping LV/HP/Spell Gauge -->
           <div id="corner-bottom-left" class="hud-corner corner-bottom-left">
-            <details id="battle-gear-popover" class="hud-corner-card gear-popover hidden">
-              <summary class="gear-popover-summary">
+            <details id="battle-gear-popover" class="coh-gear-popover hidden">
+              <summary class="coh-gear-summary">
                 <span>⚔️ Spell, Relic &amp; Loadout</span>
                 <img id="artifact-icon" class="gear-mini-relic hidden" src="assets/art/hud/artifact_kings_crown.webp" alt="" />
               </summary>
@@ -221,34 +206,55 @@
               </div>
             </details>
 
-            <div class="hud-corner-card hero-cluster hero-cluster-south">
-              <div class="hero-cluster-main">
-                <div class="hud-portrait-frame portrait-south" title="South Vanguard Commander">
-                  <img id="hero-south-portrait" class="hero-portrait-img" src="assets/art/chiaroscuro/hud/hero_south.webp" alt="South Vanguard Commander" />
+            <!-- Floating Clash-of-Heroes South Commander Bust Assembly -->
+            <div id="hero-xp-card" class="coh-hero-unit coh-hero-south">
+              <div class="coh-bust-stage coh-bust-south">
+                <img id="hero-south-portrait" class="coh-bust-img" src="assets/art/chiaroscuro/hud/hero_south.webp" alt="South Vanguard Commander" />
+
+                <!-- Overlapping Left: Square Beveled Spell Gauge + LV Crest + Huge HP Numerals -->
+                <div class="coh-south-overlay">
+                  <div class="coh-south-top-row">
+                    <button id="btn-cast-spell" class="coh-spell-box hidden" type="button" disabled title="Hero Spell Gauge (fills to 100 MP from combat damage)">
+                      <img id="spell-btn-icon" class="spell-gauge-img" src="assets/art/chiaroscuro/hud/spell_solar_smite.webp" alt="" />
+                      <span class="spell-charge-veil" aria-hidden="true"></span>
+                      <span id="spell-btn-label" class="spell-gauge-label">0%</span>
+                    </button>
+
+                    <div class="coh-south-numbers">
+                      <div class="coh-lv-stack">
+                        <button id="hero-level-badge" class="coh-lv-crest" type="button" title="Click to inspect Hero Level army bonuses">LV 1</button>
+                        <span id="player-artifact-badge" class="stat-only-pill hidden"></span>
+                      </div>
+                      <div id="player-hp-digits" class="coh-hp-digits hidden">
+                        <span id="player-hp-cur" class="coh-hp-big">50</span><span id="player-hp-max" class="coh-hp-slash">/50</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <!-- Sleek Razor-Sharp HP Bar (Clash of Heroes signature bottom bar) -->
+                  <div id="player-hp-wrap" class="coh-hp-row player-hp hidden" role="progressbar" aria-label="Player Hero HP" aria-valuemin="0" aria-valuemax="50" aria-valuenow="50">
+                    <span class="coh-hp-tag">HP</span>
+                    <div class="coh-hp-track">
+                      <div id="player-hp-fill" class="hero-hp-fill"></div>
+                    </div>
+                    <span id="player-hp-text" class="sr-only">50/50</span>
+                  </div>
+
+                  <!-- Thin XP & MP Micro-Tracks -->
+                  <div class="coh-micro-tracks">
+                    <div id="hero-xp-bar" class="coh-xp-track" role="progressbar" aria-label="Hero XP Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                      <div id="hero-xp-fill" class="hero-xp-fill"></div>
+                    </div>
+                    <div class="coh-xp-meta">
+                      <span id="hero-cap-text" class="hero-cap-text">Cap 20/48</span>
+                      <span id="hero-xp-text" class="hero-xp-text">0/100 XP</span>
+                    </div>
+                    <div id="player-mp-wrap" class="coh-mp-micro hidden" role="progressbar" aria-label="Player Hero MP" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                      <div class="hero-mp-bar"><div id="player-mp-fill" class="hero-mp-fill"></div></div>
+                      <span id="player-mp-text" class="hero-mp-text">0/100 MP</span>
+                    </div>
+                  </div>
                 </div>
-
-                <div class="hero-cluster-vitals">
-                  <div class="hero-nameplate-row">
-                    <span class="hero-nameplate nameplate-south">South Vanguard</span>
-                    <span id="player-artifact-badge" class="stat-only-pill hidden"></span>
-                  </div>
-
-                  <div id="player-hp-wrap" class="hud-hp-bar-wrap player-hp hidden" role="progressbar" aria-label="Player Hero HP" aria-valuemin="0" aria-valuemax="50" aria-valuenow="50">
-                    <div id="player-hp-fill" class="hero-hp-fill"></div>
-                    <span id="player-hp-text" class="hud-hp-overlay">50/50</span>
-                  </div>
-
-                  <div id="player-mp-wrap" class="hud-mp-inline hidden" role="progressbar" aria-label="Player Hero MP" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-                    <div class="hero-mp-bar"><div id="player-mp-fill" class="hero-mp-fill"></div></div>
-                    <span id="player-mp-text" class="hero-mp-text">0/100 MP</span>
-                  </div>
-                </div>
-
-                <button id="btn-cast-spell" class="hud-spell-gauge hidden" type="button" disabled title="Hero Spell Gauge (fills to 100 MP from combat damage)">
-                  <img id="spell-btn-icon" class="spell-gauge-img" src="assets/art/chiaroscuro/hud/spell_solar_smite.webp" alt="" />
-                  <span class="spell-charge-veil" aria-hidden="true"></span>
-                  <span id="spell-btn-label" class="spell-gauge-label">0%</span>
-                </button>
               </div>
             </div>
 
@@ -294,47 +300,56 @@
           </div>
         </div>
 
-        <!-- RIGHT PERIMETER WING: Top-Right (Enemy Hero Cluster) + Bottom-Right (Combat Dock & Player Reserves) -->
+        <!-- RIGHT PERIMETER WING: Top-Right (North Commander Bust — Diagonal Mirror) + Bottom-Right (Reserve Plaque & Forged-Iron Dock) -->
         <div class="hud-wing hud-wing-right" aria-label="Right Battle HUD">
-          <!-- TOP-RIGHT CORNER: Enemy Hero Cluster (Battle/Skirmish) or Compact Enemy Target Pill (Puzzle) -->
+          <!-- TOP-RIGHT CORNER: Floating North Commander Bust (HP Bar on TOP -> Huge Digits -> Bust + Spell Box) -->
           <div id="corner-top-right" class="hud-corner corner-top-right">
-            <div id="enemy-hero-cluster" class="hud-corner-card hero-cluster hero-cluster-north hidden">
-              <div class="hero-cluster-main hero-cluster-mirrored">
-                <div id="enemy-spell-gauge" class="hud-spell-gauge enemy-spell-gauge hidden" title="Enemy Hero Spell Charge">
-                  <img id="enemy-spell-icon" class="spell-gauge-img" src="assets/art/chiaroscuro/hud/spell_solar_smite.webp" alt="" />
-                  <span class="spell-charge-veil" aria-hidden="true"></span>
-                  <span id="enemy-spell-label" class="spell-gauge-label">0%</span>
+            <div id="enemy-hero-cluster" class="coh-hero-unit coh-hero-north hidden">
+              <!-- Sleek Razor-Sharp Enemy HP Bar along VERY TOP -->
+              <div id="enemy-hp-wrap" class="coh-hp-row coh-hp-row-north enemy-hp hidden" role="progressbar" aria-label="Enemy Hero HP" aria-valuemin="0" aria-valuemax="50" aria-valuenow="50">
+                <div class="coh-hp-track">
+                  <div id="enemy-hp-fill" class="hero-hp-fill"></div>
+                </div>
+                <span class="coh-hp-tag">HP</span>
+                <span id="enemy-hp-text" class="sr-only">50/50</span>
+              </div>
+
+              <!-- Huge Enemy HP Numerals right below bar -->
+              <div class="coh-north-header-row">
+                <div id="enemy-hp-digits" class="coh-hp-digits">
+                  <span id="enemy-hp-cur" class="coh-hp-big">50</span><span id="enemy-hp-max" class="coh-hp-slash">/50</span>
+                </div>
+                <span id="enemy-nameplate" class="coh-enemy-nameplate">Shadow Dominion</span>
+              </div>
+
+              <!-- Floating North Bust on LEFT + Enemy LV/AI Crest & Square Spell Gauge on RIGHT -->
+              <div class="coh-bust-stage coh-bust-north">
+                <div id="enemy-portrait-wrap" class="coh-north-bust-wrap" title="Enemy Commander">
+                  <img id="hero-north-portrait" class="coh-bust-img" src="assets/art/chiaroscuro/hud/hero_north.webp" alt="Enemy Commander" />
                 </div>
 
-                <div class="hero-cluster-vitals vitals-right">
-                  <div class="hero-nameplate-row nameplate-row-right">
-                    <span id="enemy-nameplate" class="hero-nameplate nameplate-north">Shadow Dominion</span>
+                <div class="coh-north-overlay">
+                  <span id="enemy-lv-crest" class="coh-lv-crest coh-lv-north">AI</span>
+                  <div id="enemy-spell-gauge" class="coh-spell-box enemy-spell-gauge hidden" title="Enemy Hero Spell Charge">
+                    <img id="enemy-spell-icon" class="spell-gauge-img" src="assets/art/chiaroscuro/hud/spell_solar_smite.webp" alt="" />
+                    <span class="spell-charge-veil" aria-hidden="true"></span>
+                    <span id="enemy-spell-label" class="spell-gauge-label">0%</span>
                   </div>
-
-                  <div id="enemy-hp-wrap" class="hud-hp-bar-wrap enemy-hp hidden" role="progressbar" aria-label="Enemy Hero HP" aria-valuemin="0" aria-valuemax="50" aria-valuenow="50">
-                    <div id="enemy-hp-fill" class="hero-hp-fill"></div>
-                    <span id="enemy-hp-text" class="hud-hp-overlay">50/50</span>
-                  </div>
-
-                  <div id="enemy-mp-wrap" class="hud-mp-inline enemy-mp hidden" role="progressbar" aria-label="Enemy Hero MP" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+                  <div id="enemy-mp-wrap" class="coh-mp-micro enemy-mp hidden" role="progressbar" aria-label="Enemy Hero MP" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
                     <div class="hero-mp-bar"><div id="enemy-mp-fill" class="hero-mp-fill"></div></div>
                     <span id="enemy-mp-text" class="hero-mp-text">0/100 MP</span>
                   </div>
                 </div>
-
-                <div id="enemy-portrait-wrap" class="hud-portrait-frame portrait-north" title="Enemy Commander">
-                  <img id="hero-north-portrait" class="hero-portrait-img" src="assets/art/chiaroscuro/hud/hero_north.webp" alt="Enemy Commander" />
-                </div>
               </div>
             </div>
 
-            <div id="puzzle-target-card" class="hud-corner-card puzzle-target-card">
-              <span class="stat-label">Enemies Left</span>
-              <span id="enemies-display" class="stat-value enemy-stat-val">0</span>
+            <div id="puzzle-target-card" class="coh-plaque puzzle-target-plaque">
+              <span class="stat-label">Enemies</span>
+              <span id="enemies-display" class="coh-plaque-num enemy-stat-val">0</span>
             </div>
           </div>
 
-          <!-- BOTTOM-RIGHT CORNER: Victory/Test Banners, Player Reserve Bracket & Primary Combat Dock -->
+          <!-- BOTTOM-RIGHT CORNER: Victory/Test Banners, South Reserve Plaque & Forged-Iron Action Dock -->
           <div id="corner-bottom-right" class="hud-corner corner-bottom-right">
             <div id="victory-banner" class="banner banner-victory hidden" role="status" aria-live="polite">
               <span id="victory-label">🏆 Victory!</span>
@@ -346,25 +361,24 @@
               <button id="btn-return-edit" class="btn btn-small">Return to Editor</button>
             </div>
 
-            <div id="player-reserves-card" class="hud-corner-card reserve-bracket reserve-bracket-player hidden">
-              <div class="reserve-bracket-head">
+            <div id="player-reserves-card" class="coh-plaque reserve-bracket reserve-bracket-player hidden">
+              <div class="coh-plaque-row">
                 <div class="reserve-thumb-frame">
                   <img id="player-reserve-thumb" class="reserve-thumb-img" src="assets/art/chiaroscuro/core_r.webp" alt="" />
                   <span id="player-reserve-svg" class="reserve-thumb-svg hidden" aria-hidden="true"></span>
                 </div>
-                <div id="reserves-display" class="reserve-summary-col" aria-live="polite">
-                  <span class="reserve-title">South Reserves</span>
-                </div>
+                <span id="player-reserves-num" class="coh-plaque-num">0</span>
               </div>
+              <div id="reserves-display" class="reserve-summary-col" aria-live="polite"></div>
             </div>
 
-            <div class="hud-corner-card combat-dock">
-              <button id="btn-launch" class="btn btn-launch">Launch Attack!</button>
-              <button id="btn-reinforce" class="btn btn-reinforce hidden">Call Reinforcements</button>
-              <button id="btn-dismiss-mode" class="btn btn-toggle btn-hud-sub" aria-pressed="false">Dismiss Mode: OFF</button>
+            <div class="coh-dock combat-dock">
+              <button id="btn-launch" class="btn btn-forged btn-launch">Launch Attack!</button>
+              <button id="btn-reinforce" class="btn btn-forged btn-reinforce hidden">Call Reinforcements</button>
+              <button id="btn-dismiss-mode" class="btn btn-forged btn-toggle btn-hud-sub" aria-pressed="false">Dismiss Mode: OFF</button>
               <div class="btn-row">
-                <button id="btn-undo" class="btn btn-hud-sub">↩ Undo</button>
-                <button id="btn-reset" class="btn btn-hud-sub">↻ Reset</button>
+                <button id="btn-undo" class="btn btn-forged btn-hud-sub">↩ Undo</button>
+                <button id="btn-reset" class="btn btn-forged btn-hud-sub">↻ Reset</button>
               </div>
             </div>
           </div>
