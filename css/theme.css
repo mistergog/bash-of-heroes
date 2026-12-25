@@ -78,7 +78,7 @@
   --hud-card-radius: 10px;
   --hud-portrait-south: #c9942c;
   --hud-portrait-north: #9e3338;
-  --tile-size: clamp(34px, min(calc((100dvh - 256px) / 12), calc((100vw - 556px) / 8)), 104px);
+  --tile-size: clamp(34px, min(calc((100dvh - 224px) / 12), calc((100vw - 556px) / 8)), 104px);
 }
 
 /* ==========================================================================
@@ -1381,60 +1381,352 @@ body.stat-view-on .stat-only-pill:not(.hidden) {
 }
 
 /* ==========================================================================
-   Forged-Iron Matte Tactical Action Dock (Bottom-Right)
+   Hybrid 1 — Frameless Diegetic Tactical Command Crest (Bottom-Right)
+   Speaks each art style's native material language (zero glossy SaaS boxes)
    ========================================================================== */
-.coh-dock {
+:root {
+  --cmd-plate-bg: linear-gradient(180deg, rgba(44, 38, 34, 0.92), rgba(22, 19, 17, 0.96));
+  --cmd-plate-border: #7a6850;
+  --cmd-plate-inner: rgba(235, 206, 152, 0.16);
+  --cmd-plate-shadow: 0 5px 14px rgba(0, 0, 0, 0.62);
+  --cmd-plate-radius: 3px;
+  --cmd-plate-clip: polygon(7px 0, calc(100% - 7px) 0, 100% 7px, 100% calc(100% - 7px), calc(100% - 7px) 100%, 7px 100%, 0 calc(100% - 7px), 0 7px);
+  --cmd-seal-bg: linear-gradient(180deg, #742320, #471211 65%, #340c0c);
+  --cmd-seal-bg-hover: linear-gradient(180deg, #8e2c27, #5c1715 65%, #441010);
+  --cmd-seal-border: #a86b54;
+  --cmd-seal-text: #f6e7c8;
+  --cmd-reserve-bg: linear-gradient(180deg, rgba(35, 42, 34, 0.94), rgba(19, 24, 19, 0.97));
+  --cmd-reserve-bg-hover: linear-gradient(180deg, rgba(46, 58, 44, 0.96), rgba(25, 33, 25, 0.98));
+  --cmd-reserve-border: #687c5d;
+  --cmd-reserve-accent: #a6cb8c;
+  --cmd-pip-lit: linear-gradient(135deg, #fff3c4, #e5b34c 55%, #a86d1c);
+  --cmd-pip-border: #f8de96;
+  --cmd-pip-glow: rgba(236, 184, 72, 0.72);
+  --cmd-tool-text: #c9bba4;
+  --cmd-tool-border: rgba(140, 122, 96, 0.42);
+  --cmd-tool-hover-bg: rgba(255, 232, 188, 0.08);
+}
+
+.cmd-cluster {
   display: flex;
   flex-direction: column;
+  gap: 0.46rem;
+  width: 100%;
+}
+
+/* Tactile Move Crest (Numeral + Illuminated Faceted Action Pips) */
+.cmd-move-crest {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.55rem;
+  padding: 0.4rem 0.72rem;
+  background: var(--cmd-plate-border);
+  border: none;
+  border-radius: var(--cmd-plate-radius);
+  clip-path: var(--cmd-plate-clip);
+  filter: var(--cmd-plate-filter, drop-shadow(0 5px 10px rgba(0, 0, 0, 0.62)));
+  transition: opacity 0.22s ease, filter 0.22s ease;
+}
+.cmd-move-crest::before {
+  content: "";
+  position: absolute;
+  inset: 1.5px;
+  background: var(--cmd-plate-bg);
+  border-radius: max(0px, calc(var(--cmd-plate-radius) - 1.5px));
+  clip-path: var(--cmd-plate-clip);
+  box-shadow: inset 0 1px 0 var(--cmd-plate-inner);
+  pointer-events: none;
+  z-index: 0;
+}
+.cmd-move-crest > * {
+  position: relative;
+  z-index: 1;
+}
+
+.cmd-move-crest.is-empty {
+  opacity: 0.56;
+  filter: saturate(0.4);
+}
+
+.cmd-move-readout {
+  display: flex;
+  align-items: baseline;
   gap: 0.34rem;
-  background: var(--hud-card-bg);
-  border: 2px solid var(--hud-card-border);
-  border-radius: var(--hud-card-radius);
-  box-shadow: var(--hud-card-shadow), inset 0 1px 0 rgba(255, 232, 188, 0.1);
-  padding: 0.44rem;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
 }
 
-.btn-forged {
-  border-radius: 5px;
+.cmd-move-num {
+  font-family: Georgia, serif;
+  font-size: 1.72rem;
+  font-weight: 900;
+  line-height: 0.92;
+  color: #f6e7c2;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.85);
+  font-variant-numeric: tabular-nums;
+}
+
+.cmd-move-caption {
+  font-family: Georgia, serif;
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.cmd-move-pips {
+  display: flex;
+  align-items: center;
+  gap: 0.42rem;
+  padding-right: 2px;
+}
+
+.move-pip {
+  width: 10px;
+  height: 10px;
+  transform: rotate(45deg);
+  border-radius: 1.5px;
+  background: rgba(10, 9, 8, 0.72);
+  border: 1.5px solid rgba(138, 122, 98, 0.45);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.85);
+  transition: background 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+}
+
+.move-pip.is-lit {
+  background: var(--cmd-pip-lit);
+  border-color: var(--cmd-pip-border);
+  box-shadow: 0 0 9px var(--cmd-pip-glow);
+}
+
+.move-pip-mult {
+  font-family: Georgia, serif;
+  font-size: 0.86rem;
+  font-weight: 900;
+  color: #f6df9d;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Shared Diegetic Command Plate Behavior */
+.cmd-plate {
+  width: 100%;
+  cursor: pointer;
+  border-radius: var(--cmd-plate-radius);
+  clip-path: var(--cmd-plate-clip);
+  transition: transform 0.12s ease, filter 0.16s ease, background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+  user-select: none;
+}
+
+.cmd-plate:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.cmd-plate:disabled {
+  opacity: 0.48;
+  cursor: not-allowed;
+  filter: grayscale(0.35);
+}
+
+/* Merged Clickable Reserve & Reinforce Banner */
+.cmd-reserve-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 0.18rem;
+  width: 100%;
+  align-self: stretch;
+}
+
+.cmd-reserve-btn {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.52rem;
+  padding: 0.38rem 0.66rem 0.38rem 0.46rem;
+  background: var(--cmd-reserve-border);
+  border: none;
+  filter: var(--cmd-plate-filter, drop-shadow(0 5px 10px rgba(0, 0, 0, 0.62)));
+  text-align: left;
+  color: var(--text-main);
+}
+.cmd-reserve-btn::before {
+  content: "";
+  position: absolute;
+  inset: 1.5px;
+  background: var(--cmd-reserve-bg);
+  border-radius: max(0px, calc(var(--cmd-plate-radius) - 1.5px));
+  clip-path: var(--cmd-plate-clip);
+  box-shadow: inset 0 1px 0 var(--cmd-plate-inner);
+  pointer-events: none;
+  z-index: 0;
+  transition: background 0.16s ease;
+}
+.cmd-reserve-btn > * {
+  position: relative;
+  z-index: 1;
+}
+
+.cmd-reserve-btn:hover:not(:disabled) {
+  background: var(--cmd-reserve-accent);
+  transform: translateY(-1px);
+}
+.cmd-reserve-btn:hover:not(:disabled)::before {
+  background: var(--cmd-reserve-bg-hover);
+}
+
+.cmd-reserve-btn.is-free {
+  background: #d8a948;
+  filter: drop-shadow(0 0 10px rgba(216, 169, 72, 0.48)) drop-shadow(0 4px 8px rgba(0, 0, 0, 0.55));
+}
+
+.cmd-reserve-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+  line-height: 1.15;
+}
+
+.cmd-reserve-title {
+  font-family: Georgia, serif;
+  font-size: 0.78rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #ece1cb;
+  white-space: nowrap;
+}
+
+.cmd-reserve-cost {
+  font-size: 0.64rem;
+  font-weight: 700;
   letter-spacing: 0.04em;
-  box-shadow: 0 2px 0 rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(255, 240, 200, 0.16);
+  color: var(--cmd-reserve-accent);
+  white-space: nowrap;
 }
 
-.coh-dock .btn-launch {
-  padding: 0.52rem 0.65rem;
+.cmd-reserve-btn.is-free .cmd-reserve-cost {
+  color: #f6cf6e;
+}
+
+.cmd-reserve-count {
+  font-family: Georgia, serif;
+  font-size: 1.24rem;
+  font-weight: 900;
+  color: #f4e6c4;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.85);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.cmd-reserve-btn.is-full .cmd-reserve-count {
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+}
+
+.cmd-reserve-wrap .reserve-summary-col {
+  padding: 0 0.35rem;
+}
+
+/* Sculpted Primary Turn Seal (END TURN / LAUNCH ATTACK!) */
+@keyframes cmdSealPulse {
+  0%, 100% { filter: drop-shadow(0 0 4px rgba(226, 146, 78, 0.45)); }
+  50% { filter: drop-shadow(0 0 12px rgba(242, 178, 92, 0.92)); }
+}
+
+.cmd-primary-seal {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  padding: 0.64rem 0.78rem;
+  background: var(--cmd-seal-border);
+  border: none;
+  filter: var(--cmd-plate-filter, drop-shadow(0 5px 10px rgba(0, 0, 0, 0.68)));
+  color: var(--cmd-seal-text);
   font-family: Georgia, serif;
   font-size: 0.92rem;
-  letter-spacing: 0.07em;
-  background: linear-gradient(180deg, #8f2d28, #5e1b18);
-  border-color: #b56556;
-  color: #fdf2dc;
+  font-weight: 900;
+  letter-spacing: 0.13em;
+  text-transform: uppercase;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.92);
 }
-.coh-dock .btn-launch:hover:not(:disabled) {
-  background: linear-gradient(180deg, #a83730, #72211d);
-  border-color: #e29b78;
+.cmd-primary-seal::before {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  background: var(--cmd-seal-bg);
+  border-radius: max(0px, calc(var(--cmd-plate-radius) - 2px));
+  clip-path: var(--cmd-plate-clip);
+  box-shadow: inset 0 1px 0 rgba(255, 224, 176, 0.24), inset 0 -5px 10px rgba(0, 0, 0, 0.36);
+  pointer-events: none;
+  z-index: 0;
+  transition: background 0.16s ease;
 }
-
-.coh-dock .btn-reinforce {
-  padding: 0.4rem 0.52rem;
-  font-size: 0.76rem;
-  background: linear-gradient(180deg, #275835, #183a22);
-  border-color: #4f8e5e;
-  color: #e4f7e8;
-}
-.coh-dock .btn-reinforce:hover:not(:disabled) {
-  background: linear-gradient(180deg, #306e42, #1f4a2b);
-}
-
-.coh-dock .btn-hud-sub {
-  padding: 0.32rem 0.44rem;
-  font-size: 0.74rem;
+.cmd-primary-seal > * {
+  position: relative;
+  z-index: 1;
 }
 
-/* ==========================================================================
-   Ornate Layered Clash-of-Heroes Baseline Turn/Move Crests
-   ========================================================================== */
+.cmd-primary-seal:hover:not(:disabled) {
+  background: #e4b07c;
+  transform: translateY(-1px);
+}
+.cmd-primary-seal:hover:not(:disabled)::before {
+  background: var(--cmd-seal-bg-hover);
+}
+
+.cmd-primary-seal.is-turn-ready {
+  background: #f0be6a;
+  animation: cmdSealPulse 1.6s ease-in-out infinite;
+}
+
+.cmd-seal-ornament {
+  font-size: 0.62rem;
+  opacity: 0.75;
+  color: #e6bf7a;
+}
+
+/* Quiet Tabletop-Blended Utility Tools (Dismiss · Undo · Reset) */
+.cmd-utility-row {
+  display: grid;
+  grid-template-columns: 1.15fr 0.9fr 0.95fr;
+  gap: 0.28rem;
+  padding-top: 0.1rem;
+}
+
+.cmd-tool-btn {
+  appearance: none;
+  background: rgba(16, 14, 13, 0.44);
+  border: 1px solid var(--cmd-tool-border);
+  border-radius: var(--cmd-plate-radius);
+  padding: 0.28rem 0.26rem;
+  font-family: Georgia, serif;
+  font-size: 0.69rem;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  color: var(--cmd-tool-text);
+  cursor: pointer;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.75);
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.cmd-tool-btn:hover:not(:disabled) {
+  background: var(--cmd-tool-hover-bg);
+  border-color: var(--cmd-plate-border);
+  color: #f6e7c8;
+}
+
+.cmd-tool-btn.active {
+  background: linear-gradient(180deg, #8a2422, #5c1414);
+  border-color: #e2786a;
+  color: #fff2e8;
+  box-shadow: 0 0 10px rgba(206, 56, 48, 0.45);
+}
+
+/* Inline Non-Clipped Enemy Turn Crest on Top Baseline */
 .baseline-bar {
   position: relative;
   overflow: visible;
@@ -1449,75 +1741,63 @@ body.stat-view-on .stat-only-pill:not(.hidden) {
   color: var(--text-main);
 }
 
-.move-diamond {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%) rotate(45deg);
-  width: 31px;
-  height: 31px;
-  border-radius: 4px;
-  display: flex;
+.enemy-turn-crest {
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
-  background: linear-gradient(135deg, #1b2029, #101319);
-  border: 2px solid #596579;
-  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.08);
-  opacity: 0.42;
-  filter: grayscale(0.55);
-  z-index: 8;
-  transition: opacity 0.25s ease, filter 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
-}
-.move-diamond::before {
-  content: "";
-  position: absolute;
-  inset: -5px;
-  border-radius: 6px;
-  border: 1.5px solid currentColor;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 0.25s ease;
-}
-.diamond-val {
-  transform: rotate(-45deg);
+  gap: 0.3rem;
+  padding: 1px 8px;
+  border-radius: 3px;
   font-family: Georgia, serif;
-  font-size: 0.96rem;
-  font-weight: 900;
-  color: #ffffff;
-  line-height: 1;
-  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
-  font-variant-numeric: tabular-nums;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  background: rgba(24, 18, 20, 0.78);
+  border: 1px solid rgba(154, 72, 78, 0.55);
+  color: #d9a7aa;
+  opacity: 0.72;
+  transition: opacity 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
 }
-.move-diamond.diamond-south.is-active {
-  opacity: 1;
-  filter: none;
-  color: rgba(96, 245, 228, 0.55);
-  background: linear-gradient(135deg, #0d6d68, #19b6aa 55%, #5af0e0);
-  border-color: #c8fff8;
-  box-shadow: 0 0 18px rgba(32, 224, 204, 0.85), 0 -10px 26px rgba(32, 224, 204, 0.42);
-}
-.move-diamond.diamond-south.is-active::before { opacity: 0.7; }
 
-.move-diamond.diamond-north.is-active {
-  opacity: 1;
-  filter: none;
-  color: rgba(255, 118, 128, 0.55);
-  background: linear-gradient(135deg, #7d1520, #cf2e3c 55%, #ff6c76);
-  border-color: #ffc2c6;
-  box-shadow: 0 0 18px rgba(235, 68, 82, 0.85), 0 10px 26px rgba(235, 68, 82, 0.42);
+.enemy-crest-dot {
+  width: 7px;
+  height: 7px;
+  transform: rotate(45deg);
+  background: #8c363e;
+  border: 1px solid #d47a82;
 }
-.move-diamond.diamond-north.is-active::before { opacity: 0.7; }
+
+.enemy-turn-crest.is-active {
+  opacity: 1;
+  color: #ffe4e6;
+  border-color: #f06e78;
+  background: linear-gradient(180deg, #7d1822, #4d0d14);
+  box-shadow: 0 0 12px rgba(235, 68, 82, 0.65);
+}
+
+.enemy-turn-crest.is-active .enemy-crest-dot {
+  background: #ff7a84;
+  box-shadow: 0 0 6px #ff7a84;
+}
 
 /* ==========================================================================
-   Per-Art-Style Four-Corner HUD Chrome Theming (Light & Dark)
+   Per-Art-Style Four-Corner HUD & Diegetic Command Material Theming
    ========================================================================== */
 body[data-style="chiaroscuro"] {
   --hud-card-bg: rgba(18, 17, 16, 0.84);
   --hud-card-border: #625646;
   --hud-card-shadow: 0 5px 18px rgba(0, 0, 0, 0.72), inset 0 1px 0 rgba(214, 194, 158, 0.12);
-  --hud-card-radius: 5px;
+  --hud-card-radius: 4px;
   --hud-portrait-south: #a88a56;
   --hud-portrait-north: #864549;
+  --cmd-plate-bg: linear-gradient(180deg, rgba(32, 29, 26, 0.94), rgba(16, 15, 14, 0.97));
+  --cmd-plate-border: #6d5f4c;
+  --cmd-seal-bg: linear-gradient(180deg, #6b211e, #411110 68%, #2b0a0a);
+  --cmd-seal-bg-hover: linear-gradient(180deg, #832925, #531614 68%, #3a0e0e);
+  --cmd-seal-border: #9a634d;
+  --cmd-reserve-bg: linear-gradient(180deg, rgba(29, 34, 28, 0.94), rgba(16, 19, 16, 0.97));
+  --cmd-reserve-border: #5a6c52;
+  --cmd-pip-lit: linear-gradient(135deg, #ffeec2, #d89b3c 58%, #8f5718);
+  --cmd-pip-glow: rgba(216, 155, 60, 0.75);
 }
 
 body[data-style="pixel"] {
@@ -1527,19 +1807,59 @@ body[data-style="pixel"] {
   --hud-card-radius: 0px;
   --hud-portrait-south: #ffdf6b;
   --hud-portrait-north: #e6485a;
+  --cmd-plate-bg: #252232;
+  --cmd-plate-border: #8e84ad;
+  --cmd-plate-inner: rgba(255, 255, 255, 0.16);
+  --cmd-plate-shadow: 3px 3px 0 #0d0c12;
+  --cmd-plate-filter: drop-shadow(3px 3px 0 #0d0c12);
+  --cmd-plate-radius: 0px;
+  --cmd-plate-clip: none;
+  --cmd-seal-bg: #9b262e;
+  --cmd-seal-bg-hover: #bc323b;
+  --cmd-seal-border: #ffdf6b;
+  --cmd-reserve-bg: #234935;
+  --cmd-reserve-bg-hover: #2d5e44;
+  --cmd-reserve-border: #6ed490;
+  --cmd-reserve-accent: #9ef2b8;
+  --cmd-pip-lit: #ffdf6b;
+  --cmd-pip-border: #fff7cf;
+  --cmd-pip-glow: rgba(255, 223, 107, 0.8);
+  --cmd-tool-text: #d6d0e6;
+  --cmd-tool-border: #5a5472;
 }
 body[data-theme="light"][data-style="pixel"] {
   --hud-card-bg: rgba(244, 238, 222, 0.94);
   --hud-card-border: #1e1c24;
   --hud-card-shadow: 4px 4px 0 #1e1c24;
+  --cmd-plate-bg: #e8e0cc;
+  --cmd-plate-border: #1e1c24;
+  --cmd-plate-shadow: 3px 3px 0 #1e1c24;
+  --cmd-tool-text: #2a2634;
+  --cmd-tool-border: #3a3448;
+}
+body[data-theme="light"][data-style="pixel"] .cmd-move-num {
+  color: #1e1c24;
+  text-shadow: 1px 1px 0 #fff;
+}
+body[data-theme="light"][data-style="pixel"] .cmd-tool-btn {
+  background: rgba(244, 238, 222, 0.85);
+  text-shadow: none;
 }
 body[data-style="pixel"] .coh-spell-box,
 body[data-style="pixel"] .coh-hp-track,
 body[data-style="pixel"] .coh-lv-crest,
 body[data-style="pixel"] .reserve-thumb-frame,
-body[data-style="pixel"] .btn-forged,
-body[data-style="pixel"] .move-diamond {
+body[data-style="pixel"] .enemy-turn-crest,
+body[data-style="pixel"] .move-pip {
   border-radius: 0px;
+}
+body[data-style="pixel"] .cmd-move-num,
+body[data-style="pixel"] .cmd-move-caption,
+body[data-style="pixel"] .cmd-primary-seal,
+body[data-style="pixel"] .cmd-reserve-title,
+body[data-style="pixel"] .cmd-reserve-count,
+body[data-style="pixel"] .cmd-tool-btn {
+  font-family: "Courier New", Consolas, monospace;
 }
 body[data-style="pixel"] .coh-bust-img,
 body[data-style="pixel"] .spell-gauge-img,
@@ -1555,6 +1875,23 @@ body[data-style="wood"] {
   --hud-card-radius: 6px;
   --hud-portrait-south: #c59642;
   --hud-portrait-north: #584c48;
+  --cmd-plate-bg: linear-gradient(180deg, #5d3a20, #3b2211 72%, #2b180b);
+  --cmd-plate-border: #b8883c;
+  --cmd-plate-inner: rgba(255, 224, 166, 0.22);
+  --cmd-plate-shadow: 0 4px 0 #1e1007, 0 7px 14px rgba(0, 0, 0, 0.45);
+  --cmd-plate-filter: drop-shadow(0 4px 0 #1e1007) drop-shadow(0 6px 10px rgba(0, 0, 0, 0.42));
+  --cmd-plate-radius: 5px;
+  --cmd-plate-clip: none;
+  --cmd-seal-bg: linear-gradient(180deg, #8b3324, #5c1e14 68%, #42140d);
+  --cmd-seal-bg-hover: linear-gradient(180deg, #a43e2c, #6e2418 68%, #501810);
+  --cmd-seal-border: #d4a24c;
+  --cmd-reserve-bg: linear-gradient(180deg, #3c4d2e, #24311b);
+  --cmd-reserve-bg-hover: linear-gradient(180deg, #4b613a, #2d3e22);
+  --cmd-reserve-border: #a68646;
+  --cmd-reserve-accent: #cfe0a6;
+  --cmd-pip-lit: linear-gradient(135deg, #fff1ba, #dfa43a 60%, #996218);
+  --cmd-tool-text: #e8d4b0;
+  --cmd-tool-border: rgba(184, 136, 60, 0.5);
 }
 body[data-theme="dark"][data-style="wood"] {
   --hud-card-bg: linear-gradient(160deg, rgba(44, 28, 18, 0.92), rgba(24, 15, 10, 0.95));
@@ -1569,6 +1906,24 @@ body[data-style="tactical"] {
   --hud-card-radius: 4px;
   --hud-portrait-south: #c9a145;
   --hud-portrait-north: #566378;
+  --cmd-plate-bg: linear-gradient(180deg, #2d394a, #1b2430);
+  --cmd-plate-border: #c9a145;
+  --cmd-plate-inner: rgba(255, 255, 255, 0.16);
+  --cmd-plate-shadow: 0 4px 0 #111720, 0 7px 14px rgba(0, 0, 0, 0.42);
+  --cmd-plate-radius: 2px;
+  --cmd-plate-clip: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px), 0 10px);
+  --cmd-seal-bg: linear-gradient(180deg, #982c2c, #64191b);
+  --cmd-seal-bg-hover: linear-gradient(180deg, #b23737, #7a2022);
+  --cmd-seal-border: #e0b95a;
+  --cmd-reserve-bg: linear-gradient(180deg, #24473c, #162d26);
+  --cmd-reserve-bg-hover: linear-gradient(180deg, #2e5c4e, #1d3b32);
+  --cmd-reserve-border: #6ba892;
+  --cmd-reserve-accent: #9fe0c8;
+  --cmd-pip-lit: linear-gradient(135deg, #c9fff6, #32cbbd 58%, #167a74);
+  --cmd-pip-border: #d8fffa;
+  --cmd-pip-glow: rgba(50, 203, 189, 0.75);
+  --cmd-tool-text: #d6e0ee;
+  --cmd-tool-border: rgba(114, 138, 168, 0.5);
 }
 body[data-theme="dark"][data-style="tactical"] {
   --hud-card-bg: linear-gradient(160deg, rgba(30, 38, 50, 0.92), rgba(16, 21, 30, 0.95));
@@ -1580,14 +1935,84 @@ body[data-style="storybook"] {
   --hud-card-bg: rgba(246, 236, 214, 0.92);
   --hud-card-border: #6e5540;
   --hud-card-shadow: inset 0 0 0 2px rgba(246, 236, 214, 0.8), 0 3px 0 #5a4636;
-  --hud-card-radius: 12px;
+  --hud-card-radius: 10px;
   --hud-portrait-south: #b6833c;
   --hud-portrait-north: #7a424c;
+  --cmd-plate-bg: linear-gradient(180deg, #f3e6cb, #e2cfa9);
+  --cmd-plate-border: #6e523a;
+  --cmd-plate-inner: rgba(255, 250, 238, 0.75);
+  --cmd-plate-shadow: 0 3px 0 #58412d, 0 6px 12px rgba(42, 28, 16, 0.28);
+  --cmd-plate-filter: drop-shadow(0 3px 0 #58412d) drop-shadow(0 5px 8px rgba(42, 28, 16, 0.24));
+  --cmd-plate-radius: 8px;
+  --cmd-plate-clip: none;
+  --cmd-seal-bg: linear-gradient(180deg, #9d3834, #742422);
+  --cmd-seal-bg-hover: linear-gradient(180deg, #b5443f, #882b28);
+  --cmd-seal-border: #56201a;
+  --cmd-seal-text: #fcf3de;
+  --cmd-reserve-bg: linear-gradient(180deg, #e7e2c9, #d4cfb0);
+  --cmd-reserve-bg-hover: linear-gradient(180deg, #eee9d2, #dcd7ba);
+  --cmd-reserve-border: #5a6e4c;
+  --cmd-reserve-accent: #3d5b32;
+  --cmd-pip-lit: linear-gradient(135deg, #ffe399, #c98628);
+  --cmd-pip-border: #6e4414;
+  --cmd-pip-glow: rgba(201, 134, 40, 0.55);
+  --cmd-tool-text: #4a3728;
+  --cmd-tool-border: rgba(110, 82, 58, 0.55);
+  --cmd-tool-hover-bg: rgba(110, 82, 58, 0.12);
+}
+body[data-style="storybook"]:not([data-theme="dark"]) .cmd-move-num,
+body[data-style="storybook"]:not([data-theme="dark"]) .cmd-reserve-title,
+body[data-style="storybook"]:not([data-theme="dark"]) .cmd-reserve-count {
+  color: #3a271a;
+  text-shadow: 0 1px 0 rgba(255, 248, 232, 0.7);
+}
+body[data-style="storybook"]:not([data-theme="dark"]) .cmd-tool-btn {
+  background: rgba(246, 236, 214, 0.78);
+  text-shadow: none;
+}
+body[data-style="storybook"]:not([data-theme="dark"]) .cmd-tool-btn:hover:not(:disabled) {
+  color: #24160c;
 }
 body[data-theme="dark"][data-style="storybook"] {
   --hud-card-bg: rgba(38, 32, 26, 0.92);
   --hud-card-border: #8e7964;
   --hud-card-shadow: 0 4px 14px rgba(0, 0, 0, 0.62);
+  --cmd-plate-bg: linear-gradient(180deg, #3a3026, #261f18);
+  --cmd-plate-border: #9a8369;
+  --cmd-plate-inner: rgba(255, 236, 204, 0.12);
+  --cmd-reserve-bg: linear-gradient(180deg, #2d3627, #1e251a);
+  --cmd-reserve-bg-hover: linear-gradient(180deg, #384431, #263021);
+  --cmd-reserve-border: #7d966c;
+  --cmd-reserve-accent: #b8d8a2;
+  --cmd-tool-text: #d6c5ad;
+  --cmd-tool-border: rgba(154, 131, 105, 0.45);
+}
+
+body[data-style="classic"] {
+  --cmd-plate-clip: none;
+  --cmd-plate-radius: 6px;
+}
+body[data-theme="light"][data-style="classic"] {
+  --cmd-plate-bg: linear-gradient(180deg, #f7efde, #e6d8be);
+  --cmd-plate-border: #6a5642;
+  --cmd-plate-inner: rgba(255, 255, 255, 0.6);
+  --cmd-plate-shadow: 0 3px 0 #4d3d2e;
+  --cmd-reserve-bg: linear-gradient(180deg, #e4eedf, #cdddc6);
+  --cmd-reserve-bg-hover: linear-gradient(180deg, #edf5e9, #d7e6d1);
+  --cmd-reserve-border: #44724a;
+  --cmd-reserve-accent: #275830;
+  --cmd-tool-text: #3a2d22;
+  --cmd-tool-border: rgba(90, 72, 54, 0.45);
+}
+body[data-theme="light"][data-style="classic"] .cmd-move-num,
+body[data-theme="light"][data-style="classic"] .cmd-reserve-title,
+body[data-theme="light"][data-style="classic"] .cmd-reserve-count {
+  color: #2c2118;
+  text-shadow: none;
+}
+body[data-theme="light"][data-style="classic"] .cmd-tool-btn {
+  background: rgba(247, 239, 222, 0.85);
+  text-shadow: none;
 }
 
 .panel {
@@ -2025,16 +2450,43 @@ body[data-style]:not([data-style="classic"]) .status-toast:empty {
 
 .battle-line {
   width: calc(var(--tile-size) * 8 + 33px);
-  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
   font-family: Georgia, serif;
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   font-weight: 800;
-  letter-spacing: 0.16em;
+  letter-spacing: 0.14em;
   color: var(--battle-line-text);
   background: var(--battle-line-bg);
   border: 1.5px solid var(--battle-line-border);
-  padding: 0.18rem 0;
+  padding: 0.18rem 0.65rem;
   border-radius: var(--battle-line-radius);
+}
+
+.battle-line-title {
+  white-space: nowrap;
+}
+
+.battle-line-summary {
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  font-weight: 700;
+  opacity: 0.84;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  transition: color 0.2s ease, opacity 0.2s ease, text-shadow 0.2s ease;
+}
+
+.battle-line-summary.has-formations {
+  opacity: 1;
+  color: #ffe394;
+  text-shadow: 0 0 8px rgba(240, 188, 72, 0.65);
+}
+body[data-style="storybook"]:not([data-theme="dark"]) .battle-line-summary.has-formations {
+  color: #7c3f0c;
+  text-shadow: none;
 }
 
 body[data-style="pixel"] .battle-line {
@@ -3104,7 +3556,7 @@ body[data-style="pixel"] .spell-banner-icon {
   .anim-lock, .anim-spawn, .anim-lunge, .anim-lunge-down, .anim-hit,
   .anim-fuse-squash, .anim-fuse-invert, .anim-fuse-pop,
   .anim-badge-bulge, .anim-link-hop,
-  .hero-mp-wrap.is-full, .btn-spell.is-ready, .enemy-portrait-frame.is-mp-ready, .unit.is-attack.is-imminent {
+  .hero-mp-wrap.is-full, .btn-spell.is-ready, .enemy-portrait-frame.is-mp-ready, .unit.is-attack.is-imminent, .cmd-primary-seal.is-turn-ready {
     animation: none !important;
     filter: none !important;
   }

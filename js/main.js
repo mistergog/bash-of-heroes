@@ -1102,20 +1102,47 @@ function render(snapshot = state) {
       : "Enemy Garrison";
   }
 
-  // Top-Center & Bottom-Center Baseline Turn/Move Diamonds
+  // Tactile Bottom-Right Move Crest & Top-Baseline Enemy Turn Crest
+  const movesLeft = Math.max(0, snapshot.moves ?? 0);
+  if ($("moves-unit-label")) {
+    $("moves-unit-label").textContent = movesLeft === 1 ? "MOVE" : "MOVES";
+  }
   const pDiamond = $("player-move-diamond");
   if (pDiamond) {
-    const playerTurnActive = !snapshot.outcome && (snapshot.moves ?? 0) > 0 && activeAnimKind !== "combat";
+    const playerTurnActive = !snapshot.outcome && movesLeft > 0 && activeAnimKind !== "combat";
     pDiamond.classList.toggle("is-active", playerTurnActive);
-    pDiamond.title = `Remaining Moves: ${snapshot.moves}`;
+    pDiamond.classList.toggle("is-empty", !snapshot.outcome && movesLeft === 0);
+    pDiamond.title = `Remaining Moves: ${movesLeft}`;
+  }
+  const movePipsEl = $("move-pips");
+  if (movePipsEl) {
+    const baseCap = isBattle ? Math.max(1, snapshot.movesPerTurn || 3) : Math.max(1, initialState?.moves || 3);
+    const totalPips = Math.max(baseCap, movesLeft);
+    movePipsEl.innerHTML = "";
+    if (totalPips <= 6) {
+      for (let i = 0; i < totalPips; i++) {
+        const pip = document.createElement("span");
+        pip.className = `move-pip${i < movesLeft ? " is-lit" : ""}`;
+        movePipsEl.appendChild(pip);
+      }
+    } else {
+      const pip = document.createElement("span");
+      pip.className = `move-pip${movesLeft > 0 ? " is-lit" : ""}`;
+      const mult = document.createElement("span");
+      mult.className = "move-pip-mult";
+      mult.textContent = `×${movesLeft}`;
+      movePipsEl.appendChild(pip);
+      movePipsEl.appendChild(mult);
+    }
   }
   const eDiamond = $("enemy-move-diamond");
   const eDiamondVal = $("enemy-diamond-val");
   if (eDiamond) {
     const enemyTurnActive = isBattle && !snapshot.outcome && activeAnimKind === "combat";
     eDiamond.classList.toggle("is-active", enemyTurnActive);
+    eDiamond.classList.toggle("hidden", !isSkirmish && !enemyTurnActive);
     if (eDiamondVal) {
-      eDiamondVal.textContent = isSkirmish ? String(snapshot.enemyMovesPerTurn || 3) : String(enemiesLeft);
+      eDiamondVal.textContent = isSkirmish ? `AI · ${snapshot.enemyMovesPerTurn || 3}` : String(enemiesLeft);
     }
     eDiamond.title = isSkirmish
       ? `Enemy AI Moves / Turn: ${snapshot.enemyMovesPerTurn || 3}`
@@ -1197,9 +1224,13 @@ function render(snapshot = state) {
   }
 
   const launchBtn = $("btn-launch");
+  const launchLabel = $("btn-launch-label");
   if (launchBtn) {
-    launchBtn.textContent = isBattle ? "End Turn" : "Launch Attack!";
+    const btnText = isBattle ? "End Turn" : "Launch Attack!";
+    if (launchLabel) launchLabel.textContent = btnText;
+    else launchBtn.textContent = btnText;
     launchBtn.disabled = Boolean(snapshot.outcome);
+    launchBtn.classList.toggle("is-turn-ready", isBattle && !snapshot.outcome && movesLeft === 0);
   }
 
   const reinforceInfo = isBattle ? getReinforceSummary(snapshot, snapshot.player) : null;
@@ -1208,14 +1239,26 @@ function render(snapshot = state) {
   if (reinforceBtn) {
     reinforceBtn.classList.toggle("hidden", !isBattle);
     if (isBattle && reinforceInfo) {
+      const isFree = isFreeReinforceAvailable(snapshot);
+      const isFull = reinforceInfo.tilesAvailable <= 0;
       reinforceBtn.disabled = !reinforceInfo.canReinforce;
-      if (reinforceInfo.tilesAvailable <= 0) {
-        reinforceBtn.textContent = `Board Full (${reinforceInfo.occupiedTiles}/${reinforceInfo.tileCap} tiles)`;
-      } else if (isFreeReinforceAvailable(snapshot)) {
-        reinforceBtn.textContent = `Call Reinforcements (+${reinforceInfo.tilesAvailable} tiles · FREE!)`;
-      } else {
-        reinforceBtn.textContent = `Call Reinforcements (+${reinforceInfo.tilesAvailable} tile${reinforceInfo.tilesAvailable === 1 ? "" : "s"} · 1 Move)`;
+      reinforceBtn.classList.toggle("is-free", !isFull && isFree && reinforceInfo.canReinforce);
+      reinforceBtn.classList.toggle("is-full", isFull);
+      const rLabel = $("reinforce-label");
+      const rCost = $("reinforce-cost");
+      const rNum = $("player-reserves-num");
+      if (rLabel) rLabel.textContent = isFull ? "Army Full" : "Reinforce";
+      if (rCost) {
+        rCost.textContent = isFull
+          ? `${reinforceInfo.occupiedTiles}/${reinforceInfo.tileCap} tiles`
+          : isFree
+            ? "FREE · Swift Boots"
+            : "1 Move";
       }
+      if (rNum) rNum.textContent = isFull ? "MAX" : `+${reinforceInfo.tilesAvailable}`;
+      reinforceBtn.title = isFull
+        ? `Board at cap (${reinforceInfo.occupiedTiles}/${reinforceInfo.tileCap} tiles)`
+        : `Call Reinforcements: +${reinforceInfo.tilesAvailable} tile${reinforceInfo.tilesAvailable === 1 ? "" : "s"} (${isFree ? "Free" : "1 Move"})`;
     }
   }
 
@@ -1302,7 +1345,6 @@ function render(snapshot = state) {
     reservesEl.classList.toggle("hidden", !isBattle);
     if (isBattle && reinforceInfo) {
       const { occupiedTiles, tileCap, tilesAvailable, activeElites, maxActiveElites, activeChamps, maxActiveChamps, reserves } = reinforceInfo;
-      if ($("player-reserves-num")) $("player-reserves-num").textContent = tilesAvailable > 0 ? `+${tilesAvailable}` : "0";
       const eLabel = reserves.elites === 1 ? "1 Elite" : `${reserves.elites} Elites`;
       const cLabel = reserves.champions === 1 ? "1 Champ" : `${reserves.champions} Champs`;
       reservesEl.innerHTML = "";
@@ -1348,7 +1390,11 @@ function render(snapshot = state) {
       }
     }
   }
-  $("formations-summary").textContent = `${formations} Formation${formations === 1 ? "" : "s"} (${totalDmg} DMG)`;
+  const summaryEl = $("formations-summary");
+  if (summaryEl) {
+    summaryEl.textContent = `${formations} Formation${formations === 1 ? "" : "s"} · ${totalDmg} DMG`;
+    summaryEl.classList.toggle("has-formations", formations > 0);
+  }
 }
 
 function wallTierLabel(tier) {
@@ -3403,7 +3449,7 @@ function init() {
 
   $("btn-dismiss-mode").addEventListener("click", () => {
     dismissMode = !dismissMode;
-    $("btn-dismiss-mode").textContent = `Dismiss Mode: ${dismissMode ? "ON" : "OFF"}`;
+    $("btn-dismiss-mode").textContent = dismissMode ? "✕ Dismiss ON" : "✕ Dismiss";
     $("btn-dismiss-mode").classList.toggle("active", dismissMode);
     $("btn-dismiss-mode").setAttribute?.("aria-pressed", String(dismissMode));
   });

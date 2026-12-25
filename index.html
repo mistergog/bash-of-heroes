@@ -264,16 +264,16 @@
           </div>
         </div>
 
-        <!-- CENTER ARENA: Top-Center Baseline + 8x12 Battlefield Grids + Bottom-Center Baseline -->
+        <!-- CENTER ARENA: Top-Center Baseline + 8x12 Battlefield Grids -->
         <div class="arena-center">
           <div id="top-baseline" class="board-header baseline-bar baseline-top">
             <div class="header-left">
               <span class="zone-label enemy-label">Enemy Formation</span>
               <span id="turn-stat" class="turn-pill hidden">Turn <strong id="turn-display">1</strong></span>
-            </div>
-
-            <div id="enemy-move-diamond" class="move-diamond diamond-north" title="Enemy Turn / Remaining Enemies">
-              <span id="enemy-diamond-val" class="diamond-val">0</span>
+              <div id="enemy-move-diamond" class="enemy-turn-crest" title="Enemy Turn / Remaining Enemies">
+                <span class="enemy-crest-dot" aria-hidden="true"></span>
+                <span id="enemy-diamond-val" class="enemy-crest-val">0</span>
+              </div>
             </div>
 
             <span id="status-toast" class="status-toast" role="status" aria-live="polite"></span>
@@ -282,22 +282,11 @@
           <div id="enemy-grid" class="grid enemy-grid" role="grid" aria-label="Enemy battlefield"></div>
 
           <div class="battle-line">
-            <span>⚔️ BATTLE LINE ⚔️</span>
+            <span class="battle-line-title">⚔️ BATTLE LINE ⚔️</span>
+            <span id="formations-summary" class="battle-line-summary">0 Formations (0 DMG)</span>
           </div>
 
           <div id="player-grid" class="grid player-grid" role="grid" aria-label="Player battlefield"></div>
-
-          <div id="bottom-baseline" class="board-header baseline-bar baseline-bottom">
-            <div class="header-left">
-              <span class="zone-label player-label">Your Army</span>
-            </div>
-
-            <div id="player-move-diamond" class="move-diamond diamond-south is-active" title="Remaining Moves this Turn">
-              <span id="moves-display" class="diamond-val">2</span>
-            </div>
-
-            <span id="formations-summary" class="summary-pill">0 Formations</span>
-          </div>
         </div>
 
         <!-- RIGHT PERIMETER WING: Top-Right (North Commander Bust — Diagonal Mirror) + Bottom-Right (Reserve Plaque & Forged-Iron Dock) -->
@@ -349,7 +338,7 @@
             </div>
           </div>
 
-          <!-- BOTTOM-RIGHT CORNER: Victory/Test Banners, South Reserve Plaque & Forged-Iron Action Dock -->
+          <!-- BOTTOM-RIGHT CORNER: Victory/Test Banners & Frameless Tactical Command Crest -->
           <div id="corner-bottom-right" class="hud-corner corner-bottom-right">
             <div id="victory-banner" class="banner banner-victory hidden" role="status" aria-live="polite">
               <span id="victory-label">🏆 Victory!</span>
@@ -361,24 +350,44 @@
               <button id="btn-return-edit" class="btn btn-small">Return to Editor</button>
             </div>
 
-            <div id="player-reserves-card" class="coh-plaque reserve-bracket reserve-bracket-player hidden">
-              <div class="coh-plaque-row">
-                <div class="reserve-thumb-frame">
-                  <img id="player-reserve-thumb" class="reserve-thumb-img" src="assets/art/chiaroscuro/core_r.webp" alt="" />
-                  <span id="player-reserve-svg" class="reserve-thumb-svg hidden" aria-hidden="true"></span>
+            <div class="cmd-cluster" aria-label="Turn Commands">
+              <!-- Prominent Tactile Move Crest (Zero Bottom-Edge Clipping) -->
+              <div id="player-move-diamond" class="cmd-move-crest is-active" title="Remaining Moves this Turn" aria-live="polite">
+                <div class="cmd-move-readout">
+                  <span id="moves-display" class="cmd-move-num">2</span>
+                  <span id="moves-unit-label" class="cmd-move-caption">MOVES</span>
                 </div>
-                <span id="player-reserves-num" class="coh-plaque-num">0</span>
+                <div id="move-pips" class="cmd-move-pips" aria-hidden="true"></div>
               </div>
-              <div id="reserves-display" class="reserve-summary-col" aria-live="polite"></div>
-            </div>
 
-            <div class="coh-dock combat-dock">
-              <button id="btn-launch" class="btn btn-forged btn-launch">Launch Attack!</button>
-              <button id="btn-reinforce" class="btn btn-forged btn-reinforce hidden">Call Reinforcements</button>
-              <button id="btn-dismiss-mode" class="btn btn-forged btn-toggle btn-hud-sub" aria-pressed="false">Dismiss Mode: OFF</button>
-              <div class="btn-row">
-                <button id="btn-undo" class="btn btn-forged btn-hud-sub">↩ Undo</button>
-                <button id="btn-reset" class="btn btn-forged btn-hud-sub">↻ Reset</button>
+              <!-- Unified Clickable Reserve & Reinforcements Banner (Battle Mode) -->
+              <div id="player-reserves-card" class="cmd-reserve-wrap reserve-bracket reserve-bracket-player hidden">
+                <button id="btn-reinforce" class="cmd-plate cmd-reserve-btn hidden" type="button" title="Call Reinforcements to fill open rear tiles">
+                  <span class="reserve-thumb-frame">
+                    <img id="player-reserve-thumb" class="reserve-thumb-img" src="assets/art/chiaroscuro/core_r.webp" alt="" />
+                    <span id="player-reserve-svg" class="reserve-thumb-svg hidden" aria-hidden="true"></span>
+                  </span>
+                  <span class="cmd-reserve-copy">
+                    <span id="reinforce-label" class="cmd-reserve-title">Reinforce</span>
+                    <span id="reinforce-cost" class="cmd-reserve-cost">1 Move</span>
+                  </span>
+                  <span id="player-reserves-num" class="cmd-reserve-count">+0</span>
+                </button>
+                <div id="reserves-display" class="reserve-summary-col" aria-live="polite"></div>
+              </div>
+
+              <!-- Sculpted Primary Turn Seal / Launch Plate -->
+              <button id="btn-launch" class="cmd-plate cmd-primary-seal" type="button">
+                <span class="cmd-seal-ornament" aria-hidden="true">◆</span>
+                <span id="btn-launch-label" class="cmd-seal-text">Launch Attack!</span>
+                <span class="cmd-seal-ornament" aria-hidden="true">◆</span>
+              </button>
+
+              <!-- Quiet Tabletop-Blended Utility Tools -->
+              <div class="cmd-utility-row">
+                <button id="btn-dismiss-mode" class="cmd-tool-btn btn-toggle" type="button" aria-pressed="false" title="Toggle Dismiss Mode (or right-click / long-press any idle unit)">✕ Dismiss</button>
+                <button id="btn-undo" class="cmd-tool-btn" type="button" title="Undo last move">↩ Undo</button>
+                <button id="btn-reset" class="cmd-tool-btn" type="button" title="Reset stage">↻ Reset</button>
               </div>
             </div>
           </div>
