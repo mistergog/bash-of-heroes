@@ -1,5 +1,5 @@
 import { COLS, ROWS, createEmptyGrid, placePlayerUnit, placeEnemyUnit, normalizeState } from "./engine.js";
-import { UNIT_TYPES, ARTIFACTS, HERO_SPELLS } from "./units.js";
+import { UNIT_TYPES, ARTIFACTS, HERO_SPELLS, normalizeLoadout } from "./units.js";
 
 const MAX_HASH_LENGTH = 32768;
 const MAX_TITLE_LENGTH = 80;
@@ -61,8 +61,18 @@ export function encodePuzzle(puzzle) {
     if (puzzle.heroSpellId && puzzle.heroSpellId !== "smite" && hasOwn(HERO_SPELLS, puzzle.heroSpellId)) {
       payload.sp = puzzle.heroSpellId;
     }
+    if (puzzle.playerLoadout) {
+      const ld = normalizeLoadout(puzzle.playerLoadout, puzzle.playerFaction || "south");
+      const defLd = normalizeLoadout(null, "south");
+      if (JSON.stringify(ld) !== JSON.stringify(defLd)) {
+        payload.ld = [ld.elites.R, ld.elites.B, ld.elites.G, ld.champions.R, ld.champions.B, ld.champions.G];
+      }
+    }
     if (puzzle.aiEnabled) {
       payload.ai = puzzle.aiDifficulty === "casual" ? 1 : puzzle.aiDifficulty === "diabolical" ? 3 : 2;
+      if (puzzle.enemyFaction === "south" || puzzle.enemyFaction === "north") {
+        payload.ef = puzzle.enemyFaction;
+      }
       if (puzzle.enemyReserves) {
         payload.eres = [
           safePositiveInt(puzzle.enemyReserves.elites, 4, 0, 99),
@@ -181,6 +191,13 @@ export function decodePuzzle(hashStr) {
       : undefined,
     aiEnabled,
     aiDifficulty,
+    enemyFaction: data.ef === "south" ? "south" : (aiEnabled ? "north" : "south"),
+    playerLoadout: Array.isArray(data.ld) && data.ld.length >= 6
+      ? {
+        elites: { R: data.ld[0], B: data.ld[1], G: data.ld[2] },
+        champions: { R: data.ld[3], B: data.ld[4], G: data.ld[5] }
+      }
+      : undefined,
     artifact: hasOwn(ARTIFACTS, data.art) ? data.art : "none",
     heroSpellId: hasOwn(HERO_SPELLS, data.sp) ? data.sp : "smite",
     enemyArtifact: hasOwn(ARTIFACTS, data.eart) ? data.eart : "none",

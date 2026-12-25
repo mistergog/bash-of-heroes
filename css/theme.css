@@ -412,6 +412,49 @@ body {
   color: var(--label-player);
 }
 .artifact-desc { font-size: 0.76rem; line-height: 1.28; }
+.loadout-drawer {
+  background: var(--bg-panel-alt);
+  border: 1.5px solid var(--border-dashed);
+  border-radius: 8px;
+  padding: 0.42rem 0.52rem;
+}
+.loadout-summary {
+  cursor: pointer;
+  margin: 0;
+  user-select: none;
+}
+.loadout-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 0.32rem;
+  margin-top: 0.42rem;
+  margin-bottom: 0.3rem;
+}
+.loadout-row {
+  display: grid;
+  grid-template-columns: 20px 1fr 1fr;
+  gap: 0.28rem;
+  align-items: center;
+}
+.loadout-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 5px;
+  font-size: 0.68rem;
+  font-weight: 900;
+  color: #fff;
+}
+.dot-r { background: var(--accent-crimson); }
+.dot-b { background: var(--accent-cobalt); }
+.dot-g { background: var(--accent-emerald); }
+.input-compact {
+  padding: 0.24rem 0.3rem;
+  font-size: 0.72rem;
+  min-width: 0;
+}
 .edit-full-col { grid-column: 1 / -1; }
 .btn-reinforce {
   background: var(--accent-emerald);

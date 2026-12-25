@@ -1,76 +1,201 @@
 export const WALL_BASE_HP = 12;
 
 export const UNIT_TYPES = {
-  // Core 1x1 Units
+  // ==========================================================================
+  // South Faction (Vanguard) — Core 1x1 Units
+  // ==========================================================================
   R: {
-    id: "R", color: "R", tier: "core", w: 1, h: 1,
-    name: "Crimson Guard", baseDmg: 12, charge: 1, wallHp: WALL_BASE_HP,
+    id: "R", faction: "south", color: "R", tier: "core", w: 1, h: 1,
+    name: "Crimson Guard", baseDmg: 12, charge: 3, wallHp: WALL_BASE_HP,
     trait: "heavy", traitLabel: "Heavy",
-    traitDesc: "High base damage (12 DMG).",
+    traitDesc: "High base damage (12 DMG, 3T charge).",
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 17.5L3 6V3h3l11.5 11.5"/><path d="M13 19l6-6"/><path d="M16 16l4 4"/><path d="M19 21l2-2"/></svg>`
   },
   B: {
-    id: "B", color: "B", tier: "core", w: 1, h: 1,
-    name: "Cobalt Archer", baseDmg: 9, charge: 1, wallHp: WALL_BASE_HP,
+    id: "B", faction: "south", color: "B", tier: "core", w: 1, h: 1,
+    name: "Cobalt Archer", baseDmg: 9, charge: 2, wallHp: WALL_BASE_HP,
     trait: "indirect", traitLabel: "Indirect (½ Cover)",
-    traitDesc: "Arcs over walls to hit units behind for 50% DMG (half cover); cannot bypass intact walls into Hero HP.",
+    traitDesc: "Fast 2T charge; arcs over walls to hit units behind for 50% DMG (half cover); cannot bypass intact walls into Hero HP.",
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19L19 5"/><path d="M15 5h4v4"/><path d="M5 9c4 0 10 6 10 10"/></svg>`
   },
   G: {
-    id: "G", color: "G", tier: "core", w: 1, h: 1,
-    name: "Emerald Lancer", baseDmg: 10, charge: 1, wallHp: WALL_BASE_HP,
+    id: "G", faction: "south", color: "G", tier: "core", w: 1, h: 1,
+    name: "Emerald Lancer", baseDmg: 10, charge: 2, wallHp: WALL_BASE_HP,
     trait: "link_mastery", traitLabel: "Link Mastery",
-    traitDesc: "+5 DMG per same-color link instead of +3.",
+    traitDesc: "Fast 2T charge; +5 DMG per same-turn link instead of +3.",
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M8 7l4-4 4 4"/><path d="M7 14h10"/></svg>`
   },
 
-  // Elite 1x2 Units (activated by 2 matching Core units behind them)
+  // ==========================================================================
+  // South Faction (Vanguard) — Elite 1x2 Units (2 matching Core behind)
+  // ==========================================================================
   RE: {
-    id: "RE", color: "R", tier: "elite", w: 1, h: 2,
-    name: "Crimson Knight", baseDmg: 22, charge: 2,
+    id: "RE", faction: "south", color: "R", tier: "elite", w: 1, h: 2,
+    name: "Crimson Knight", baseDmg: 22, charge: 4,
     trait: "shieldbreaker", traitLabel: "Shieldbreaker",
-    traitDesc: "Deals 1.5× damage to enemy walls.",
+    traitDesc: "Deals 1.5× damage to enemy walls (4T charge).",
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l7 4v6c0 5-3.5 8.5-7 10-3.5-1.5-7-5-7-10V6l7-4z"/><path d="M12 7v10M8 11h8"/></svg>`
   },
+  RE2: {
+    id: "RE2", faction: "south", color: "R", tier: "elite", w: 1, h: 2,
+    name: "Crimson Paladin", baseDmg: 24, charge: 3,
+    trait: "bulwark", traitLabel: "Bulwark",
+    traitDesc: "Armored charge: begins at 75% power instead of 50% (3T charge).",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l8 4v6c0 5.5-3.8 9-8 10.5C7.8 21 4 17.5 4 12V6l8-4z"/><path d="M12 6v12M8.5 10.5h7"/></svg>`
+  },
   BE: {
-    id: "BE", color: "B", tier: "elite", w: 1, h: 2,
-    name: "Cobalt Mage", baseDmg: 18, charge: 2,
+    id: "BE", faction: "south", color: "B", tier: "elite", w: 1, h: 2,
+    name: "Cobalt Mage", baseDmg: 18, charge: 3,
     trait: "arcane_snipe", traitLabel: "Arcane Snipe",
-    traitDesc: "True Indirect (ignores walls & cover); adds +1 turn to hit enemy's attack timer.",
+    traitDesc: "True Indirect (ignores walls & cover); adds +1⏳ to hit enemy's timer (3T charge).",
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M12 12v9M8 18h8M6 4l2 2M18 4l-2 2"/></svg>`
   },
+  BE2: {
+    id: "BE2", faction: "south", color: "B", tier: "elite", w: 1, h: 2,
+    name: "Cobalt Priestess", baseDmg: 16, charge: 3,
+    trait: "mending_aura", traitLabel: "Mending Aura",
+    traitDesc: "Heals Your Hero +3 HP every turn while charging (3T charge).",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="6" r="3"/><path d="M12 9v12M8 14h8M9 3l3-1 3 1"/></svg>`
+  },
   GE: {
-    id: "GE", color: "G", tier: "elite", w: 1, h: 2,
-    name: "Emerald Griffin", baseDmg: 16, charge: 1,
+    id: "GE", faction: "south", color: "G", tier: "elite", w: 1, h: 2,
+    name: "Emerald Griffin", baseDmg: 16, charge: 2,
     trait: "swift", traitLabel: "Swift",
-    traitDesc: "Fast 1-turn charge.",
+    traitDesc: "Fast 2-turn Elite charge (matches fast Core tempo).",
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12c3-5 7-7 9-7s6 2 9 7c-3 2-6 3-9 8-3-5-6-6-9-8z"/><path d="M12 5v7"/></svg>`
   },
+  GE2: {
+    id: "GE2", faction: "south", color: "G", tier: "elite", w: 1, h: 2,
+    name: "Emerald Stag", baseDmg: 20, charge: 3,
+    trait: "wall_leap", traitLabel: "Wall Leap",
+    traitDesc: "Leaps cleanly over enemy walls at full 100% DMG (3T charge).",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M7 4l2 4 3 1 3-1 2-4"/><path d="M9 8l-3 12M15 8l3 12M9 13h6"/></svg>`
+  },
 
-  // Champion 2x2 Units (activated by 4 matching Core units behind them)
+  // ==========================================================================
+  // South Faction (Vanguard) — Champion 2x2 Units (4 matching Core behind)
+  // ==========================================================================
   RC: {
-    id: "RC", color: "R", tier: "champion", w: 2, h: 2,
-    name: "Crimson Dragon", baseDmg: 56, charge: 3,
+    id: "RC", faction: "south", color: "R", tier: "champion", w: 2, h: 2,
+    name: "Crimson Dragon", baseDmg: 56, charge: 5,
     trait: "firebreath", traitLabel: "Firebreath",
-    traitDesc: "Deals 4 bonus splash DMG to all enemies in the frontmost occupied row on launch.",
+    traitDesc: "Deals 4 bonus splash DMG to all enemies in the frontmost occupied row on launch (5T charge).",
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l4-10 4 4 4-4 4 10H4z"/><path d="M6 20h12"/></svg>`
   },
+  RC2: {
+    id: "RC2", faction: "south", color: "R", tier: "champion", w: 2, h: 2,
+    name: "Crimson Swordmaster", baseDmg: 60, charge: 5,
+    trait: "cleave", traitLabel: "Colossal Cleave",
+    traitDesc: "Massive 30/lane cleave dealing 1.5× DMG to enemy walls (5T charge).",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v15"/><path d="M9 5l3-3 3 3"/><path d="M6 14h12"/><path d="M10 17v4h4v-4"/></svg>`
+  },
   BC: {
-    id: "BC", color: "B", tier: "champion", w: 2, h: 2,
-    name: "Cobalt Archangel", baseDmg: 48, charge: 3,
+    id: "BC", faction: "south", color: "B", tier: "champion", w: 2, h: 2,
+    name: "Cobalt Archangel", baseDmg: 48, charge: 6,
     trait: "divine_grace", traitLabel: "Divine Grace",
-    traitDesc: "True Indirect (ignores walls & cover); heals Player Hero HP by 10 on launch.",
+    traitDesc: "True Indirect (ignores walls & cover); heals Your Hero +10 HP on launch (6T charge).",
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M5 8l7-5 7 5M3 14c4-2 6-1 9 2 3-3 5-4 9-2"/></svg>`
   },
+  BC2: {
+    id: "BC2", faction: "south", color: "B", tier: "champion", w: 2, h: 2,
+    name: "Cobalt Phoenix", baseDmg: 52, charge: 5,
+    trait: "supernova", traitLabel: "Supernova",
+    traitDesc: "True Indirect (ignores walls & cover); empowers all other friendly charging formations by +5 DMG on launch (5T charge).",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4c2 3 5 4 9 3-2 4-4 6-7 7l3 6-5-3-5 3 3-6c-3-1-5-3-7-7 4 1 7 0 9-3z"/></svg>`
+  },
   GC: {
-    id: "GC", color: "G", tier: "champion", w: 2, h: 2,
-    name: "Emerald Treant", baseDmg: 48, charge: 2,
+    id: "GC", faction: "south", color: "G", tier: "champion", w: 2, h: 2,
+    name: "Emerald Treant", baseDmg: 48, charge: 5,
     trait: "rootwall", traitLabel: "Rootwall",
-    traitDesc: "Fortifies all friendly walls by +5 HP on launch.",
+    traitDesc: "Fortifies all friendly walls by +5 HP on launch (5T charge).",
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l6 6h-3l4 5h-4v7H9v-7H5l4-5H6l6-6z"/></svg>`
   },
+  GC2: {
+    id: "GC2", faction: "south", color: "G", tier: "champion", w: 2, h: 2,
+    name: "Emerald Unicorn Lord", baseDmg: 50, charge: 5,
+    trait: "sanctuary", traitLabel: "Sanctuary",
+    traitDesc: "While charging, friendly walls & units in adjacent columns take 35% less DMG (5T charge).",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3l5-1-3 5"/><path d="M6 19c1-6 4-10 8-12 2 2 3 5 2 8l2 4H6z"/></svg>`
+  },
 
-  // Enemies
+  // ==========================================================================
+  // North Faction (Shadow Dominion) — Core 1x1 Units
+  // ==========================================================================
+  NR: {
+    id: "NR", faction: "north", color: "R", tier: "core", w: 1, h: 1,
+    name: "Crimson Imp", baseDmg: 10, charge: 2, wallHp: WALL_BASE_HP,
+    trait: "mana_siphon", traitLabel: "Mana Siphon",
+    traitDesc: "Fast 2T charge; steals 8 Hero MP from the opposing Hero on hit.",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l3 3M18 6l-3 3"/><circle cx="12" cy="12" r="5"/><path d="M9 18l3 3 3-3"/></svg>`
+  },
+  NB: {
+    id: "NB", faction: "north", color: "B", tier: "core", w: 1, h: 1,
+    name: "Bone Archer", baseDmg: 9, charge: 2, wallHp: WALL_BASE_HP,
+    trait: "indirect", traitLabel: "Indirect (½ Cover)",
+    traitDesc: "Fast 2T charge; arcs over walls to hit units behind for 50% DMG (half cover).",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18L18 6"/><path d="M14 6h4v4"/><path d="M6 8c5 0 10 5 10 10"/></svg>`
+  },
+  NG: {
+    id: "NG", faction: "north", color: "G", tier: "core", w: 1, h: 1,
+    name: "Plague Ghoul", baseDmg: 12, charge: 3, wallHp: WALL_BASE_HP,
+    trait: "link_mastery", traitLabel: "Link Mastery",
+    traitDesc: "Heavy 3T undead core; +5 DMG per same-turn link.",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M7 20l5-8 5 8"/><path d="M9 14h6"/></svg>`
+  },
+
+  // ==========================================================================
+  // North Faction (Shadow Dominion) — Elite 1x2 Units
+  // ==========================================================================
+  NRE: {
+    id: "NRE", faction: "north", color: "R", tier: "elite", w: 1, h: 2,
+    name: "Flame Fiend", baseDmg: 24, charge: 4,
+    trait: "hellfire", traitLabel: "Hellfire",
+    traitDesc: "Deals 3 bonus splash DMG to adjacent enemy lanes on impact (4T charge).",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2c2 4 6 6 6 11a6 6 0 1 1-12 0c0-3 2-6 4-8 0 2 1 3 2 3 0-2 0-4 0-6z"/></svg>`
+  },
+  NBE: {
+    id: "NBE", faction: "north", color: "B", tier: "elite", w: 1, h: 2,
+    name: "Vampire Lord", baseDmg: 20, charge: 3,
+    trait: "lifesteal", traitLabel: "Lifesteal",
+    traitDesc: "Heals its Hero for 40% of total DMG dealt (3T charge).",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10l5-4 4 4 4-4 5 4-4 10-5-4-5 4-4-10z"/></svg>`
+  },
+  NGE: {
+    id: "NGE", faction: "north", color: "G", tier: "elite", w: 1, h: 2,
+    name: "Blight Necromancer", baseDmg: 16, charge: 2,
+    trait: "hex_delay", traitLabel: "Hex Delay",
+    traitDesc: "Fast 2T disruptor; adds +1⏳ to hit charging formations.",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><circle cx="12" cy="7" r="3"/><path d="M7 13l5 3 5-3"/></svg>`
+  },
+
+  // ==========================================================================
+  // North Faction (Shadow Dominion) — Champion 2x2 Units
+  // ==========================================================================
+  NRC: {
+    id: "NRC", faction: "north", color: "R", tier: "champion", w: 2, h: 2,
+    name: "Pit Fiend", baseDmg: 60, charge: 5,
+    trait: "firebreath", traitLabel: "Inferno Cleave",
+    traitDesc: "Massive 30/lane strike + 4 splash DMG to the frontmost occupied enemy row (5T charge).",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5l4 4 4-5 4 5 4-4-2 10-6 5-6-5L4 5z"/></svg>`
+  },
+  NBC: {
+    id: "NBC", faction: "north", color: "B", tier: "champion", w: 2, h: 2,
+    name: "Bone Dragon", baseDmg: 52, charge: 5,
+    trait: "soul_devour", traitLabel: "Soul Devour",
+    traitDesc: "True Indirect (ignores walls & cover); gains +6 bonus DMG for each idle unit shattered (5T charge).",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14l5-8 4 4 4-4 5 8-5 4-4-2-4 2-5-4z"/><path d="M9 12h.01M15 12h.01"/></svg>`
+  },
+  NGC: {
+    id: "NGC", faction: "north", color: "G", tier: "champion", w: 2, h: 2,
+    name: "Death Knight", baseDmg: 50, charge: 5,
+    trait: "dread_drain", traitLabel: "Dread Drain",
+    traitDesc: "While charging, saps 2 DMG/turn from opposing charging formations in its lanes to boost itself (5T charge).",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l7 4v5c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6l7-4z"/><path d="M9 10l6 6M15 10l-6 6"/></svg>`
+  },
+
+  // ==========================================================================
+  // Static Puzzle Enemies
+  // ==========================================================================
   E: {
     id: "E", color: "E", tier: "enemy", w: 1, h: 1,
     name: "Enemy Raider", defaultHp: 9, defaultAtk: 6, defaultTimer: 2,
@@ -87,6 +212,49 @@ export const UNIT_TYPES = {
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6l4 4 5-6 5 6 4-4-2 9c-1 3.5-3.5 5.5-7 6.5-3.5-1-6-3-7-6.5L3 6z"/><path d="M8.5 13h2M13.5 13h2"/><path d="M9 17l1.5-1 1.5 1 1.5-1 1.5 1"/></svg>`
   }
 };
+
+export const FACTIONS = {
+  south: {
+    id: "south",
+    name: "Vanguard (South)",
+    core: ["R", "B", "G"],
+    elitesByColor: { R: ["RE", "RE2"], B: ["BE", "BE2"], G: ["GE", "GE2"] },
+    championsByColor: { R: ["RC", "RC2"], B: ["BC", "BC2"], G: ["GC", "GC2"] },
+    defaultLoadout: {
+      elites: { R: "RE", B: "BE", G: "GE" },
+      champions: { R: "RC", B: "BC", G: "GC" }
+    }
+  },
+  north: {
+    id: "north",
+    name: "Shadow Dominion (North)",
+    core: ["NR", "NB", "NG"],
+    elitesByColor: { R: ["NRE"], B: ["NBE"], G: ["NGE"] },
+    championsByColor: { R: ["NRC"], B: ["NBC"], G: ["NGC"] },
+    defaultLoadout: {
+      elites: { R: "NRE", B: "NBE", G: "NGE" },
+      champions: { R: "NRC", B: "NBC", G: "NGC" }
+    }
+  }
+};
+
+export function normalizeLoadout(raw, factionId = "south") {
+  const fac = FACTIONS[factionId] || FACTIONS.south;
+  const def = fac.defaultLoadout;
+  const out = {
+    elites: { ...def.elites },
+    champions: { ...def.champions }
+  };
+  if (raw && typeof raw === "object") {
+    for (const col of ["R", "B", "G"]) {
+      const eVal = raw.elites?.[col];
+      if (eVal && fac.elitesByColor[col].includes(eVal)) out.elites[col] = eVal;
+      const cVal = raw.champions?.[col];
+      if (cVal && fac.championsByColor[col].includes(cVal)) out.champions[col] = cVal;
+    }
+  }
+  return out;
+}
 
 export const WALL_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 12h18M9 5v7M15 12v7"/></svg>`;
 

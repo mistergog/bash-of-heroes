@@ -1,6 +1,7 @@
-import { UNIT_TYPES, WALL_SVG, WALL_TIER2_SVG, WALL_TIER3_SVG, ARTIFACTS, HERO_SPELLS } from "./units.js";
+import { UNIT_TYPES, WALL_SVG, WALL_TIER2_SVG, WALL_TIER3_SVG, ARTIFACTS, HERO_SPELLS, FACTIONS, normalizeLoadout } from "./units.js";
 import {
-  COLS, ROWS, IDLE_UNIT_HP, DEFAULT_RESERVES, createEmptyGrid, cloneState, normalizeState, setBattleArtifact, setHeroSpell,
+  COLS, ROWS, IDLE_UNIT_HP, DEFAULT_RESERVES, createEmptyGrid, cloneState, normalizeState,
+  setBattleArtifact, setHeroSpell, setPlayerLoadout,
   placePlayerUnit, placeEnemyUnit, removeUnitByUid, resolveBoard,
   getBackMostIdleUid, findUnitAnchorByUid, findDropRow,
   countEnemies, resolveVolley, endTurn, callReinforcements, canCallReinforcements,
@@ -23,18 +24,35 @@ const ART_FILES = {
   B: "core_b.webp",
   G: "core_g.webp",
   RE: "elite_re.webp",
+  RE2: "elite_r2.webp",
   BE: "elite_be.webp",
+  BE2: "elite_b2.webp",
   GE: "elite_ge.webp",
+  GE2: "elite_g2.webp",
   RC: "champ_rc.webp",
+  RC2: "champ_r2.webp",
   BC: "champ_bc.webp",
+  BC2: "champ_b2.webp",
   GC: "champ_gc.webp",
+  GC2: "champ_g2.webp",
+  NR: "north_core_r.webp",
+  NB: "north_core_b.webp",
+  NG: "north_core_g.webp",
+  NRE: "north_elite_re.webp",
+  NBE: "north_elite_be.webp",
+  NGE: "north_elite_ge.webp",
+  NRC: "north_champ_rc.webp",
+  NBC: "north_champ_bc.webp",
+  NGC: "north_champ_gc.webp",
   E: "enemy_e.webp",
   EE: "enemy_ee.webp",
   EC: "enemy_ec.webp",
   EW: "enemy_w.webp",
   WALL: "wall_w.webp",
   WALL2: "wall_w2.webp",
-  WALL3: "wall_w3.webp"
+  WALL3: "wall_w3.webp",
+  NWALL2: "north_wall_w2.webp",
+  NWALL3: "north_wall_w3.webp"
 };
 
 const hasOwn = (obj, key) => typeof key === "string" && Object.prototype.hasOwnProperty.call(obj, key);
@@ -45,7 +63,11 @@ function getArtSrc(style, unit, isEnemy = false) {
   if (isEnemy && !unit.state && (unit.isWall || unit.typeId === "EW")) key = "EW";
   else if (unit.state === "wall") {
     const tier = unit.wallTier || 1;
-    key = tier >= 3 ? "WALL3" : tier === 2 ? "WALL2" : "WALL";
+    if (isEnemy) {
+      key = tier >= 3 ? "NWALL3" : tier === 2 ? "NWALL2" : "EW";
+    } else {
+      key = tier >= 3 ? "WALL3" : tier === 2 ? "WALL2" : "WALL";
+    }
   } else {
     key = unit.typeId || unit.color;
   }
@@ -58,19 +80,23 @@ function buildSkirmishLevel(title, seed, opts = {}) {
   const targetTiles = opts.targetTiles ?? 18;
   const startElites = opts.startElites ?? 1;
   const startChamps = opts.startChamps ?? 0;
-  const player = createSkirmishGrid(seedHolder, { targetTiles, elites: startElites, champions: startChamps });
-  const enemyFront = createSkirmishGrid(seedHolder, { targetTiles, elites: startElites, champions: startChamps });
+  const playerFaction = opts.playerFaction || "south";
+  const enemyFaction = opts.enemyFaction || "north";
+  const player = createSkirmishGrid(seedHolder, { targetTiles, elites: startElites, champions: startChamps, faction: playerFaction });
+  const enemyFront = createSkirmishGrid(seedHolder, { targetTiles, elites: startElites, champions: startChamps, faction: enemyFaction });
   const enemy = flipGridRows(enemyFront);
   return normalizeState({
     title,
     mode: "battle",
     aiEnabled: true,
     aiDifficulty: opts.aiDifficulty || "tactician",
+    playerFaction,
+    enemyFaction,
     moves: opts.movesPerTurn || 3,
     movesPerTurn: opts.movesPerTurn || 3,
     enemyMovesPerTurn: opts.enemyMovesPerTurn || 3,
-    playerHp: opts.playerHp ?? 50,
-    enemyHp: opts.enemyHp ?? 50,
+    playerHp: opts.playerHp ?? 75,
+    enemyHp: opts.enemyHp ?? 75,
     rngSeed: seedHolder.rngSeed,
     reserves: opts.reserves || { ...DEFAULT_RESERVES },
     enemyReserves: opts.enemyReserves || { ...DEFAULT_RESERVES },
@@ -105,15 +131,15 @@ const STARTER_PUZZLES = [
     ],
     [
       [5,1,{ hp: 18, isWall: true }],
-      [4,1,{ hp: 14, atk: 7, timer: 2 }],
-      [5,2,{ hp: 12, atk: 6, timer: 2 }],
+      [4,1,{ hp: 14, atk: 7, timer: 3 }],
+      [5,2,{ hp: 12, atk: 6, timer: 3 }],
       [5,4,{ hp: 16, isWall: true }],
-      [4,4,{ hp: 18, atk: 8, timer: 2 }],
+      [4,4,{ hp: 18, atk: 8, timer: 3 }],
       [5,5,{ hp: 16, isWall: true }],
-      [4,5,{ hp: 16, atk: 7, timer: 3 }],
-      [5,6,{ hp: 14, atk: 6, timer: 2 }]
+      [4,5,{ hp: 16, atk: 7, timer: 4 }],
+      [5,6,{ hp: 14, atk: 6, timer: 3 }]
     ],
-    { mode: "battle", movesPerTurn: 3, playerHp: 50, enemyHp: 50 }
+    { mode: "battle", movesPerTurn: 3, playerHp: 60, enemyHp: 60 }
   ),
   buildPuzzle(
     "8. Over the Ramparts",
@@ -152,8 +178,8 @@ const STARTER_PUZZLES = [
       [0,7,"R"],[1,7,"R"]
     ],
     [
-      [5,2,{ hp: 15, atk: 12, timer: 2 }],
-      [5,5,{ hp: 15, atk: 12, timer: 2 }]
+      [5,2,{ hp: 15, atk: 12, timer: 3 }],
+      [5,5,{ hp: 15, atk: 12, timer: 3 }]
     ],
     { mode: "battle", movesPerTurn: 3, playerHp: 20, enemyHp: 35 }
   ),
@@ -435,13 +461,13 @@ const STARTER_PUZZLES = [
   ),
   buildSkirmishLevel("31. Skirmish: Casual Duel (vs AI)", 1337, {
     aiDifficulty: "casual",
-    playerHp: 50,
-    enemyHp: 50
+    playerHp: 75,
+    enemyHp: 75
   }),
   buildSkirmishLevel("32. Skirmish: Tactician's Clash (vs AI)", 4242, {
     aiDifficulty: "tactician",
-    playerHp: 50,
-    enemyHp: 60,
+    playerHp: 75,
+    enemyHp: 80,
     enemySpellId: "smite"
   }),
   buildPuzzle(
@@ -518,21 +544,21 @@ const STARTER_PUZZLES = [
       [0,7,"R"]
     ],
     [
-      [4,3,{ typeId: "EC", hp: 45, atk: 22, timer: 2 }]
+      [4,3,{ typeId: "EC", hp: 45, atk: 22, timer: 4 }]
     ],
-    { mode: "battle", movesPerTurn: 3, playerHp: 20, enemyHp: 45 }
+    { mode: "battle", movesPerTurn: 3, playerHp: 24, enemyHp: 45 }
   ),
   buildSkirmishLevel("38. Skirmish: Diabolical Warlord (vs AI)", 7777, {
     aiDifficulty: "diabolical",
-    playerHp: 50,
-    enemyHp: 60,
+    playerHp: 75,
+    enemyHp: 85,
     enemyArtifact: "swift_boots",
     enemySpellId: "smite"
   }),
   buildSkirmishLevel("39. Skirmish: Grandmaster's Crucible (vs AI)", 9001, {
     aiDifficulty: "diabolical",
-    playerHp: 60,
-    enemyHp: 75,
+    playerHp: 80,
+    enemyHp: 95,
     targetTiles: 20,
     startElites: 2,
     startChamps: 1,
@@ -939,6 +965,28 @@ function render(snapshot = state) {
           : ready
             ? `⚡ Cast ${spell.name} (READY!)`
             : `⚡ ${spell.name} (${mp}/${mpMax} MP)`;
+      }
+    }
+  }
+
+  const loadoutSection = $("loadout-section");
+  if (loadoutSection) {
+    loadoutSection.classList.toggle("hidden", !isBattle);
+    if (isBattle) {
+      const ld = normalizeLoadout(snapshot.playerLoadout, snapshot.playerFaction || "south");
+      const locked = Boolean(snapshot.outcome) || (snapshot.turn || 1) > 1 || history.length > 0;
+      for (const col of ["R", "B", "G"]) {
+        const lc = col.toLowerCase();
+        const eSel = $(`loadout-elite-${lc}`);
+        const cSel = $(`loadout-champ-${lc}`);
+        if (eSel) { eSel.value = ld.elites[col]; eSel.disabled = locked; }
+        if (cSel) { cSel.value = ld.champions[col]; cSel.disabled = locked; }
+      }
+      const hint = $("loadout-hint");
+      if (hint) {
+        hint.textContent = locked
+          ? "Army Loadout locked for this battle."
+          : "Swap South Elites & Champions before Turn 1 move 1.";
       }
     }
   }
@@ -1512,14 +1560,14 @@ async function playVolleyVfx(step, myRunId = animRunId) {
     if (!src || !dst) continue;
     const sz = dst.size;
 
-    if (typeId === "R") {
+    if (typeId === "R" || typeId === "NR") {
       // Crisp crimson half-moon slash arc + subtle impact micro-shake
       const r = sz * 0.52;
       const d = `M ${dst.x - r} ${dst.y + r * 0.35} Q ${dst.x} ${dst.y - r * 1.15} ${dst.x + r} ${dst.y + r * 0.35}`;
       addVfxNode(svgEl("path", { d, class: "vfx-slash", stroke: "#e8423a", "stroke-width": 7 }, 260), 290);
       addVfxNode(svgEl("path", { d, class: "vfx-slash", stroke: "#fff2cc", "stroke-width": 2.5 }, 260), 290);
       triggerClassPulse(eGrid, "vfx-micro-shake", 220);
-    } else if (typeId === "RE") {
+    } else if (typeId === "RE" || typeId === "RE2" || typeId === "RC2" || typeId === "NRE") {
       // Wider, brighter double-arc heavy cleave
       const r1 = sz * 0.72;
       const r2 = sz * 0.52;
@@ -1528,14 +1576,14 @@ async function playVolleyVfx(step, myRunId = animRunId) {
       addVfxNode(svgEl("path", { d: d1, class: "vfx-slash", stroke: "#ff5a36", "stroke-width": 8 }, 310), 340);
       addVfxNode(svgEl("path", { d: d2, class: "vfx-slash", stroke: "#ffd56b", "stroke-width": 4.5 }, 310), 340);
       triggerClassPulse(eGrid, "vfx-micro-shake", 240);
-    } else if (typeId === "RC") {
-      // Twin-lane Dragon impact bursts after Firebreath sweep
+    } else if (typeId === "RC" || typeId === "NRC") {
+      // Twin-lane Dragon/Pit Fiend impact bursts after Firebreath sweep
       const r = sz * 0.55;
       const d = `M ${dst.x - r} ${dst.y + r * 0.4} Q ${dst.x} ${dst.y - r} ${dst.x + r} ${dst.y + r * 0.4}`;
       addVfxNode(svgEl("path", { d, class: "vfx-slash", stroke: "#ff6b2b", "stroke-width": 8 }, 270), 300);
       addVfxNode(svgEl("circle", { cx: dst.x, cy: dst.y, r: sz * 0.34, fill: "rgba(255, 200, 82, 0.7)", class: "vfx-shatter" }, 270), 300);
       triggerClassPulse(eGrid, "vfx-micro-shake", 240);
-    } else if (typeId === "B") {
+    } else if (typeId === "B" || typeId === "NB") {
       // Parabolic arrow arc when flying over a wall; crisp direct arrow shot when striking open lane or hitting a wall head-on
       const pathStr = step.arcedWall
         ? `M ${src.x} ${src.y} Q ${(src.x + dst.x) / 2 + sz * 0.34} ${(src.y + dst.y) / 2 - sz * 0.38} ${dst.x} ${dst.y}`
@@ -1545,7 +1593,7 @@ async function playVolleyVfx(step, myRunId = animRunId) {
       arrow.style.offsetPath = `path("${pathStr}")`;
       arrow.appendChild(svgEl("polygon", { points: "10,0 -8,-4 -4,0 -8,4", fill: "#eef7ff", stroke: "#2c6cb0", "stroke-width": 1.6 }, 310));
       addVfxNode(arrow, 340);
-    } else if (typeId === "BE") {
+    } else if (typeId === "BE" || typeId === "BE2" || typeId === "NBE") {
       // High-arc glowing blue arcane bolt
       const midX = (src.x + dst.x) / 2 - sz * 0.36;
       const midY = (src.y + dst.y) / 2 - sz * 0.42;
@@ -1556,7 +1604,7 @@ async function playVolleyVfx(step, myRunId = animRunId) {
       orb.appendChild(svgEl("circle", { cx: 0, cy: 0, r: 7, fill: "#5ec8ff", opacity: 0.7 }, 320));
       orb.appendChild(svgEl("circle", { cx: 0, cy: 0, r: 3.8, fill: "#ffffff" }, 320));
       addVfxNode(orb, 350);
-    } else if (typeId === "BC") {
+    } else if (typeId === "BC" || typeId === "BC2" || typeId === "NBC") {
       // Twin golden-blue sky-lances arcing down onto both lanes
       const topY = Math.max(4, dst.y - sz * 2.2);
       const g = svgEl("g", { class: "vfx-sky-lance" }, 320);
@@ -1564,12 +1612,12 @@ async function playVolleyVfx(step, myRunId = animRunId) {
       g.appendChild(svgEl("line", { x1: dst.x, y1: topY + 6, x2: dst.x, y2: dst.y + sz * 0.25, stroke: "#fff3b0", "stroke-width": 3, "stroke-linecap": "round" }, 320));
       g.appendChild(svgEl("circle", { cx: dst.x, cy: dst.y, r: sz * 0.3, fill: "rgba(255, 232, 138, 0.65)" }, 320));
       addVfxNode(g, 350);
-    } else if (typeId === "G") {
+    } else if (typeId === "G" || typeId === "NG") {
       // Fast, straight emerald piercing thrust
       const d = `M ${src.x} ${src.y} L ${dst.x} ${dst.y}`;
       addVfxNode(svgEl("path", { d, class: "vfx-thrust", stroke: "#38c963", "stroke-width": 7 }, 250), 280);
       addVfxNode(svgEl("path", { d, class: "vfx-thrust", stroke: "#d9ffe3", "stroke-width": 2.5 }, 250), 280);
-    } else if (typeId === "GE") {
+    } else if (typeId === "GE" || typeId === "GE2" || typeId === "NGE") {
       // Rapid wind-streak dive swoop down the lane
       const dx = sz * 0.26;
       const d1 = `M ${src.x - dx} ${src.y} Q ${src.x + dx} ${(src.y + dst.y) / 2} ${dst.x - dx * 0.4} ${dst.y}`;
@@ -1578,7 +1626,7 @@ async function playVolleyVfx(step, myRunId = animRunId) {
       addVfxNode(svgEl("path", { d: d1, class: "vfx-wind", stroke: "#5ee39a", "stroke-width": 4.5 }, 260), 290);
       addVfxNode(svgEl("path", { d: d2, class: "vfx-wind", stroke: "#e6fff0", "stroke-width": 3 }, 260), 290);
       addVfxNode(svgEl("path", { d: d3, class: "vfx-wind", stroke: "#2da656", "stroke-width": 4 }, 260), 290);
-    } else if (typeId === "GC") {
+    } else if (typeId === "GC" || typeId === "GC2" || typeId === "NGC") {
       // Jagged green/brown root spikes erupting up both lanes
       const stepsN = 5;
       const pts = [];
@@ -1595,7 +1643,7 @@ async function playVolleyVfx(step, myRunId = animRunId) {
   }
 
   // Trait-specific impact & buff highlights
-  if (typeId === "RE" && step.wallShatterCells?.length) {
+  if ((typeId === "RE" || typeId === "RC2") && step.wallShatterCells?.length) {
     step.wallShatterCells.forEach((wc) => {
       const pt = getStageCellCenter(eGrid, wc.r, wc.c);
       if (!pt) return;
@@ -1618,7 +1666,7 @@ async function playVolleyVfx(step, myRunId = animRunId) {
     });
   }
 
-  if (typeId === "BE" && step.snipedCells?.length) {
+  if ((typeId === "BE" || typeId === "NGE") && step.snipedCells?.length) {
     step.snipedCells.forEach((sc) => {
       const pt = getStageCellCenter(eGrid, sc.r, sc.c);
       if (pt) {
@@ -1631,7 +1679,7 @@ async function playVolleyVfx(step, myRunId = animRunId) {
     });
   }
 
-  if (typeId === "BC" && step.snapshot?.mode === "battle") {
+  if ((typeId === "BC" || typeId === "NBE") && step.snapshot?.mode === "battle" && step.healed > 0) {
     triggerClassPulse($("player-hp-wrap"), "vfx-heal-shimmer", 400);
   }
 
@@ -1650,14 +1698,27 @@ const LINK_COLORS = {
   G: { glow: "rgba(58, 206, 98, 0.78)", core: "#b8ffca" }
 };
 
-function playLinkFeedback(snapshot, color) {
+function playLinkFeedback(snapshot, color, targetCol = null) {
   if (prefersReducedMotion()) return;
   const pGrid = $("player-grid");
+  let targetTurnsLeft = null;
+  if (snapshot.mode === "battle" && targetCol != null) {
+    for (let r = 0; r < ROWS; r++) {
+      const cand = snapshot.player[r]?.[targetCol];
+      if (cand && cand.state === "attack" && cand.isHead && cand.isAnchor && cand.color === color) {
+        targetTurnsLeft = cand.turnsLeft ?? 0;
+        break;
+      }
+    }
+  }
   const linkedHeads = [];
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
       const u = snapshot.player[r][c];
       if (u && u.state === "attack" && u.isHead && u.isAnchor && u.color === color) {
+        if (snapshot.mode === "battle" && targetTurnsLeft !== null && (u.turnsLeft ?? 0) !== targetTurnsLeft) {
+          continue;
+        }
         linkedHeads.push({ r, c, formationId: u.formationId, typeId: u.typeId });
       }
     }
@@ -2223,7 +2284,7 @@ async function playSteps(steps, preSnapshot, kind = "board") {
     } else if (step.type === "attack" && step.col !== undefined) {
       sfx.playAttackLock();
       spawnCallout($("player-grid"), 0, step.col, "ATTACK!", "gold");
-      playLinkFeedback(step.snapshot, step.color);
+      playLinkFeedback(step.snapshot, step.color, step.col);
     } else if (step.type === "bonus") {
       sfx.playBonus();
       spawnCallout($("player-grid"), 0, 3, "FREE DELETE +1", "green");
@@ -2464,7 +2525,7 @@ function buildEditorDraft() {
   const draft = cloneState(state);
   if (aiEnabled && countEnemies(draft.enemy) === 0) {
     const seedHolder = { rngSeed: (draft.rngSeed || 2025) >>> 0 };
-    draft.enemy = flipGridRows(createSkirmishGrid(seedHolder, { targetTiles: 14, elites: 1, champions: 0 }));
+    draft.enemy = flipGridRows(createSkirmishGrid(seedHolder, { targetTiles: 18, elites: 1, champions: 0, faction: "north" }));
     draft.rngSeed = seedHolder.rngSeed;
   }
   return normalizeState({
@@ -2473,6 +2534,7 @@ function buildEditorDraft() {
     mode: editMode,
     aiEnabled,
     aiDifficulty,
+    enemyFaction: aiEnabled ? "north" : "south",
     turn: 1,
     moves,
     movesPerTurn: moves,
@@ -2538,6 +2600,54 @@ function init() {
       sSel.appendChild(opt);
     });
   });
+
+  // Populate Turn-1 South Army Loadout Picker (1 Elite & 1 Champion per color)
+  const southFac = FACTIONS.south;
+  for (const col of ["R", "B", "G"]) {
+    const lc = col.toLowerCase();
+    const eSel = $(`loadout-elite-${lc}`);
+    const cSel = $(`loadout-champ-${lc}`);
+    if (eSel) {
+      southFac.elitesByColor[col].forEach((id) => {
+        const d = UNIT_TYPES[id];
+        const opt = document.createElement("option");
+        opt.value = id;
+        opt.textContent = `${d.name.split(" ").slice(-1)[0]} (${d.charge}T)`;
+        opt.title = `${d.name} (${d.baseDmg} DMG, ${d.charge}T) — ${d.traitDesc}`;
+        eSel.appendChild(opt);
+      });
+      eSel.addEventListener("change", () => {
+        if (state.mode !== "battle" || state.outcome || (state.turn || 1) > 1 || history.length > 0) return;
+        const nextLd = normalizeLoadout(state.playerLoadout, "south");
+        nextLd.elites[col] = eSel.value;
+        setPlayerLoadout(state, nextLd);
+        setPlayerLoadout(currentPuzzle, nextLd);
+        const uDef = UNIT_TYPES[eSel.value];
+        logEvent(`Army Loadout: ${uDef.name} (${uDef.baseDmg} DMG, ${uDef.charge}T) — ${uDef.traitLabel}: ${uDef.traitDesc}`);
+        render();
+      });
+    }
+    if (cSel) {
+      southFac.championsByColor[col].forEach((id) => {
+        const d = UNIT_TYPES[id];
+        const opt = document.createElement("option");
+        opt.value = id;
+        opt.textContent = `${d.name.split(" ").slice(-1)[0]} (${d.charge}T)`;
+        opt.title = `${d.name} (${d.baseDmg} DMG, ${d.charge}T) — ${d.traitDesc}`;
+        cSel.appendChild(opt);
+      });
+      cSel.addEventListener("change", () => {
+        if (state.mode !== "battle" || state.outcome || (state.turn || 1) > 1 || history.length > 0) return;
+        const nextLd = normalizeLoadout(state.playerLoadout, "south");
+        nextLd.champions[col] = cSel.value;
+        setPlayerLoadout(state, nextLd);
+        setPlayerLoadout(currentPuzzle, nextLd);
+        const uDef = UNIT_TYPES[cSel.value];
+        logEvent(`Army Loadout: ${uDef.name} (${uDef.baseDmg} DMG, ${uDef.charge}T) — ${uDef.traitLabel}: ${uDef.traitDesc}`);
+        render();
+      });
+    }
+  }
 
   $("artifact-select")?.addEventListener("change", () => {
     if (state.mode !== "battle" || state.outcome || (state.turn || 1) > 1 || history.length > 0) return;
@@ -2614,9 +2724,14 @@ function init() {
   });
 
   const brushes = [
-    ["R", "Red 1×1"], ["B", "Blue 1×1"], ["G", "Green 1×1"],
-    ["RE", "Red 1×2"], ["BE", "Blue 1×2"], ["GE", "Green 1×2"],
-    ["RC", "Red 2×2"], ["BC", "Blue 2×2"], ["GC", "Green 2×2"]
+    ["R", "Guard 1×1"], ["B", "Archer 1×1"], ["G", "Lancer 1×1"],
+    ["RE", "Knight 1×2"], ["BE", "Mage 1×2"], ["GE", "Griffin 1×2"],
+    ["RE2", "Paladin 1×2"], ["BE2", "Priestess 1×2"], ["GE2", "Stag 1×2"],
+    ["RC", "Dragon 2×2"], ["BC", "Archangel 2×2"], ["GC", "Treant 2×2"],
+    ["RC2", "Swrdmstr 2×2"], ["BC2", "Phoenix 2×2"], ["GC2", "Unicorn 2×2"],
+    ["NR", "N·Imp 1×1"], ["NB", "N·BoneArch 1×1"], ["NG", "N·Ghoul 1×1"],
+    ["NRE", "N·Fiend 1×2"], ["NBE", "N·Vampire 1×2"], ["NGE", "N·Necro 1×2"],
+    ["NRC", "N·PitFiend 2×2"], ["NBC", "N·BoneDrg 2×2"], ["NGC", "N·DthKnt 2×2"]
   ];
   brushes.forEach(([code, label]) => {
     const def = UNIT_TYPES[code];

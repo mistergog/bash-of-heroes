@@ -1,4 +1,4 @@
-import { UNIT_TYPES, WALL_BASE_HP, ARTIFACTS, HERO_SPELLS } from "./units.js";
+import { UNIT_TYPES, WALL_BASE_HP, ARTIFACTS, HERO_SPELLS, FACTIONS, normalizeLoadout } from "./units.js";
 
 export const COLS = 8;
 export const ROWS = 6;
@@ -12,9 +12,30 @@ export const MAX_ACTIVE_CHAMPIONS = 1;
 export const MAX_SPECIALTY_PER_CALL = 1;
 export const DEFAULT_RESERVES = { elites: 6, champions: 3 };
 
-const CORE_IDS = ["R", "B", "G"];
-const ELITE_IDS = ["RE", "BE", "GE"];
-const CHAMP_IDS = ["RC", "BC", "GC"];
+function getPoolIdsForTier(tier, { faction = "south", loadout = null } = {}) {
+  const fac = FACTIONS[faction] || FACTIONS.south;
+  if (tier === "core") return fac.core;
+  const ld = normalizeLoadout(loadout, fac.id);
+  if (tier === "elite") return Object.values(ld.elites);
+  if (tier === "champion") return Object.values(ld.champions);
+  return fac.core;
+}
+
+function isColumnProtectedBySanctuary(grid, col) {
+  if (!grid) return false;
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const u = grid[r][c];
+      if (!u || u.state !== "attack" || !u.isAnchor || !u.isHead) continue;
+      const def = UNIT_TYPES[u.typeId];
+      if (def?.trait !== "sanctuary") continue;
+      const leftAdj = c - 1;
+      const rightAdj = c + (u.w || 2);
+      if (col === leftAdj || col === rightAdj) return true;
+    }
+  }
+  return false;
+}
 
 /**
  * Deterministic Mulberry32 PRNG step stored purely as uint32 `state.rngSeed`.
@@ -75,6 +96,10 @@ export function normalizeState(raw) {
   s.enemyArtifactHpApplied = Boolean(s.enemyArtifactHpApplied);
   s.aiEnabled = Boolean(s.aiEnabled);
   s.aiDifficulty = (s.aiDifficulty === "casual" || s.aiDifficulty === "diabolical") ? s.aiDifficulty : "tactician";
+  s.playerFaction = s.playerFaction === "north" ? "north" : "south";
+  s.enemyFaction = s.enemyFaction === "south" ? "south" : (s.aiEnabled ? "north" : "south");
+  s.playerLoadout = normalizeLoadout(s.playerLoadout, s.playerFaction);
+  s.enemyLoadout = normalizeLoadout(s.enemyLoadout, s.enemyFaction);
   s.enemyMovesPerTurn = safeNum(s.enemyMovesPerTurn, 3, 1, 99);
   s.aiNextFormationId = safeNum(s.aiNextFormationId, 5000, 1, 9999999);
   if (s.mode === "battle" && s.artifact === "leaf_plate" && !s.artifactHpApplied) {
@@ -160,10 +185,10 @@ export function flipGridRows(grid) {
  * Generates a balanced, deterministic, anti-auto-match starting army in row-0-front
  * orientation (used for Skirmish presets and Quick Skirmish duels).
  */
-export function createSkirmishGrid(seedState, { targetTiles = 14, elites = 1, champions = 0 } = {}) {
+export function createSkirmishGrid(seedState, { targetTiles = 14, elites = 1, champions = 0, faction = "south", loadout = null } = {}) {
   const grid = createEmptyGrid();
   const trySpawn = (tier) => {
-    const ids = tier === "champion" ? CHAMP_IDS : tier === "elite" ? ELITE_IDS : CORE_IDS;
+    const ids = getPoolIdsForTier(tier, { faction, loadout });
     const def = UNIT_TYPES[ids[0]];
     const cols = shuffleWithRng(Array.from({ length: COLS - def.w + 1 }, (_, i) => i), seedState);
     const types = shuffleWithRng(ids, seedState);
@@ -190,6 +215,36 @@ export function createSkirmishGrid(seedState, { targetTiles = 14, elites = 1, ch
   }
   compactPlayerGrid(grid);
   return grid;
+}
+
+/**
+ * Updates the player's Turn-1 Battle Mode army loadout (choosing which Elite & Champion
+ * per color to field) and swaps any matching idle starting Elites/Champions on the board.
+ */
+export function setPlayerLoadout(state, nextLoadout) {
+  const facId = state.playerFaction || "south";
+  const ld = normalizeLoadout(nextLoadout, facId);
+  state.playerLoadout = ld;
+  if (state.player) {
+    const swaps = [];
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const u = state.player[r][c];
+        if (!u || !u.isAnchor || u.state !== "idle") continue;
+        if (u.tier !== "elite" && u.tier !== "champion") continue;
+        const targetType = u.tier === "elite" ? ld.elites[u.color] : ld.champions[u.color];
+        if (targetType && targetType !== u.typeId && hasOwn(UNIT_TYPES, targetType)) {
+          swaps.push({ r, c, uid: u.uid, hp: u.hp, targetType });
+        }
+      }
+    }
+    for (const sw of swaps) {
+      removeUnitByUid(state.player, sw.uid);
+      placePlayerUnit(state.player, sw.r, sw.c, sw.targetType, { uid: sw.uid, hp: sw.hp });
+    }
+  }
+  recalcDamage(state);
+  return state;
 }
 
 /**
@@ -355,7 +410,7 @@ function applyEnemyDamage(enemyGrid, r, c, dmg, { battleMode = false } = {}) {
     const dealt = Math.min(curHp, dmg);
     if (target.uid) removeUnitByUid(enemyGrid, target.uid);
     else enemyGrid[r][c] = null;
-    return { dealt, killed: true, target, shatteredIdle: false };
+    return { dealt, killed: true, target, shatteredIdle: true };
   }
 
   // Wall or static Enemy
@@ -514,6 +569,7 @@ export function compactPlayerGrid(grid) {
         turnsLeft: cell.turnsLeft,
         chargeTotal: cell.chargeTotal,
         dmgPenalty: cell.dmgPenalty,
+        bonusDmg: cell.bonusDmg,
         dmg: cell.dmg,
         fullDmg: cell.fullDmg
       });
@@ -522,11 +578,18 @@ export function compactPlayerGrid(grid) {
 }
 
 export function recalcDamage(state) {
-  const colorCounts = { R: 0, B: 0, G: 0 };
+  const isBattle = state.mode === "battle";
+  const linkCounts = new Map();
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
       const u = state.player[r][c];
-      if (u && u.state === "attack" && u.isHead && u.isAnchor) colorCounts[u.color]++;
+      if (u && u.state === "attack" && u.isHead && u.isAnchor) {
+        // Authentic Clash of Heroes Same-Turn Sync Linking in Battle Mode:
+        // formations link only with same-color formations sharing the same remaining charge turns.
+        // 1-Turn Puzzles fire everything at once, so all same-color formations link.
+        const key = isBattle ? `${u.color}_${u.turnsLeft ?? 0}` : u.color;
+        linkCounts.set(key, (linkCounts.get(key) || 0) + 1);
+      }
     }
   }
   for (let r = 0; r < ROWS; r++) {
@@ -534,12 +597,14 @@ export function recalcDamage(state) {
       const u = state.player[r][c];
       if (u && u.state === "attack") {
         const def = UNIT_TYPES[u.typeId];
-        const extra = Math.max(0, colorCounts[u.color] - 1);
+        const key = isBattle ? `${u.color}_${u.turnsLeft ?? 0}` : u.color;
+        const extra = Math.max(0, (linkCounts.get(key) || 1) - 1);
         const linkBonus = def.trait === "link_mastery" ? 5 : 3;
         const mult = u.fusionCount || 1;
         const penalty = u.dmgPenalty || 0;
-        let raw = def.baseDmg * mult + extra * linkBonus;
-        if (state.mode === "battle" && state.artifact === "doubling_cape" && mult > 1) {
+        const bonus = u.bonusDmg || 0;
+        let raw = def.baseDmg * mult + extra * linkBonus + bonus;
+        if (isBattle && state.artifact === "doubling_cape" && mult > 1) {
           raw = Math.round(raw * 1.25);
         }
         const fullDmg = Math.max(1, raw - penalty);
@@ -547,9 +612,10 @@ export function recalcDamage(state) {
 
         const chargeTotal = u.chargeTotal ?? def.charge ?? 1;
         const turnsLeft = u.turnsLeft ?? 0;
-        if (state.mode === "battle" && chargeTotal >= 2 && turnsLeft > 0) {
+        if (isBattle && chargeTotal >= 2 && turnsLeft > 0) {
           const progress = Math.max(0, Math.min(1, 1 - (turnsLeft / chargeTotal)));
-          const rampFactor = 0.65 + 0.35 * progress;
+          const rampFloor = def.trait === "bulwark" ? 0.75 : 0.50;
+          const rampFactor = rampFloor + (1 - rampFloor) * progress;
           u.dmg = Math.max(1, Math.round(raw * rampFactor) - penalty);
         } else {
           u.dmg = fullDmg;
@@ -1095,25 +1161,35 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
       const def = UNIT_TYPES[u.typeId] || UNIT_TYPES[u.color];
       const trait = def?.trait;
       const isCoreArcher = trait === "indirect";
-      const isTrueIndirect = trait === "arcane_snipe" || trait === "divine_grace";
-      const isShieldbreaker = trait === "shieldbreaker";
-      const isArcaneSnipe = trait === "arcane_snipe";
+      const isTrueIndirect =
+        trait === "arcane_snipe" ||
+        trait === "divine_grace" ||
+        trait === "wall_leap" ||
+        trait === "supernova" ||
+        trait === "soul_devour";
+      const isShieldbreaker = trait === "shieldbreaker" || trait === "cleave";
+      const delaysTarget = trait === "arcane_snipe" || trait === "hex_delay";
       const traitNotes = [];
 
-      // Collect linked same-color heads (for Emerald Lancer Link Mastery VFX)
+      // Collect linked same-color heads (for Link Mastery VFX; respects Same-Turn Sync in Battle Mode)
       const linkedHeads = [];
       if (trait === "link_mastery") {
         for (let lr = 0; lr < ROWS; lr++) {
           for (let lc = 0; lc < COLS; lc++) {
             const lu = state.player[lr][lc];
-            if (lu && lu.state === "attack" && lu.isHead && lu.isAnchor && lu.color === u.color && lu.formationId !== u.formationId) {
+            if (
+              lu && lu.state === "attack" && lu.isHead && lu.isAnchor &&
+              lu.color === u.color && lu.formationId !== u.formationId &&
+              (state.mode !== "battle" || (lu.turnsLeft ?? 0) === (u.turnsLeft ?? 0))
+            ) {
               linkedHeads.push({ r: lr, c: lc });
             }
           }
         }
       }
 
-      // Launch traits: Divine Grace (heal), Rootwall (fortify friendly walls), Firebreath (splash front row)
+      // Launch traits: Divine Grace (heal), Supernova (+5 DMG to other charging allies),
+      // Rootwall (fortify friendly walls), Firebreath (splash front row), Hellfire (splash adjacent lanes)
       let healed = 0;
       if (trait === "divine_grace") {
         const before = state.playerHp ?? 50;
@@ -1121,6 +1197,23 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
         state.playerHp = Math.min(maxHp, before + 10);
         healed = state.playerHp - before;
         traitNotes.push(`Divine Grace +${healed || 10} HP`);
+      }
+
+      if (trait === "supernova") {
+        const boostedFids = new Set();
+        for (let pr = 0; pr < ROWS; pr++) {
+          for (let pc = 0; pc < COLS; pc++) {
+            const ally = state.player[pr][pc];
+            if (ally && ally.state === "attack" && ally.formationId !== u.formationId) {
+              ally.bonusDmg = (ally.bonusDmg || 0) + 5;
+              boostedFids.add(ally.formationId);
+            }
+          }
+        }
+        if (boostedFids.size > 0) {
+          recalcDamage(state);
+          traitNotes.push(`Supernova +5 DMG to ${boostedFids.size} charging all${boostedFids.size === 1 ? "y" : "ies"}`);
+        }
       }
 
       let fortifiedCount = 0;
@@ -1162,6 +1255,21 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
         }
       }
 
+      if (trait === "hellfire") {
+        let hfHits = 0;
+        for (const adjCol of [c - 1, c + 1]) {
+          if (adjCol < 0 || adjCol >= COLS) continue;
+          for (let er = ROWS - 1; er >= 0; er--) {
+            if (!state.enemy[er][adjCol]) continue;
+            const sRes = applyEnemyDamage(state.enemy, er, adjCol, 3, { battleMode: state.mode === "battle" });
+            splashDmgDealt += sRes.dealt || 0;
+            hfHits++;
+            break;
+          }
+        }
+        if (hfHits > 0) traitNotes.push(`Hellfire 3 splash (${hfHits} adj lane${hfHits === 1 ? "" : "s"})`);
+      }
+
       const lanes = u.w === 2 ? [c, c + 1] : [c];
       let totalHeroDmg = 0;
       let totalDmgDealt = splashDmgDealt;
@@ -1170,6 +1278,7 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
       let arcedWall = false;
       let coverReduced = false;
       let heroShieldedByWall = false;
+      let devouredCount = 0;
       let effectiveVolleyDmg = 0;
       const wallShatterCells = [];
       const coverWallCells = [];
@@ -1181,6 +1290,10 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
         let remainingDmg = lanes.length === 2
           ? (idx === 0 ? Math.ceil(u.dmg / 2) : Math.floor(u.dmg / 2))
           : u.dmg;
+        if (state.aiEnabled && isColumnProtectedBySanctuary(state.enemy, lane)) {
+          remainingDmg = Math.max(1, Math.round(remainingDmg * 0.65));
+          traitNotes.push("Enemy Sanctuary -35%");
+        }
         const hitUidsInLane = new Set();
         let laneFirstHit = null;
 
@@ -1254,11 +1367,15 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
             continue;
           }
 
-          const { dealt, killed } = applyEnemyDamage(state.enemy, er, lane, remainingDmg, { battleMode: state.mode === "battle" });
+          const { dealt, killed, shatteredIdle } = applyEnemyDamage(state.enemy, er, lane, remainingDmg, { battleMode: state.mode === "battle" });
           totalDmgDealt += dealt;
           remainingDmg = Math.max(0, remainingDmg - dealt);
+          if (shatteredIdle && trait === "soul_devour") {
+            devouredCount++;
+            remainingDmg += 6;
+          }
 
-          if (!killed && isArcaneSnipe && !targetIsWall) {
+          if (!killed && delaysTarget && !targetIsWall) {
             if (enemy.timer != null) {
               const nextTimer = enemy.timer + 1;
               if (enemy.uid) setEnemyUnitFields(state.enemy, enemy.uid, { timer: nextTimer });
@@ -1301,6 +1418,29 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
         if (mpEarned > 0) traitNotes.push(`+${mpEarned} MP`);
       }
 
+      if (state.mode === "battle" && trait === "mana_siphon" && totalDmgDealt > 0) {
+        const stolen = Math.min(state.enemyMp ?? 0, 8);
+        if (stolen > 0) {
+          state.enemyMp = Math.max(0, (state.enemyMp ?? 0) - stolen);
+          addPlayerMp(state, stolen);
+          traitNotes.push(`Mana Siphon ${stolen} MP`);
+        }
+      }
+
+      if (state.mode === "battle" && trait === "lifesteal" && totalDmgDealt > 0) {
+        const drainAmt = Math.max(2, Math.round(totalDmgDealt * 0.4));
+        const before = state.playerHp ?? 50;
+        const maxHp = state.playerMaxHp ?? before;
+        state.playerHp = Math.min(maxHp, before + drainAmt);
+        const gained = state.playerHp - before;
+        healed += gained;
+        if (gained > 0) traitNotes.push(`Lifesteal +${gained} HP`);
+      }
+
+      if (devouredCount > 0) {
+        traitNotes.push(`Soul Devour +${devouredCount * 6} DMG`);
+      }
+
       // Vampiric Fang artifact: heal Hero for 15% of DMG dealt (min 2 HP) in Battle Mode
       if (state.mode === "battle" && state.artifact === "vampiric_fang" && totalDmgDealt > 0) {
         const vampAmt = Math.max(2, Math.round(totalDmgDealt * 0.15));
@@ -1312,10 +1452,10 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
         if (gained > 0) traitNotes.push(`Vampiric +${gained} HP`);
       }
 
-      if (arcedWall) traitNotes.push(coverReduced ? `50% wall cover (${u.dmg}→${effectiveVolleyDmg})` : "Indirect over wall");
+      if (arcedWall) traitNotes.push(coverReduced ? `50% wall cover (${u.dmg}→${effectiveVolleyDmg})` : (trait === "wall_leap" ? "Leapt over wall" : "Indirect over wall"));
       if (heroShieldedByWall) traitNotes.push("Wall shields Hero");
-      if (brokeWallBonus) traitNotes.push("Shieldbreaker 1.5×");
-      if (snipedCount > 0) traitNotes.push(`Arcane Snipe +1T`);
+      if (brokeWallBonus) traitNotes.push(trait === "cleave" ? "Cleave 1.5×" : "Shieldbreaker 1.5×");
+      if (snipedCount > 0) traitNotes.push(trait === "hex_delay" ? "Hex Delay +1⏳" : "Arcane Snipe +1⏳");
 
       const fid = u.formationId;
       for (let pr = 0; pr < ROWS; pr++) {
@@ -1361,7 +1501,7 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
 }
 
 function applyEnemyColumnAttack(state, col, atk, attackerPos = null, opts = {}) {
-  const { isIndirect = false, isCoreArcher = false, isShieldbreaker = false, isArcaneSnipe = false } = opts;
+  const { isIndirect = false, isCoreArcher = false, isShieldbreaker = false, isArcaneSnipe = false, isSoulDevour = false } = opts;
   let rem = atk;
   let totalDmgDealt = 0;
   let thornsDealt = 0;
@@ -1369,8 +1509,16 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null, opts = {}) 
   let mpGained = 0;
   let coverReduced = false;
   let heroShieldedByWall = false;
+  let devouredCount = 0;
   const shatteredIdles = [];
   const impactCells = [];
+
+  // Emerald Unicorn Lord Sanctuary: adjacent friendly columns take 35% less incoming DMG while it charges
+  if (isColumnProtectedBySanctuary(state.player, col) && rem > 0) {
+    const nextRem = Math.max(1, Math.round(rem * 0.65));
+    wardReduced = Math.max(0, rem - nextRem);
+    rem = nextRem;
+  }
 
   // Symmetric Core Cobalt Archer rule: arcs over player walls ONLY to hit units behind them (50% cover),
   // never bypassing an intact wall into Player Hero HP.
@@ -1468,6 +1616,13 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null, opts = {}) 
     const dealt = Math.min(curHp, rem);
     totalDmgDealt += dealt;
     rem = Math.max(0, rem - curHp);
+    if (isSoulDevour) {
+      devouredCount++;
+      rem += 6;
+    }
+    if (target.tier === "elite" || target.tier === "champion") {
+      shatteredIdles.push({ name: UNIT_TYPES[target.typeId]?.name || target.typeId, tier: target.tier });
+    }
     removeUnitByUid(state.player, target.uid);
   }
 
@@ -1482,18 +1637,62 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null, opts = {}) 
       mpGained += addPlayerMp(state, heroDmg * 2);
     }
   }
-  return { heroDmg, effectiveAtk, totalDmgDealt, thornsDealt, wardReduced, mpGained, shatteredIdles, impactCells, coverReduced, coverWallCell, heroShieldedByWall };
+  return { heroDmg, effectiveAtk, totalDmgDealt, thornsDealt, wardReduced, mpGained, shatteredIdles, devouredCount, impactCells, coverReduced, coverWallCell, heroShieldedByWall };
 }
 
 function resolveAiVolleys(state, steps) {
   const aiGrid = flipGridRows(state.enemy);
   let ticked = 0;
+  let aiAuraNotes = [];
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
       const u = aiGrid[r][c];
       if (u && u.state === "attack") {
         u.turnsLeft = Math.max(0, (u.turnsLeft ?? 1) - 1);
-        if (u.isHead && u.isAnchor) ticked++;
+        if (u.isHead && u.isAnchor) {
+          ticked++;
+          const uDef = UNIT_TYPES[u.typeId];
+          if (uDef?.trait === "mending_aura" && (u.turnsLeft ?? 0) > 0) {
+            const before = state.enemyHp ?? 50;
+            const maxHp = state.enemyMaxHp ?? before;
+            state.enemyHp = Math.min(maxHp, before + 3);
+            if (state.enemyHp > before) aiAuraNotes.push(`AI Priestess +${state.enemyHp - before} HP`);
+          }
+          if (uDef?.trait === "dread_drain" && (u.turnsLeft ?? 0) > 0) {
+            const lanes = u.w === 2 ? [c, c + 1] : [c];
+            let sapped = 0;
+            const sappedFids = new Set();
+            for (const lane of lanes) {
+              for (let pr = 0; pr < ROWS; pr++) {
+                const pt = state.player[pr][lane];
+                if (pt && pt.state === "attack" && !sappedFids.has(pt.formationId)) {
+                  sappedFids.add(pt.formationId);
+                  for (let rr = 0; rr < ROWS; rr++) {
+                    for (let cc = 0; cc < COLS; cc++) {
+                      const tile = state.player[rr][cc];
+                      if (tile && tile.formationId === pt.formationId) {
+                        tile.dmgPenalty = (tile.dmgPenalty || 0) + 2;
+                      }
+                    }
+                  }
+                  sapped += 2;
+                }
+              }
+            }
+            if (sapped > 0) {
+              for (let ar = 0; ar < ROWS; ar++) {
+                for (let ac = 0; ac < COLS; ac++) {
+                  const tile = aiGrid[ar][ac];
+                  if (tile && tile.formationId === u.formationId) {
+                    tile.bonusDmg = (tile.bonusDmg || 0) + sapped;
+                  }
+                }
+              }
+              recalcDamage(state);
+              aiAuraNotes.push(`AI Death Knight drained ${sapped} DMG`);
+            }
+          }
+        }
       }
     }
   }
@@ -1502,10 +1701,11 @@ function resolveAiVolleys(state, steps) {
   state.enemy = flipGridRows(aiGrid);
 
   if (ticked > 0) {
+    const auraText = aiAuraNotes.length ? ` [${aiAuraNotes.join(" · ")}]` : "";
     steps.push({
       type: "enemy_tick",
       snapshot: cloneState(state),
-      text: "AI attack formations advance their charge..."
+      text: `AI attack formations advance their charge...${auraText}`
     });
   }
 
@@ -1534,9 +1734,15 @@ function resolveAiVolleys(state, steps) {
     const def = UNIT_TYPES[u.typeId] || UNIT_TYPES[u.color];
     const trait = def?.trait;
     const isCoreArcher = trait === "indirect";
-    const isTrueIndirect = trait === "arcane_snipe" || trait === "divine_grace";
-    const isShieldbreaker = trait === "shieldbreaker";
-    const isArcaneSnipe = trait === "arcane_snipe";
+    const isTrueIndirect =
+      trait === "arcane_snipe" ||
+      trait === "divine_grace" ||
+      trait === "wall_leap" ||
+      trait === "supernova" ||
+      trait === "soul_devour";
+    const isShieldbreaker = trait === "shieldbreaker" || trait === "cleave";
+    const isArcaneSnipe = trait === "arcane_snipe" || trait === "hex_delay";
+    const isSoulDevour = trait === "soul_devour";
     const atk = u.dmg || def.baseDmg;
     const lanes = u.w === 2 ? [c, c + 1] : [c];
     const enemyAnchorR = ROWS - r - (u.h || 1);
@@ -1548,6 +1754,19 @@ function resolveAiVolleys(state, steps) {
       state.enemyHp = Math.min(maxHp, before + 10);
       const gained = state.enemyHp - before;
       if (gained > 0) perkNotes.push(`AI Divine Grace +${gained} HP`);
+    }
+    if (trait === "supernova") {
+      const boosted = new Set();
+      for (let ar = 0; ar < ROWS; ar++) {
+        for (let ac = 0; ac < COLS; ac++) {
+          const ally = aiGrid[ar][ac];
+          if (ally && ally.state === "attack" && ally.formationId !== u.formationId) {
+            ally.bonusDmg = (ally.bonusDmg || 0) + 5;
+            boosted.add(ally.formationId);
+          }
+        }
+      }
+      if (boosted.size > 0) perkNotes.push(`AI Supernova +5 DMG (${boosted.size})`);
     }
     if (trait === "rootwall") {
       let count = 0;
@@ -1609,6 +1828,43 @@ function resolveAiVolleys(state, steps) {
         perkNotes.push("AI Firebreath 4 splash");
       }
     }
+    if (trait === "hellfire") {
+      let hfHits = 0;
+      for (const adjCol of [c - 1, c + 1]) {
+        if (adjCol < 0 || adjCol >= COLS) continue;
+        for (let pr = 0; pr < ROWS; pr++) {
+          const pTarget = state.player[pr][adjCol];
+          if (!pTarget) continue;
+          if (pTarget.state === "wall") {
+            const dealt = Math.min(pTarget.hp, 3);
+            aiSplashDmg += dealt;
+            pTarget.hp -= dealt;
+            if (pTarget.hp <= 0) state.player[pr][adjCol] = null;
+            else pTarget.wallTier = computeWallTier(pTarget.hp, pTarget.wallBaseHp || WALL_BASE_HP);
+          } else if (pTarget.state === "attack") {
+            const pFid = pTarget.formationId;
+            const cur = pTarget.dmg || 1;
+            const dealt = Math.min(cur, 3);
+            aiSplashDmg += dealt;
+            if (3 >= cur) {
+              for (let rr = 0; rr < ROWS; rr++) for (let cc = 0; cc < COLS; cc++) if (state.player[rr][cc]?.formationId === pFid) state.player[rr][cc] = null;
+            } else {
+              for (let rr = 0; rr < ROWS; rr++) for (let cc = 0; cc < COLS; cc++) {
+                const t = state.player[rr][cc];
+                if (t && t.formationId === pFid) { t.dmgPenalty = (t.dmgPenalty || 0) + 3; t.dmg = Math.max(1, t.dmg - 3); if (t.fullDmg != null) t.fullDmg = Math.max(1, t.fullDmg - 3); }
+              }
+            }
+          } else {
+            const curHp = pTarget.hp ?? IDLE_UNIT_HP[pTarget.tier] ?? 4;
+            aiSplashDmg += Math.min(curHp, 3);
+            removeUnitByUid(state.player, pTarget.uid);
+          }
+          hfHits++;
+          break;
+        }
+      }
+      if (hfHits > 0) perkNotes.push("AI Hellfire 3 splash");
+    }
 
     const fid = u.formationId;
     for (let ar = 0; ar < ROWS; ar++) {
@@ -1629,6 +1885,7 @@ function resolveAiVolleys(state, steps) {
     let effectiveAiAtk = 0;
     const coverWallCells = [];
     const heroShieldedCols = [];
+    let aiDevoured = 0;
     lanes.forEach((lane, idx) => {
       const laneAtk = lanes.length === 2
         ? (idx === 0 ? Math.ceil(atk / 2) : Math.floor(atk / 2))
@@ -1637,7 +1894,8 @@ function resolveAiVolleys(state, steps) {
         isIndirect: isTrueIndirect,
         isCoreArcher,
         isShieldbreaker,
-        isArcaneSnipe
+        isArcaneSnipe,
+        isSoulDevour
       });
       heroDmg += res.heroDmg;
       effectiveAiAtk += res.effectiveAtk ?? laneAtk;
@@ -1645,6 +1903,7 @@ function resolveAiVolleys(state, steps) {
       totalThorns += res.thornsDealt;
       totalWard += res.wardReduced;
       totalMpGained += res.mpGained;
+      aiDevoured += res.devouredCount || 0;
       if (res.coverReduced) {
         aiCoverReduced = true;
         if (res.coverWallCell) coverWallCells.push(res.coverWallCell);
@@ -1659,6 +1918,28 @@ function resolveAiVolleys(state, steps) {
     // AI Hero MP from combat damage dealt (+1 MP per DMG dealt)
     if (totalAiDmgDealt > 0) {
       addEnemyMp(state, totalAiDmgDealt);
+    }
+
+    if (trait === "mana_siphon" && totalAiDmgDealt > 0) {
+      const stolen = Math.min(state.playerMp ?? 0, 8);
+      if (stolen > 0) {
+        state.playerMp = Math.max(0, (state.playerMp ?? 0) - stolen);
+        addEnemyMp(state, stolen);
+        perkNotes.push(`AI Mana Siphon -${stolen} MP`);
+      }
+    }
+
+    if (trait === "lifesteal" && totalAiDmgDealt > 0) {
+      const drainAmt = Math.max(2, Math.round(totalAiDmgDealt * 0.4));
+      const before = state.enemyHp ?? 50;
+      const maxHp = state.enemyMaxHp ?? before;
+      state.enemyHp = Math.min(maxHp, before + drainAmt);
+      const gained = state.enemyHp - before;
+      if (gained > 0) perkNotes.push(`AI Lifesteal +${gained} HP`);
+    }
+
+    if (aiDevoured > 0) {
+      perkNotes.push(`AI Soul Devour +${aiDevoured * 6}`);
     }
 
     // AI Vampiric Fang artifact synergy
@@ -1740,9 +2021,10 @@ export function endTurn(state, { runAiTurn = null } = {}) {
   const steps = [];
   if (state.outcome) return steps;
 
-  // 1. Decrement turnsLeft on all player Attack Formations & ramp charging power
+  // 1. Decrement turnsLeft on all player Attack Formations, apply charging auras & ramp power
   let tickedFormations = 0;
   const rampedCells = [];
+  const chargeAuraNotes = [];
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
       const u = state.player[r][c];
@@ -1752,6 +2034,48 @@ export function endTurn(state, { runAiTurn = null } = {}) {
         if (u.isHead && u.isAnchor) {
           tickedFormations++;
           if ((u.chargeTotal ?? 1) >= 2) rampedCells.push({ r, c, prevDmg });
+          const uDef = UNIT_TYPES[u.typeId];
+          if (uDef?.trait === "mending_aura" && (u.turnsLeft ?? 0) > 0) {
+            const before = state.playerHp ?? 50;
+            const maxHp = state.playerMaxHp ?? before;
+            state.playerHp = Math.min(maxHp, before + 3);
+            if (state.playerHp > before) chargeAuraNotes.push(`Priestess Mending +${state.playerHp - before} HP`);
+          }
+          if (uDef?.trait === "dread_drain" && (u.turnsLeft ?? 0) > 0) {
+            const lanes = u.w === 2 ? [c, c + 1] : [c];
+            let sapped = 0;
+            const sappedFids = new Set();
+            for (const lane of lanes) {
+              for (let er = ROWS - 1; er >= 0; er--) {
+                const et = state.enemy[er][lane];
+                if (et && et.state === "attack" && !sappedFids.has(et.formationId)) {
+                  sappedFids.add(et.formationId);
+                  for (let rr = 0; rr < ROWS; rr++) {
+                    for (let cc = 0; cc < COLS; cc++) {
+                      const tile = state.enemy[rr][cc];
+                      if (tile && tile.formationId === et.formationId) {
+                        tile.dmgPenalty = (tile.dmgPenalty || 0) + 2;
+                        tile.dmg = Math.max(1, (tile.dmg || 1) - 2);
+                        if (tile.fullDmg != null) tile.fullDmg = Math.max(1, tile.fullDmg - 2);
+                      }
+                    }
+                  }
+                  sapped += 2;
+                }
+              }
+            }
+            if (sapped > 0) {
+              for (let pr = 0; pr < ROWS; pr++) {
+                for (let pc = 0; pc < COLS; pc++) {
+                  const tile = state.player[pr][pc];
+                  if (tile && tile.formationId === u.formationId) {
+                    tile.bonusDmg = (tile.bonusDmg || 0) + sapped;
+                  }
+                }
+              }
+              chargeAuraNotes.push(`Death Knight drained ${sapped} DMG`);
+            }
+          }
         }
       }
     }
@@ -1762,11 +2086,12 @@ export function endTurn(state, { runAiTurn = null } = {}) {
       const u = state.player[r][c];
       return u && u.dmg > prevDmg;
     }).map(({ r, c }) => ({ r, c }));
+    const auraText = chargeAuraNotes.length ? ` [${chargeAuraNotes.join(" · ")}]` : "";
     steps.push({
       type: "charge",
       rampedCells: boostedCells,
       snapshot: cloneState(state),
-      text: "Attack formations advance their charge..."
+      text: `Attack formations advance their charge...${auraText}`
     });
   }
 
@@ -2087,11 +2412,13 @@ export function canCallReinforcements(state, grid = state.player) {
  * activations on compaction, and compacts units forward cleanly.
  */
 export function callReinforcements(state, grid = state.player, opts = {}) {
-  const { free = false, guaranteeElite = false } = opts;
+  const { free = false, guaranteeElite = false, faction = null, loadout = null } = opts;
   const steps = [];
   if (!free && !canCallReinforcements(state, grid)) return steps;
   if (free && (!state || state.mode !== "battle" || state.outcome)) return steps;
 
+  const activeFaction = faction || state.playerFaction || "south";
+  const activeLoadout = loadout || state.playerLoadout || null;
   const savedSeed = state.rngSeed;
   const workGrid = cloneState(grid);
   const visualGrid = cloneState(grid);
@@ -2116,7 +2443,7 @@ export function callReinforcements(state, grid = state.player, opts = {}) {
   };
 
   const tryPlaceTier = (tier) => {
-    const ids = tier === "champion" ? CHAMP_IDS : tier === "elite" ? ELITE_IDS : CORE_IDS;
+    const ids = getPoolIdsForTier(tier, { faction: activeFaction, loadout: activeLoadout });
     const def = UNIT_TYPES[ids[0]];
     const maxCol = COLS - def.w;
     const cols = shuffleWithRng(Array.from({ length: maxCol + 1 }, (_, i) => i), state);
@@ -2614,7 +2941,12 @@ export function castEnemyHeroSpell(state, targetCol = null) {
       artifact: state.enemyArtifact || "none",
       outcome: null
     };
-    const rSteps = callReinforcements(aiShadow, aiShadow.player, { free: true, guaranteeElite: true });
+    const rSteps = callReinforcements(aiShadow, aiShadow.player, {
+      free: true,
+      guaranteeElite: true,
+      faction: state.enemyFaction || "north",
+      loadout: state.enemyLoadout
+    });
     state.enemy = flipGridRows(aiShadow.player);
     state.enemyReserves = cloneState(aiShadow.reserves);
     state.rngSeed = aiShadow.rngSeed;

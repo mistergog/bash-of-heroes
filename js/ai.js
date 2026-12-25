@@ -155,7 +155,7 @@ function evaluateBoard(aiGrid, profile, state, { bonusMoves = 0, casual = false 
 
   let score = bonusMoves * 15;
   let aiImminentHeroDmg = 0;
-  const colorAttacks = { R: 0, B: 0, G: 0 };
+  const syncColorAttacks = new Map();
 
   // 1. Score AI Walls (prioritizing columns with imminent lethal/high player threats!)
   const aiWallHpByCol = Array(COLS).fill(0);
@@ -192,21 +192,31 @@ function evaluateBoard(aiGrid, profile, state, { bonusMoves = 0, casual = false 
       const def = UNIT_TYPES[u.typeId] || UNIT_TYPES[u.color];
       const trait = def?.trait;
       const isCoreArcher = trait === "indirect";
-      const isTrueIndirect = trait === "arcane_snipe" || trait === "divine_grace";
+      const isTrueIndirect =
+        trait === "arcane_snipe" ||
+        trait === "divine_grace" ||
+        trait === "wall_leap" ||
+        trait === "supernova" ||
+        trait === "soul_devour";
       const isIndirect = isCoreArcher || isTrueIndirect;
-      const isShieldbreaker = trait === "shieldbreaker";
-      const isArcaneSnipe = trait === "arcane_snipe";
+      const isShieldbreaker = trait === "shieldbreaker" || trait === "cleave";
+      const isDelayTrait = trait === "arcane_snipe" || trait === "hex_delay";
       const dmg = u.fullDmg ?? u.dmg ?? def.baseDmg;
       const tl = u.turnsLeft ?? def.charge ?? 1;
       const mult = u.fusionCount || 1;
-      colorAttacks[u.color] = (colorAttacks[u.color] || 0) + 1;
+      const syncKey = `${u.color}_${tl}`;
+      syncColorAttacks.set(syncKey, (syncColorAttacks.get(syncKey) || 0) + 1);
 
-      // Base offensive power scaled by speed (1T threats are scarier than 3T)
-      const speedMult = tl <= 1 ? 1.25 : tl === 2 ? 1.0 : 0.82;
-      score += dmg * 2.1 * speedMult;
-      if (mult >= 2) score += 26 * (mult - 1); // Fusion hunger!
-      if (u.tier === "champion") score += 24;
-      else if (u.tier === "elite") score += 14;
+      // Base offensive power scaled across CoH 1T–6T charge horizons
+      const speedMult = tl <= 1 ? 1.25 : tl === 2 ? 1.08 : tl === 3 ? 0.95 : tl === 4 ? 0.86 : 0.78;
+      score += dmg * 2.0 * speedMult;
+      if (mult >= 2) score += 28 * (mult - 1); // Fusion hunger!
+      if (u.tier === "champion") score += 26;
+      else if (u.tier === "elite") score += 15;
+
+      if (lowHp && (trait === "lifesteal" || trait === "mending_aura" || trait === "divine_grace" || trait === "sanctuary")) {
+        score += 14;
+      }
 
       if (!casual) {
         const lanes = u.w === 2 ? [c, c + 1] : [c];
@@ -217,20 +227,21 @@ function evaluateBoard(aiGrid, profile, state, { bonusMoves = 0, casual = false 
           const pInc = profile.incomingDmg[lane];
 
           // Trait matchups
-          if (isTrueIndirect && pWall >= 12) score += 22; // BE/BC ignore walls & cover!
+          if (isTrueIndirect && pWall >= 12) score += 22; // True Indirect ignores walls & cover!
           else if (isCoreArcher && pWall >= 12) {
             const hasUnitBehind = profile.colTotalHp[lane] > pWall;
-            score += hasUnitBehind ? 7 : -6; // Core B takes -3 cover & cannot bypass wall into Hero HP
+            score += hasUnitBehind ? 7 : -6; // Core Archer takes 50% cover & cannot bypass wall into Hero HP
           }
           if (isShieldbreaker && pWall >= 12) score += 24; // 1.5x wall shred!
-          if (isArcaneSnipe && (pImm > 0 || pInc > 0)) score += 24; // Delay player's charge!
+          if (isDelayTrait && (pImm > 0 || pInc > 0)) score += 24; // Delay player's charge!
+          if (trait === "dread_drain" && (pImm > 0 || pInc > 0)) score += 18; // Sap opposing charging lane!
 
           // Predatory lane targeting
           if (profile.exposedIdleBoss[lane] && (isIndirect || pWall === 0)) {
-            score += tl <= 1 ? 14 : 8; // Chip uncharged Elites/Champions before they activate
+            score += tl <= 2 ? 15 : 8; // Chip uncharged Elites/Champions before they activate
           }
           if (profile.rampingCharge[lane] > 0 && (isIndirect || pWall === 0)) {
-            score += 20; // Disrupt ramping player boss before 100%!
+            score += 24; // Disrupt early 50% ramping player boss before it matures!
           }
           if (pWall === 0) {
             score += 18; // Open lane straight to Player Hero HP!
@@ -243,9 +254,12 @@ function evaluateBoard(aiGrid, profile, state, { bonusMoves = 0, casual = false 
     }
   }
 
-  // Link bonus valuation
-  for (const col of ["R", "B", "G"]) {
-    if (colorAttacks[col] >= 2) score += (colorAttacks[col] - 1) * (col === "G" ? 22 : 14);
+  // Same-Turn Sync Link bonus valuation (rewards matching timers on same-color formations!)
+  for (const [key, count] of syncColorAttacks.entries()) {
+    if (count >= 2) {
+      const col = key[0];
+      score += (count - 1) * (col === "G" ? 24 : 16);
+    }
   }
 
   // Lethal Awareness: huge reward if AI can kill Player Hero next turn!
@@ -604,6 +618,8 @@ export function runAiTurn(state) {
     mode: "battle",
     player: flipGridRows(state.enemy),
     enemy: null,
+    playerFaction: state.enemyFaction || "north",
+    playerLoadout: state.enemyLoadout || null,
     moves: state.enemyMovesPerTurn || 3,
     movesPerTurn: state.enemyMovesPerTurn || 3,
     reserves: cloneState(state.enemyReserves || { elites: 4, champions: 2 }),
