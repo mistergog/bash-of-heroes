@@ -1,4 +1,4 @@
-import { UNIT_TYPES, WALL_BASE_HP, ARTIFACTS, HERO_SPELLS, FACTIONS, COMMANDERS, getCommander, normalizeLoadout } from "./units.js";
+import { UNIT_TYPES, WALL_BASE_HP, ARTIFACTS, HERO_SPELLS, FACTIONS, COMMANDERS, getCommander, normalizeLoadout, sanitizeCustomUnits, getUnitDef } from "./units.js";
 
 export const COLS = 8;
 export const ROWS = 6;
@@ -166,6 +166,7 @@ export function normalizeState(raw) {
     elites: safeNum(rawERes.elites, DEFAULT_RESERVES.elites, 0, 99),
     champions: safeNum(rawERes.champions, DEFAULT_RESERVES.champions, 0, 99)
   };
+  s.customUnits = sanitizeCustomUnits(s.customUnits);
 
   // Ensure both grids have exact ROWS x COLS shape before validating cells
   const ensureGridShape = (g) => {
@@ -188,11 +189,11 @@ export function normalizeState(raw) {
       const p = s.player[r][c];
       if (!p) continue;
       const typeId = p.typeId || p.color;
-      if (!hasOwn(UNIT_TYPES, typeId) || typeId === "E" || typeId === "EE" || typeId === "EC") {
+      const def = getUnitDef(typeId, s.customUnits);
+      if (!def || typeId === "E" || typeId === "EE" || typeId === "EC") {
         s.player[r][c] = null;
         continue;
       }
-      const def = UNIT_TYPES[typeId];
       if (!p.uid) p.uid = nextUid();
       p.typeId = def.id;
       p.color = def.color;
@@ -676,10 +677,12 @@ function applyEnemyDamage(enemyGrid, r, c, dmg, { battleMode = false } = {}) {
  * Places a player unit (1x1, 1x2, or 2x2) with its top-left anchor at (r, c).
  * Returns true if placed, false if out of bounds or blocked.
  */
-export function placePlayerUnit(grid, r, c, typeId, extra = {}) {
+export function placePlayerUnit(grid, r, c, typeId, extra = {}, customUnits = null) {
   if (!Number.isInteger(r) || !Number.isInteger(c)) return false;
-  if (!hasOwn(UNIT_TYPES, typeId)) return false;
-  const def = UNIT_TYPES[typeId];
+  let def = getUnitDef(typeId, customUnits || extra.customUnits);
+  if (!def && extra && extra.color && extra.tier && extra.w && extra.h) {
+    def = { id: typeId, color: extra.color, tier: extra.tier, w: extra.w, h: extra.h };
+  }
   if (!def) return false;
   if (r < 0 || c < 0 || r + def.h > ROWS || c + def.w > COLS) return false;
 
@@ -799,6 +802,10 @@ export function compactPlayerGrid(grid) {
     if (targetR !== -1 && targetR + cell.h <= ROWS) {
       placePlayerUnit(grid, targetR, targetC, cell.typeId, {
         uid: cell.uid,
+        color: cell.color,
+        tier: cell.tier,
+        w: cell.w,
+        h: cell.h,
         state: cell.state,
         hp: cell.hp,
         maxHp: cell.maxHp,
@@ -837,7 +844,7 @@ export function recalcDamage(state) {
     for (let c = 0; c < COLS; c++) {
       const u = state.player[r][c];
       if (u && u.state === "attack") {
-        const def = UNIT_TYPES[u.typeId];
+        const def = getUnitDef(u.typeId, state.customUnits) || UNIT_TYPES[u.color];
         const key = isBattle ? `${u.color}_${u.turnsLeft ?? 0}` : u.color;
         const extra = Math.max(0, (linkCounts.get(key) || 1) - 1);
         const linkBonus = def.trait === "link_mastery" ? 5 : 3;
@@ -987,13 +994,15 @@ function checkFusion(state, steps, captureSnapshots = true) {
       const frontHead = state.player[front.headRow][c];
       const rearHead = state.player[rear.headRow][c];
       const newFusionCount = (frontHead.fusionCount || 1) + (rearHead.fusionCount || 1);
+      const frontDef = getUnitDef(front.typeId, state.customUnits) || UNIT_TYPES[front.color];
+      const rearDef = getUnitDef(rear.typeId, state.customUnits) || UNIT_TYPES[rear.color];
       const minTurnsLeft = Math.min(
-        frontHead.turnsLeft ?? UNIT_TYPES[front.typeId].charge ?? 1,
-        rearHead.turnsLeft ?? UNIT_TYPES[rear.typeId].charge ?? 1
+        frontHead.turnsLeft ?? frontDef.charge ?? 1,
+        rearHead.turnsLeft ?? rearDef.charge ?? 1
       );
       const fusedChargeTotal = Math.max(
         minTurnsLeft,
-        frontHead.chargeTotal ?? UNIT_TYPES[front.typeId].charge ?? 1
+        frontHead.chargeTotal ?? frontDef.charge ?? 1
       );
       const combinedPenalty = (frontHead.dmgPenalty || 0) + (rearHead.dmgPenalty || 0);
 
@@ -1024,7 +1033,7 @@ function checkFusion(state, steps, captureSnapshots = true) {
         fusionCount: newFusionCount,
         color: front.color,
         snapshot: captureSnapshots ? cloneState(state) : null,
-        text: `FUSION x${newFusionCount}! ${UNIT_TYPES[front.typeId].name} merged in Col ${c + 1}!`
+        text: `FUSION x${newFusionCount}! ${frontDef.name} merged in Col ${c + 1}!`
       });
       return true;
     }
@@ -1153,7 +1162,7 @@ export function resolveBoard(state, actionType, { captureSnapshots = true } = {}
       // 1. Convert Core Vertical Attacks in-place
       for (const atk of detectedCoreAttacks) {
         const fid = nextFormationId++;
-        const def = UNIT_TYPES[atk.typeId];
+        const def = getUnitDef(atk.typeId, state.customUnits) || UNIT_TYPES[atk.color];
         atk.coords.forEach(([rr, cc], idx) => {
           const u = state.player[rr][cc];
           if (!u) return;
@@ -1182,7 +1191,7 @@ export function resolveBoard(state, actionType, { captureSnapshots = true } = {}
       // 2. Activate Champions & queue their 4 core activation tiles for consumption
       for (const ch of detectedChamps) {
         const fid = nextFormationId++;
-        const def = UNIT_TYPES[ch.typeId];
+        const def = getUnitDef(ch.typeId, state.customUnits) || UNIT_TYPES[ch.color];
         for (let dr = 0; dr < 2; dr++) {
           for (let dc = 0; dc < 2; dc++) {
             const tile = state.player[ch.r + dr][ch.c + dc];
@@ -1213,7 +1222,7 @@ export function resolveBoard(state, actionType, { captureSnapshots = true } = {}
       // 3. Activate Elites & queue their 2 core activation tiles for consumption
       for (const el of detectedElites) {
         const fid = nextFormationId++;
-        const def = UNIT_TYPES[el.typeId];
+        const def = getUnitDef(el.typeId, state.customUnits) || UNIT_TYPES[el.color];
         const swiftReduce = (state.mode === "battle" && state.artifact === "swift_boots") ? 1 : 0;
         const chargeTurns = Math.max(1, def.charge - swiftReduce);
         for (let dr = 0; dr < 2; dr++) {
@@ -1462,7 +1471,7 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
       if (!u || u.state !== "attack" || !u.isHead || !u.isAnchor) continue;
       if (checkTimer && (u.turnsLeft ?? 0) > 0) continue;
 
-      const def = UNIT_TYPES[u.typeId] || UNIT_TYPES[u.color];
+      const def = getUnitDef(u.typeId, state.customUnits) || UNIT_TYPES[u.color];
       const trait = def?.trait;
       const isCoreArcher = trait === "indirect";
       const isTrueIndirect = isTrueIndirectTrait(trait);
@@ -1990,7 +1999,7 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null, opts = {}) 
           for (let cc = 0; cc < COLS; cc++) {
             const tile = state.player[rr][cc];
             if (tile && tile.formationId === fid) {
-              if (UNIT_TYPES[tile.typeId]?.trait === "reckless_cleave") {
+              if (getUnitDef(tile.typeId, state.customUnits)?.trait === "reckless_cleave") {
                 tile.bonusDmg = (tile.bonusDmg || 0) + 6;
                 tile.dmg = Math.max(1, (tile.dmg || 1) + 6);
                 if (tile.fullDmg != null) tile.fullDmg = Math.max(1, tile.fullDmg + 6);
@@ -2019,7 +2028,7 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null, opts = {}) 
       rem += 6;
     }
     if (target.tier === "elite" || target.tier === "champion") {
-      shatteredIdles.push({ name: UNIT_TYPES[target.typeId]?.name || target.typeId, tier: target.tier });
+      shatteredIdles.push({ name: getUnitDef(target.typeId, state.customUnits)?.name || target.typeId, tier: target.tier });
     }
     removeUnitByUid(state.player, target.uid);
   }

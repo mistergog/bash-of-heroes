@@ -4008,6 +4008,65 @@ body[data-style="pixel"] .wr-spell-icon {
   .wr-commander-grid, .wr-roster-grid { grid-template-columns: 1fr; }
 }
 
+/* ==========================================================================
+   CUSTOM UNIT BUILDER (Puzzle Editor)
+   ========================================================================== */
+.custom-unit-builder {
+  border: 1.5px solid var(--border-ui);
+  border-radius: 8px;
+  background: var(--bg-panel-alt);
+  padding: 0.35rem 0.45rem;
+}
+.cu-summary {
+  cursor: pointer;
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: var(--text-main);
+  list-style: none;
+  user-select: none;
+}
+.cu-summary::-webkit-details-marker { display: none; }
+.cu-body {
+  margin-top: 0.45rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.42rem;
+}
+.cu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+}
+.cu-list:empty { display: none; }
+.cu-chip-row {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+.cu-brush-btn {
+  flex: 1 1 auto;
+  text-align: left;
+  font-size: 0.7rem;
+  padding: 0.24rem 0.42rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.cu-del-btn {
+  flex-shrink: 0;
+  padding: 0.22rem 0.4rem;
+  font-size: 0.7rem;
+  line-height: 1;
+}
+.cu-form-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.3rem;
+}
+.cu-span-2 {
+  grid-column: span 2;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .vfx-layer { display: none !important; }
   .vfx-micro-shake, .vfx-heal-shimmer, .vfx-wall-glow,

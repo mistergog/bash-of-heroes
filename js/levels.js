@@ -44,9 +44,12 @@ export function buildSkirmishLevel(title, seed, opts = {}) {
 }
 
 export const STARTER_PUZZLES = [
+  // ==========================================================================
+  // Act I (1–11): Core Mechanics & Multi-Turn Battle Tutorials
+  // ==========================================================================
   buildPuzzle("1. First Strike", 1, [[0,3,"R"],[1,3,"R"],[0,4,"R"]], [[5,3,9]]),
-  buildPuzzle("2. Free Delete Cascade", 1, [[0,3,"R"],[1,3,"R"],[2,3,"G"],[3,3,"R"],[4,3,"R"],[2,2,"R"],[2,4,"R"]], [[5,3,9]]),
-  buildPuzzle("3. Link Power", 2, [[0,2,"B"],[1,2,"B"],[0,5,"B"],[1,5,"B"],[0,3,"B"],[0,4,"B"]], [[5,2,12],[5,5,12]]),
+  buildPuzzle("2. Free Delete Cascade", 1, [[0,3,"R"],[1,3,"R"],[2,3,"G"],[3,3,"R"]], [[5,3,12]]),
+  buildPuzzle("3. Link Power", 2, [[0,2,"B"],[1,2,"B"],[0,5,"B"],[1,5,"B"],[0,0,"B"],[0,7,"B"]], [[5,2,12],[5,5,12]]),
   buildPuzzle("4. Double Fusion", 2, [[0,3,"R"],[1,3,"R"],[2,3,"G"],[3,3,"R"],[4,3,"R"],[0,4,"R"],[1,4,"R"]], [[5,3,18]]),
   buildPuzzle("5. Elite Charge", 1, [[0,3,"RE"],[2,3,"R"],[0,4,"R"]], [[5,3,18]]),
   buildPuzzle("6. Champion's Wrath", 2, [[0,3,"RC"],[2,3,"R"],[3,3,"R"],[2,4,"R"],[0,2,"R"],[0,5,"R"]], [[5,3,18],[5,4,18]]),
@@ -117,42 +120,12 @@ export const STARTER_PUZZLES = [
     ],
     { mode: "battle", movesPerTurn: 3, playerHp: 20, enemyHp: 35 }
   ),
+
+  // ==========================================================================
+  // Act II (12–28): Tactical Puzzle Mastery (Ordering, Chains, Overlaps & Variants)
+  // ==========================================================================
   buildPuzzle(
-    "12. Twin-Lane Siege",
-    1,
-    [
-      [0,3,"R"],[1,3,"R"],[2,3,"B"],[3,3,"R"],
-      [0,4,"R"],[1,4,"R"],
-      [0,6,"R"]
-    ],
-    [[4,3,{ typeId: "EC", hp: 30 }]]
-  ),
-  buildPuzzle(
-    "13. Dragon's Breath",
-    1,
-    [
-      [0,3,"RC"],
-      [2,3,"R"],[3,3,"B"],[4,3,"R"],
-      [2,4,"R"],[3,4,"R"]
-    ],
-    [
-      [5,1,4],
-      [4,3,{ typeId: "EC", hp: 60 }],
-      [5,6,4]
-    ]
-  ),
-  buildPuzzle(
-    "14. Double Jeopardy",
-    2,
-    [
-      [0,3,"R"],[1,3,"R"],[2,3,"B"],[3,3,"R"],[4,3,"R"],
-      [0,5,"R"],
-      [0,6,"R"]
-    ],
-    [[4,3,{ typeId: "EE", hp: 24 }]]
-  ),
-  buildPuzzle(
-    "15. Siege of the Citadel",
+    "12. Siege of the Citadel",
     1,
     [
       [0,3,"B"],[1,3,"B"],[2,3,"R"],[3,3,"B"],
@@ -166,62 +139,7 @@ export const STARTER_PUZZLES = [
     ]
   ),
   buildPuzzle(
-    "16. The Red Herring",
-    1,
-    [
-      [0,3,"RE"],[2,3,"R"],[3,3,"B"],[4,3,"R"],
-      [0,4,"R"],[1,4,"R"],
-      [0,6,"R"]
-    ],
-    [
-      [4,3,{ typeId: "EE", hp: 25 }],
-      [5,4,15]
-    ]
-  ),
-  buildPuzzle(
-    "17. Archangel's Gambit",
-    2,
-    [
-      [0,3,"BC"],
-      [2,3,"B"],[3,3,"R"],[4,3,"B"],
-      [2,4,"B"],[3,4,"G"],[4,4,"B"]
-    ],
-    [
-      [5,3,{ hp: 30, isWall: true }],
-      [5,4,{ hp: 30, isWall: true }],
-      [3,3,{ typeId: "EE", hp: 24 }],
-      [3,4,{ typeId: "EE", hp: 24 }]
-    ]
-  ),
-  buildPuzzle(
-    "18. Over and Under",
-    2,
-    [
-      [0,2,"RE"],[2,2,"R"],
-      [0,3,"R"],
-      [0,5,"B"],[1,5,"B"],
-      [0,6,"B"]
-    ],
-    [
-      [5,2,{ hp: 30, isWall: true }],
-      [4,2,2],
-      [5,5,{ hp: 30, isWall: true }],
-      [4,5,5]
-    ]
-  ),
-  buildPuzzle(
-    "19. The Juggernaut",
-    2,
-    [
-      [0,3,"R"],[1,3,"R"],[2,3,"B"],[3,3,"R"],[4,3,"R"],
-      [0,4,"R"],[1,4,"R"],[2,4,"G"],[3,4,"R"],
-      [0,6,"R"],
-      [0,7,"R"]
-    ],
-    [[4,3,{ typeId: "EC", hp: 40 }]]
-  ),
-  buildPuzzle(
-    "20. The Warlord's Bastion",
+    "13. The Warlord's Bastion",
     2,
     [
       [0,1,"B"],[1,1,"B"],[2,1,"R"],[3,1,"B"],
@@ -238,7 +156,7 @@ export const STARTER_PUZZLES = [
     ]
   ),
   buildPuzzle(
-    "21. Wall Theft",
+    "14. Wall Theft",
     2,
     [
       [0,2,"R"],
@@ -252,7 +170,7 @@ export const STARTER_PUZZLES = [
     ]
   ),
   buildPuzzle(
-    "22. Slide Into Place",
+    "15. Slide Into Place",
     1,
     [
       [0,2,"G"],[1,2,"B"],
@@ -268,7 +186,7 @@ export const STARTER_PUZZLES = [
     ]
   ),
   buildPuzzle(
-    "23. Clear the Runway",
+    "16. Clear the Runway",
     3,
     [
       [0,2,"G"],[1,2,"G"],[2,2,"B"],
@@ -283,7 +201,7 @@ export const STARTER_PUZZLES = [
     ]
   ),
   buildPuzzle(
-    "24. Fuse Before You Link",
+    "17. Fuse Before You Link",
     2,
     [
       [0,2,"R"],
@@ -297,7 +215,7 @@ export const STARTER_PUZZLES = [
     ]
   ),
   buildPuzzle(
-    "25. The Grand Sequence",
+    "18. The Grand Sequence",
     3,
     [
       [0,1,"G"],
@@ -314,7 +232,7 @@ export const STARTER_PUZZLES = [
     ]
   ),
   buildPuzzle(
-    "26. Thin Air",
+    "19. Thin Air",
     1,
     [
       [0,2,"B"],[1,2,"R"],
@@ -328,7 +246,7 @@ export const STARTER_PUZZLES = [
     ]
   ),
   buildPuzzle(
-    "27. Shatter Point",
+    "20. Shatter Point",
     2,
     [
       [0,2,"G"],[1,2,"G"],[2,2,"R"],
@@ -342,7 +260,7 @@ export const STARTER_PUZZLES = [
     ]
   ),
   buildPuzzle(
-    "28. Over the Wall, Twice",
+    "21. Over the Wall, Twice",
     2,
     [
       [0,2,"B"],
@@ -358,7 +276,7 @@ export const STARTER_PUZZLES = [
     ]
   ),
   buildPuzzle(
-    "29. The Grand Domino",
+    "22. The Grand Domino",
     1,
     [
       [0,2,"G"],[1,2,"R"],[2,2,"G"],[3,2,"G"],
@@ -373,7 +291,7 @@ export const STARTER_PUZZLES = [
     ]
   ),
   buildPuzzle(
-    "30. The Architect's Finale",
+    "23. The Architect's Finale",
     3,
     [
       [0,1,"B"],[1,1,"B"],[2,1,"G"],[3,1,"B"],
@@ -393,19 +311,8 @@ export const STARTER_PUZZLES = [
       [5,7,4]
     ]
   ),
-  buildSkirmishLevel("31. Skirmish: Casual Duel (vs AI)", 1337, {
-    aiDifficulty: "casual",
-    playerHp: 75,
-    enemyHp: 75
-  }),
-  buildSkirmishLevel("32. Skirmish: Tactician's Clash (vs AI)", 4242, {
-    aiDifficulty: "tactician",
-    playerHp: 75,
-    enemyHp: 80,
-    enemySpellId: "smite"
-  }),
   buildPuzzle(
-    "33. Dual Purpose",
+    "24. Dual Purpose",
     1,
     [
       [0,1,"B"],[1,1,"G"],
@@ -421,7 +328,7 @@ export const STARTER_PUZZLES = [
     ]
   ),
   buildPuzzle(
-    "34. Twin-Winged Blitz",
+    "25. Twin-Winged Blitz",
     1,
     [
       [0,2,"G"],
@@ -437,7 +344,7 @@ export const STARTER_PUZZLES = [
     ]
   ),
   buildPuzzle(
-    "35. Royal Decree",
+    "26. Royal Decree",
     1,
     [
       [0,3,"RC"],
@@ -451,7 +358,7 @@ export const STARTER_PUZZLES = [
     ]
   ),
   buildPuzzle(
-    "36. Triple Crown",
+    "27. Triple Crown",
     1,
     [
       [0,2,"R"],[1,2,"G"],[2,2,"R"],[3,2,"B"],
@@ -465,42 +372,7 @@ export const STARTER_PUZZLES = [
     ]
   ),
   buildPuzzle(
-    "37. Citadel of Stone (Battle Mode)",
-    3,
-    [
-      [0,0,"B"],[1,0,"G"],
-      [0,1,"G"],[1,1,"R"],
-      [0,2,"R"],[1,2,"B"],
-      [0,3,"R"],[1,3,"B"],
-      [0,4,"G"],[1,4,"R"],[2,4,"B"],
-      [0,5,"BE"],[2,5,"B"],
-      [0,6,"RE"],[2,6,"R"],
-      [0,7,"R"]
-    ],
-    [
-      [4,3,{ typeId: "EC", hp: 45, atk: 22, timer: 4 }]
-    ],
-    { mode: "battle", movesPerTurn: 3, playerHp: 24, enemyHp: 45 }
-  ),
-  buildSkirmishLevel("38. Skirmish: Diabolical Warlord (vs AI)", 7777, {
-    aiDifficulty: "diabolical",
-    playerHp: 75,
-    enemyHp: 85,
-    enemyArtifact: "swift_boots",
-    enemySpellId: "smite"
-  }),
-  buildSkirmishLevel("39. Skirmish: Grandmaster's Crucible (vs AI)", 9001, {
-    aiDifficulty: "diabolical",
-    playerHp: 80,
-    enemyHp: 95,
-    targetTiles: 20,
-    startElites: 2,
-    startChamps: 1,
-    enemyArtifact: "crown_of_elrath",
-    enemySpellId: "shatter"
-  }),
-  buildPuzzle(
-    "40. Phoenix Rising",
+    "28. Phoenix Rising",
     2,
     [
       [0,2,"BC2"],
@@ -520,7 +392,7 @@ export const STARTER_PUZZLES = [
     ]
   ),
   buildPuzzle(
-    "41. Colossal Cleave",
+    "29. Colossal Cleave",
     1,
     [
       [0,0,"G"], [1,0,"B"],
@@ -540,34 +412,30 @@ export const STARTER_PUZZLES = [
       [5,6,18]
     ]
   ),
-  buildSkirmishLevel("42. Skirmish: Red Branch Rising (Cormac)", 31042, {
-    aiDifficulty: "tactician",
-    playerFaction: "clans",
-    enemyFaction: "north",
-    targetTiles: 20,
-    startElites: 1,
-    startChamps: 0,
-    playerHp: 80,
-    enemyHp: 80,
-    heroSpellId: "rally",
-    enemySpellId: "smite",
-    enemyArtifact: "vampiric_fang"
-  }),
-  buildSkirmishLevel("43. Skirmish: Warchief's Reckoning (vs Cormac)", 31043, {
-    aiDifficulty: "diabolical",
-    playerFaction: "south",
-    enemyFaction: "clans",
-    targetTiles: 20,
-    startElites: 2,
-    startChamps: 0,
-    playerHp: 85,
-    enemyHp: 85,
-    heroSpellId: "smite",
-    enemySpellId: "rally",
-    enemyArtifact: "leaf_plate"
-  }),
+
+  // ==========================================================================
+  // Act III (30–35): Commander Capability Drills & Faction Showcases
+  // ==========================================================================
   buildPuzzle(
-    "44. Sunshield Fortify (Velerie Drill · Battle)",
+    "30. Citadel of Stone (Battle Mode)",
+    3,
+    [
+      [0,0,"B"],[1,0,"G"],
+      [0,1,"G"],[1,1,"R"],
+      [0,2,"R"],[1,2,"B"],
+      [0,3,"R"],[1,3,"B"],
+      [0,4,"G"],[1,4,"R"],[2,4,"B"],
+      [0,5,"BE"],[2,5,"B"],
+      [0,6,"RE"],[2,6,"R"],
+      [0,7,"R"]
+    ],
+    [
+      [4,3,{ typeId: "EC", hp: 45, atk: 22, timer: 4 }]
+    ],
+    { mode: "battle", movesPerTurn: 3, playerHp: 24, enemyHp: 45 }
+  ),
+  buildPuzzle(
+    "31. Sunshield Fortify (Velerie Drill · Battle)",
     2,
     [
       [0,2,"R"], [1,2,"R"], [2,2,"G"], [3,2,"R"], [4,2,"R"],
@@ -582,7 +450,7 @@ export const STARTER_PUZZLES = [
     { mode: "battle", movesPerTurn: 2, playerHp: 2, enemyHp: 12, playerFaction: "south", playerCommander: "velerie", reserves: { elites: 0, champions: 0 } }
   ),
   buildPuzzle(
-    "45. Hellfire & Bone Dragon (Malakor)",
+    "32. Hellfire & Bone Dragon (Malakor)",
     1,
     [
       [0,3,"NRE"], [2,3,"NR"],
@@ -601,7 +469,7 @@ export const STARTER_PUZZLES = [
     { playerFaction: "north", playerCommander: "malakor" }
   ),
   buildPuzzle(
-    "46. Earthshaker & Swift Pounce (Cormac)",
+    "33. Earthshaker & Swift Pounce (Cormac)",
     1,
     [
       [0,2,"CRC"], [2,2,"CR"], [3,2,"CG"], [4,2,"CR"],
@@ -621,7 +489,7 @@ export const STARTER_PUZZLES = [
     { playerFaction: "clans", playerCommander: "cormac" }
   ),
   buildPuzzle(
-    "47. Rune Blast & Starfall (Zarek)",
+    "34. Rune Blast & Starfall (Zarek)",
     2,
     [
       [0,1,"ARE"], [2,1,"AR"], [3,1,"AB"], [4,1,"AR"],
@@ -645,7 +513,7 @@ export const STARTER_PUZZLES = [
     { playerFaction: "arcane", playerCommander: "zarek" }
   ),
   buildPuzzle(
-    "48. Chrono-Haste & Conduit (Zarek Drill · Battle)",
+    "35. Chrono-Haste & Conduit (Zarek Drill · Battle)",
     3,
     [
       [0,0,"AR"], [1,0,"AR"], [2,0,"AB"],
@@ -666,7 +534,65 @@ export const STARTER_PUZZLES = [
     ],
     { mode: "battle", movesPerTurn: 3, playerHp: 45, enemyHp: 50, playerFaction: "arcane", playerCommander: "zarek", heroSpellId: "chrono" }
   ),
-  buildSkirmishLevel("49. Skirmish: Astral Spire (Zarek)", 31049, {
+
+  // ==========================================================================
+  // Act IV (36–43): Active AI Skirmish Arena (Casual -> Diabolical Commanders)
+  // ==========================================================================
+  buildSkirmishLevel("36. Skirmish: Casual Duel (vs AI)", 1337, {
+    aiDifficulty: "casual",
+    playerHp: 75,
+    enemyHp: 75
+  }),
+  buildSkirmishLevel("37. Skirmish: Tactician's Clash (vs AI)", 4242, {
+    aiDifficulty: "tactician",
+    playerHp: 75,
+    enemyHp: 80,
+    enemySpellId: "smite"
+  }),
+  buildSkirmishLevel("38. Skirmish: Diabolical Warlord (vs AI)", 7777, {
+    aiDifficulty: "diabolical",
+    playerHp: 75,
+    enemyHp: 85,
+    enemyArtifact: "swift_boots",
+    enemySpellId: "smite"
+  }),
+  buildSkirmishLevel("39. Skirmish: Grandmaster's Crucible (vs AI)", 9001, {
+    aiDifficulty: "diabolical",
+    playerHp: 80,
+    enemyHp: 95,
+    targetTiles: 20,
+    startElites: 2,
+    startChamps: 1,
+    enemyArtifact: "crown_of_elrath",
+    enemySpellId: "shatter"
+  }),
+  buildSkirmishLevel("40. Skirmish: Red Branch Rising (Cormac)", 31042, {
+    aiDifficulty: "tactician",
+    playerFaction: "clans",
+    enemyFaction: "north",
+    targetTiles: 20,
+    startElites: 1,
+    startChamps: 0,
+    playerHp: 80,
+    enemyHp: 80,
+    heroSpellId: "rally",
+    enemySpellId: "smite",
+    enemyArtifact: "vampiric_fang"
+  }),
+  buildSkirmishLevel("41. Skirmish: Warchief's Reckoning (vs Cormac)", 31043, {
+    aiDifficulty: "diabolical",
+    playerFaction: "south",
+    enemyFaction: "clans",
+    targetTiles: 20,
+    startElites: 2,
+    startChamps: 0,
+    playerHp: 85,
+    enemyHp: 85,
+    heroSpellId: "smite",
+    enemySpellId: "rally",
+    enemyArtifact: "leaf_plate"
+  }),
+  buildSkirmishLevel("42. Skirmish: Astral Spire (Zarek)", 31049, {
     aiDifficulty: "tactician",
     playerFaction: "arcane",
     enemyFaction: "north",
@@ -679,7 +605,7 @@ export const STARTER_PUZZLES = [
     enemySpellId: "smite",
     enemyArtifact: "vampiric_fang"
   }),
-  buildSkirmishLevel("50. Skirmish: The Grand Conclave (vs Zarek)", 31050, {
+  buildSkirmishLevel("43. Skirmish: The Grand Conclave (vs Zarek)", 31050, {
     aiDifficulty: "diabolical",
     playerFaction: "south",
     enemyFaction: "arcane",
@@ -723,8 +649,6 @@ export function buildPuzzle(title, moves, pList, eList, opts = {}) {
     enemy
   });
 }
-
-
 
 export function slugifyLevelTitle(title, fallbackIdx = 0) {
   const cleaned = String(title || "")

@@ -1,5 +1,5 @@
 import { COLS, ROWS, IDLE_UNIT_HP, createEmptyGrid, placePlayerUnit, placeEnemyUnit, normalizeState } from "./engine.js";
-import { UNIT_TYPES, FACTIONS, ARTIFACTS, HERO_SPELLS, normalizeLoadout } from "./units.js";
+import { UNIT_TYPES, FACTIONS, ARTIFACTS, HERO_SPELLS, normalizeLoadout, sanitizeCustomUnits, getUnitDef } from "./units.js";
 
 const MAX_HASH_LENGTH = 8192;
 const MAX_TITLE_LENGTH = 80;
@@ -55,6 +55,15 @@ export function encodePuzzle(puzzle) {
     p: [],
     e: []
   };
+
+  const cleanCustomUnits = sanitizeCustomUnits(puzzle.customUnits);
+  const customList = Object.values(cleanCustomUnits);
+  if (customList.length > 0) {
+    const tierCode = (t) => (t === "champion" ? 2 : t === "elite" ? 1 : 0);
+    payload.cu = customList.map((u) => [
+      u.id, u.name, u.color, tierCode(u.tier), u.baseDmg, u.charge, u.trait, u.artKey
+    ]);
+  }
 
   if (isBattle) {
     payload.mode = "battle";
@@ -113,7 +122,8 @@ export function encodePuzzle(puzzle) {
       const eu = puzzle.enemy[r][c];
       if (eu && eu.isAnchor !== false) {
         const typeId = eu.typeId || "E";
-        if (eu.state && hasOwn(UNIT_TYPES, typeId) && typeId !== "E" && typeId !== "EE" && typeId !== "EC") {
+        const eDef = getUnitDef(typeId, cleanCustomUnits);
+        if (eu.state && eDef && typeId !== "E" && typeId !== "EE" && typeId !== "EC") {
           payload.e.push([r, c, eu.hp ?? 4, 0, null, 0, typeId]);
         } else if (eu.isWall) {
           payload.e.push([r, c, eu.hp, 0, null, 1]);
@@ -148,6 +158,18 @@ export function decodePuzzle(hashStr) {
   const playerFaction = hasOwn(FACTIONS, data.pf) ? data.pf : "south";
   const enemyFaction = hasOwn(FACTIONS, data.ef) ? data.ef : (aiEnabled ? "north" : "south");
 
+  // Decode optional custom units array before placing units on the grid
+  const rawCuMap = {};
+  if (Array.isArray(data.cu)) {
+    const tierFromCode = (tc) => (tc === 2 ? "champion" : tc === 1 ? "elite" : "core");
+    for (const tuple of data.cu.slice(0, 8)) {
+      if (!Array.isArray(tuple) || tuple.length < 7) continue;
+      const [id, name, color, tc, baseDmg, charge, trait, artKey] = tuple;
+      rawCuMap[id] = { id, name, color, tier: tierFromCode(tc), baseDmg, charge, trait, artKey };
+    }
+  }
+  const customUnits = sanitizeCustomUnits(rawCuMap);
+
   const player = createEmptyGrid();
   const enemy = createEmptyGrid();
 
@@ -156,8 +178,9 @@ export function decodePuzzle(hashStr) {
     if (!Array.isArray(entry) || entry.length < 3) continue;
     const [r, c, typeId] = entry;
     if (!Number.isInteger(r) || !Number.isInteger(c)) continue;
-    if (!hasOwn(UNIT_TYPES, typeId) || typeId === "E" || typeId === "EE" || typeId === "EC") continue;
-    placePlayerUnit(player, r, c, typeId);
+    const pDef = getUnitDef(typeId, customUnits);
+    if (!pDef || typeId === "E" || typeId === "EE" || typeId === "EC") continue;
+    placePlayerUnit(player, r, c, typeId, {}, customUnits);
   }
 
   const eList = Array.isArray(data.e) ? data.e.slice(0, MAX_GRID_ENTRIES) : [];
@@ -165,12 +188,13 @@ export function decodePuzzle(hashStr) {
     if (!Array.isArray(entry) || entry.length < 2) continue;
     const [r, c, rawHp, rawAtk, rawTimer, isWall, rawTypeId] = entry;
     if (!Number.isInteger(r) || !Number.isInteger(c)) continue;
-    const typeId = hasOwn(UNIT_TYPES, rawTypeId) ? rawTypeId : "E";
-    if (rawTypeId && hasOwn(UNIT_TYPES, rawTypeId) && typeId !== "E" && typeId !== "EE" && typeId !== "EC") {
-      const unitDef = UNIT_TYPES[typeId];
+    const customOrStdDef = getUnitDef(rawTypeId, customUnits);
+    const typeId = customOrStdDef ? rawTypeId : "E";
+    if (rawTypeId && customOrStdDef && typeId !== "E" && typeId !== "EE" && typeId !== "EC") {
+      const unitDef = customOrStdDef;
       const maxIdleHp = IDLE_UNIT_HP[unitDef.tier] ?? 4;
       const hp = safePositiveInt(rawHp, maxIdleHp, 1, maxIdleHp);
-      placePlayerUnit(enemy, r, c, typeId, { hp });
+      placePlayerUnit(enemy, r, c, typeId, { hp }, customUnits);
       continue;
     }
     if (aiEnabled) {
@@ -242,6 +266,7 @@ export function decodePuzzle(hashStr) {
     heroSpellId: hasOwn(HERO_SPELLS, data.sp) ? data.sp : "smite",
     enemyArtifact: hasOwn(ARTIFACTS, data.eart) ? data.eart : "none",
     enemySpellId: hasOwn(HERO_SPELLS, data.esp) ? data.esp : "smite",
+    customUnits,
     player,
     enemy
   });

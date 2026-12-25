@@ -1,4 +1,8 @@
-import { UNIT_TYPES, WALL_SVG, WALL_TIER2_SVG, WALL_TIER3_SVG, ARTIFACTS, HERO_SPELLS, FACTIONS, COMMANDERS, getCommander, normalizeLoadout } from "./units.js";
+import {
+  UNIT_TYPES, WALL_SVG, WALL_TIER2_SVG, WALL_TIER3_SVG, ARTIFACTS, HERO_SPELLS,
+  FACTIONS, COMMANDERS, getCommander, normalizeLoadout,
+  CUSTOM_UNIT_TRAITS, MAX_CUSTOM_UNITS, sanitizeCustomUnit, getUnitDef
+} from "./units.js";
 import {
   COLS, ROWS, IDLE_UNIT_HP, DEFAULT_RESERVES, createEmptyGrid, cloneState, normalizeState,
   setBattleArtifact, setHeroSpell, setPlayerLoadout, setPlayerCommander, setEnemyCommander, applyHeroLevelCaps,
@@ -96,7 +100,8 @@ function getArtSrc(style, unit, isEnemy = false) {
   else if (unit.state === "wall") {
     const tier = unit.wallTier || 1;
     const ownerFac = isEnemy ? (state?.enemyFaction || "north") : (state?.playerFaction || "south");
-    const uFac = UNIT_TYPES[unit.typeId]?.faction || ownerFac;
+    const rawFac = getUnitDef(unit.typeId, state?.customUnits)?.faction;
+    const uFac = (rawFac && rawFac !== "custom") ? rawFac : ownerFac;
     if (uFac === "arcane") {
       key = tier >= 3 ? "AWALL3" : tier === 2 ? "AWALL2" : "AWALL";
     } else if (uFac === "clans") {
@@ -107,7 +112,8 @@ function getArtSrc(style, unit, isEnemy = false) {
       key = tier >= 3 ? "WALL3" : tier === 2 ? "WALL2" : "WALL";
     }
   } else {
-    key = unit.typeId || unit.color;
+    const def = getUnitDef(unit.typeId, state?.customUnits);
+    key = def?.artKey || unit.typeId || unit.color;
   }
   const file = hasOwn(ART_FILES, key) ? ART_FILES[key] : null;
   return file ? `assets/art/${style}/${file}` : null;
@@ -1274,7 +1280,7 @@ function getUnitTooltip(u, isEnemy, levelMode = "puzzle") {
     const timerInfo = u.timer != null ? `, attacks in ${u.timer}T for ${u.atk ?? def.defaultAtk ?? 6} ATK` : "";
     return `${def.name}${sizeInfo} (${u.hp} HP${timerInfo})`;
   }
-  const def = UNIT_TYPES[u.typeId || u.color];
+  const def = getUnitDef(u.typeId || u.color, state?.customUnits);
   if (!def) return "";
   const prefix = isEnemy ? "AI " : "";
   if (u.state === "wall") {
@@ -1384,7 +1390,7 @@ function renderGrid(container, grid, isEnemy, levelMode = "puzzle") {
         if (!isEnemy && selectedUid && u.uid === selectedUid) div.classList.add("selected");
 
         const uKey = u.typeId || u.color;
-        const unitDef = hasOwn(UNIT_TYPES, uKey) ? UNIT_TYPES[uKey] : UNIT_TYPES.E;
+        const unitDef = getUnitDef(uKey, state?.customUnits) || UNIT_TYPES.E;
         const fallbackSvg = (u.state === "wall")
           ? ((u.wallTier || 1) >= 3 ? WALL_TIER3_SVG : (u.wallTier || 1) === 2 ? WALL_TIER2_SVG : WALL_SVG)
           : (isEnemy && u.isWall)
@@ -1693,7 +1699,7 @@ function updateDropPreview(targetCol) {
     }
   }
 
-  placePlayerUnit(trial.player, drop.r, drop.c, info.unit.typeId, { uid: info.unit.uid });
+  placePlayerUnit(trial.player, drop.r, drop.c, info.unit.typeId, { uid: info.unit.uid }, trial.customUnits);
   const simSteps = resolveBoard(trial, "move");
   const types = new Set(simSteps.map((s) => s.type));
 
@@ -2749,10 +2755,10 @@ async function onCellClick(r, c, isEnemy) {
       const existing = state.enemy[r][c];
       if (existing?.uid) removeUnitByUid(state.enemy, existing.uid);
       placeEnemyUnit(state.enemy, r, c, "E", { hp, isWall: true });
-    } else if (!isEnemy && UNIT_TYPES[activeBrush] && activeBrush !== "E" && activeBrush !== "EE" && activeBrush !== "EC") {
+    } else if (!isEnemy && getUnitDef(activeBrush, state.customUnits) && activeBrush !== "E" && activeBrush !== "EE" && activeBrush !== "EC") {
       const existing = state.player[r][c];
       if (existing) removeUnitByUid(state.player, existing.uid);
-      const placed = placePlayerUnit(state.player, r, c, activeBrush);
+      const placed = placePlayerUnit(state.player, r, c, activeBrush, {}, state.customUnits);
       if (!placed) setToast("Not enough room here for that unit size.");
     }
     render();
@@ -2857,7 +2863,7 @@ async function onCellClick(r, c, isEnemy) {
   const preSnapshot = cloneState(state);
   pushHistory(preSnapshot);
   removeUnitByUid(state.player, selectedUid);
-  placePlayerUnit(state.player, drop.r, drop.c, info.unit.typeId, { uid: info.unit.uid });
+  placePlayerUnit(state.player, drop.r, drop.c, info.unit.typeId, { uid: info.unit.uid }, state.customUnits);
   state.moves -= 1;
   selectedUid = null;
   sfx.playMove();
@@ -3209,22 +3215,66 @@ function init() {
   });
 
   document.querySelectorAll(".brush-btn").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      activeBrush = btn.dataset.brush;
-      document.querySelectorAll(".brush-btn").forEach((b) => b.classList.remove("active"));
-      btn.classList.add("active");
-      const isBattleEdit = $("edit-mode")?.value === "battle";
-      if (activeBrush === "enemy") {
-        $("edit-enemy-hp").value = String(UNIT_TYPES.E.defaultHp);
-        if ($("edit-enemy-atk")) $("edit-enemy-atk").value = String(UNIT_TYPES.E.defaultAtk);
-        if ($("edit-enemy-timer") && isBattleEdit) $("edit-enemy-timer").value = String(UNIT_TYPES.E.defaultTimer);
-      } else if (activeBrush === "EE" || activeBrush === "EC") {
-        const def = UNIT_TYPES[activeBrush];
-        $("edit-enemy-hp").value = String(def.defaultHp);
-        if ($("edit-enemy-atk")) $("edit-enemy-atk").value = String(def.defaultAtk);
-        if ($("edit-enemy-timer") && isBattleEdit) $("edit-enemy-timer").value = String(def.defaultTimer);
-      }
+    btn.addEventListener("click", () => selectEditorBrush(btn.dataset.brush));
+  });
+
+  // Populate Custom Unit Builder trait & sprite selectors
+  const cuTraitSel = $("cu-trait");
+  if (cuTraitSel) {
+    Object.values(CUSTOM_UNIT_TRAITS).forEach((t) => {
+      const opt = document.createElement("option");
+      opt.value = t.id;
+      opt.textContent = `${t.label} — ${t.desc.slice(0, 38)}${t.desc.length > 38 ? "…" : ""}`;
+      opt.title = t.desc;
+      cuTraitSel.appendChild(opt);
     });
+  }
+  const cuArtSel = $("cu-art");
+  if (cuArtSel) {
+    Object.values(UNIT_TYPES).forEach((u) => {
+      if (u.tier === "enemy" || u.tier === "enemy_elite" || u.tier === "enemy_champion") return;
+      const opt = document.createElement("option");
+      opt.value = u.id;
+      opt.textContent = `Sprite: ${u.name} (${u.w}×${u.h})`;
+      cuArtSel.appendChild(opt);
+    });
+  }
+  $("cu-tier")?.addEventListener("change", () => {
+    const t = $("cu-tier").value;
+    if ($("cu-dmg")) $("cu-dmg").value = t === "champion" ? "52" : t === "elite" ? "20" : "12";
+    if ($("cu-charge")) $("cu-charge").value = t === "champion" ? "5" : t === "elite" ? "3" : "2";
+  });
+  $("btn-add-custom-unit")?.addEventListener("click", () => {
+    if (!state.customUnits || typeof state.customUnits !== "object") state.customUnits = {};
+    const existingIds = Object.keys(state.customUnits);
+    if (existingIds.length >= MAX_CUSTOM_UNITS) {
+      setToast(`Maximum ${MAX_CUSTOM_UNITS} custom units per puzzle.`);
+      return;
+    }
+    let nextId = null;
+    for (let i = 1; i <= MAX_CUSTOM_UNITS; i++) {
+      const cand = `CU${i}`;
+      if (!hasOwn(state.customUnits, cand)) { nextId = cand; break; }
+    }
+    if (!nextId) return;
+    const built = sanitizeCustomUnit({
+      id: nextId,
+      name: $("cu-name")?.value,
+      color: $("cu-color")?.value,
+      tier: $("cu-tier")?.value,
+      baseDmg: $("cu-dmg")?.value,
+      charge: $("cu-charge")?.value,
+      trait: $("cu-trait")?.value,
+      artKey: $("cu-art")?.value
+    }, nextId);
+    if (!built) return;
+    activeStarterIndex = null;
+    state.customUnits[built.id] = built;
+    if ($("cu-name")) $("cu-name").value = "";
+    renderCustomUnitList();
+    selectEditorBrush(built.id);
+    setToast(`Created custom unit: ${built.name} (${built.baseDmg} DMG, ${built.charge}T ${built.traitLabel})`);
+    sfx.playBonus();
   });
 
   const styleSel = $("style-select");
@@ -3546,7 +3596,69 @@ function init() {
   }
 }
 
+function selectEditorBrush(brushId) {
+  activeBrush = brushId;
+  document.querySelectorAll(".brush-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.brush === activeBrush);
+  });
+  const isBattleEdit = $("edit-mode")?.value === "battle";
+  if (activeBrush === "enemy") {
+    $("edit-enemy-hp").value = String(UNIT_TYPES.E.defaultHp);
+    if ($("edit-enemy-atk")) $("edit-enemy-atk").value = String(UNIT_TYPES.E.defaultAtk);
+    if ($("edit-enemy-timer") && isBattleEdit) $("edit-enemy-timer").value = String(UNIT_TYPES.E.defaultTimer);
+  } else if (activeBrush === "EE" || activeBrush === "EC") {
+    const def = UNIT_TYPES[activeBrush];
+    $("edit-enemy-hp").value = String(def.defaultHp);
+    if ($("edit-enemy-atk")) $("edit-enemy-atk").value = String(def.defaultAtk);
+    if ($("edit-enemy-timer") && isBattleEdit) $("edit-enemy-timer").value = String(def.defaultTimer);
+  }
+}
+
+function renderCustomUnitList() {
+  const listEl = $("custom-unit-list");
+  const countEl = $("cu-count");
+  const units = Object.values(state?.customUnits || {});
+  if (countEl) countEl.textContent = String(units.length);
+  if (!listEl) return;
+  listEl.innerHTML = "";
+  for (const cu of units) {
+    const row = document.createElement("div");
+    row.className = "cu-chip-row";
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `btn brush-btn cu-brush-btn${activeBrush === cu.id ? " active" : ""}`;
+    btn.dataset.brush = cu.id;
+    btn.textContent = `✨ ${COLOR_SHAPES[cu.color] || ""} ${cu.name} (${cu.w}×${cu.h} · ${cu.baseDmg}/${cu.charge}T)`;
+    btn.title = `${cu.name} (${cu.baseDmg} DMG, ${cu.charge}T) — ${cu.traitLabel}: ${cu.traitDesc}`;
+    btn.addEventListener("click", () => selectEditorBrush(cu.id));
+
+    const del = document.createElement("button");
+    del.type = "button";
+    del.className = "btn cu-del-btn";
+    del.textContent = "✕";
+    del.title = `Delete custom unit ${cu.name}`;
+    del.addEventListener("click", () => {
+      if (state.customUnits && hasOwn(state.customUnits, cu.id)) {
+        delete state.customUnits[cu.id];
+      }
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          if (state.player[r][c]?.typeId === cu.id) removeUnitByUid(state.player, state.player[r][c].uid);
+        }
+      }
+      if (activeBrush === cu.id) selectEditorBrush("R");
+      renderCustomUnitList();
+      render();
+    });
+
+    row.appendChild(btn);
+    row.appendChild(del);
+    listEl.appendChild(row);
+  }
+}
+
 function syncEditorFromState() {
+  renderCustomUnitList();
   const unbuffedPlayerHp = state.basePlayerMaxHp
     ?? (state.artifact === "leaf_plate" && state.artifactHpApplied
       ? Math.max(5, (state.playerMaxHp || 65) - 15)
@@ -3641,6 +3753,7 @@ function loadPuzzle(puzzle, starterIdx = null) {
       ? "Multi-Turn Battle"
       : "1-Turn Puzzle";
   $("puzzle-meta").textContent = `${currentPuzzle.title} · ${modeTag}`;
+  renderCustomUnitList();
   setToast("");
   render();
 }

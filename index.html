@@ -26,7 +26,7 @@
 
       <div class="topbar-stage" role="group" aria-label="Stage selector">
         <select id="puzzle-select" class="input topbar-stage-select" aria-label="Select stage"></select>
-        <span id="progress-pill" class="progress-pill">0/41 Cleared</span>
+        <span id="progress-pill" class="progress-pill">0/43 Cleared</span>
       </div>
     </div>
 
@@ -113,6 +113,33 @@
         <div class="panel-section">
           <span class="field-label">Player Brush</span>
           <div class="palette-grid" id="player-palette"></div>
+        </div>
+
+        <div class="panel-section">
+          <details id="custom-unit-builder" class="custom-unit-builder">
+            <summary class="cu-summary">🛠️ Custom Unit Builder (<span id="cu-count">0</span>/8)</summary>
+            <div class="cu-body">
+              <div id="custom-unit-list" class="cu-list"></div>
+              <div class="cu-form-grid">
+                <input id="cu-name" class="input input-compact cu-span-2" type="text" maxlength="28" placeholder="Unit Name (e.g. Frost Lancer)" aria-label="Custom unit name" />
+                <select id="cu-color" class="input input-compact" aria-label="Custom unit color">
+                  <option value="R">◆ Red</option>
+                  <option value="B">● Blue</option>
+                  <option value="G">▲ Green</option>
+                </select>
+                <select id="cu-tier" class="input input-compact" aria-label="Custom unit tier">
+                  <option value="core">Core 1×1</option>
+                  <option value="elite">Elite 1×2</option>
+                  <option value="champion">Champ 2×2</option>
+                </select>
+                <label class="mini-field"><span>DMG</span><input id="cu-dmg" class="input input-mini" type="number" min="1" max="150" value="14" /></label>
+                <label class="mini-field"><span>⏳T</span><input id="cu-charge" class="input input-mini" type="number" min="1" max="8" value="2" /></label>
+                <select id="cu-trait" class="input input-compact cu-span-2" aria-label="Custom unit trait"></select>
+                <select id="cu-art" class="input input-compact cu-span-2" aria-label="Custom unit sprite"></select>
+              </div>
+              <button id="btn-add-custom-unit" class="btn btn-accent full-width" type="button">+ Create Custom Unit</button>
+            </div>
+          </details>
         </div>
 
         <div class="panel-section">
@@ -385,7 +412,7 @@
             <li><strong>Free Delete &amp; Chains:</strong> Dismissing into a formation refunds +1 Move. 2+ formations in one action grant +1 Chain Move.</li>
             <li><strong>Battle Mode, Army Loadout, Spells &amp; Artifacts:</strong> Formations charge across classic <em>Clash of Heroes</em> timers (<strong>Core 2–3T, Elite 2–4T, Champion 5–6T</strong>) and fire on <strong>End Turn</strong>. Charging formations start at <strong>50% power</strong> (<strong>75%</strong> for Bulwark Paladins) and ramp to <strong>100%</strong> as they charge—striking early weakens or shatters them! On Turn 1, customize your <strong>Army Loadout</strong> (pick 1 Elite &amp; 1 Champion per color), Battle Artifact, and Hero Spell via the Bottom-Left Gear popover. Idle units show their HP shield badge (<strong>Core 4 HP</strong>, <strong>Elite 12 HP</strong>, <strong>Champion 24 HP</strong>): any struck idle unit dies immediately, absorbing up to its HP pool. Earn <strong>Hero MP (0–100)</strong> from combat damage (<strong>+1 MP/DMG dealt</strong>, <strong>+2 MP/Hero HP taken</strong>).</li>
             <li><strong>Hero Level (Lv. 1 → Lv. 10) &amp; Call Reinforcements (1 Move):</strong> Clearing levels and Skirmishes earns <strong>Hero XP</strong>, raising your Battle Mode <strong>Army Cap</strong> from <strong>20 tiles at Lv. 1</strong> by +2/level up to <strong>38 tiles at Lv. 10</strong> (leaving 10 of 48 squares open at endgame), scaling your Elite &amp; Champion reserves (<code>6E/2C → 10E/5C</code>), and unlocking <strong>4 active Elites at Lv. 6</strong> and <strong>2 active Champions at Lv. 8</strong>. Spawns draw from your active Army Loadout and never auto-trigger accidental formations.</li>
-            <li><strong>Skirmish Mode (North Shadow Dominion AI):</strong> In Skirmish levels (31–32, 38–39) or AI-enabled drafts, the North AI commands the <strong>Shadow Dominion</strong> faction (Crimson Imp, Bone Archer, Plague Ghoul, Flame Fiend, Vampire Lord, Blight Necromancer, Pit Fiend, Bone Dragon, Death Knight &amp; Tier I–III Dark Walls) with synchronized linking, artifacts, and 100 MP Hero Spells. Defeat the Enemy Hero (0 HP) to win!</li>
+            <li><strong>Skirmish Mode (4 Rival Commanders):</strong> In Skirmish levels (36–43) or AI-enabled drafts, pick your Commander &amp; Opponent in the War Room to duel Marshal Velerie, Arch-Sovereign Malakor, Warchief Cormac, or Archmage Zarek—each with distinct AI tactics, faction traits, artifacts, and 100 MP Hero Spells. Defeat the Enemy Hero (0 HP) to win!</li>
           </ul>
           <div class="traits-legend">
             <strong>Colorblind Suit Shapes:</strong> <b>◆</b> Crimson (Red) · <b>●</b> Cobalt (Blue) · <b>▲</b> Emerald (Green) · <b>▲▲ / ▼▼</b> Charging Attack Group · <b>🔗</b> Same-Turn Linked

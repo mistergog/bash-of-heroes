@@ -580,3 +580,121 @@ export const HERO_SPELLS = freezeRegistry({
     desc: "Calls Reinforcements for 0 Moves and guarantees at least 1 Elite (if reserves allow)."
   }
 });
+
+// ==========================================================================
+// Custom Unit Builder Registry & Safe Sanitization (Puzzle Editor / #p= Links)
+// ==========================================================================
+export const MAX_CUSTOM_UNITS = 8;
+export const CUSTOM_UNIT_ID_RE = /^CU[1-8]$/;
+const UNSAFE_UNIT_CHARS_RE = /[\u0000-\u001F\u007F\u202A-\u202E\u2066-\u2069]/g;
+
+export const CUSTOM_UNIT_TRAITS = freezeRegistry({
+  heavy:           { id: "heavy",           label: "Heavy",              desc: "Direct frontline strike." },
+  indirect:        { id: "indirect",        label: "Indirect (½ Cover)", desc: "Arcs over walls to hit units behind for 50% cover DMG." },
+  link_mastery:    { id: "link_mastery",    label: "Link Mastery",       desc: "+5 DMG per same-turn link instead of +3." },
+  shieldbreaker:   { id: "shieldbreaker",   label: "Shieldbreaker",      desc: "Deals 1.5× DMG to enemy walls." },
+  bulwark:         { id: "bulwark",         label: "Bulwark",            desc: "Starts charging at 75% power instead of 50%." },
+  arcane_snipe:    { id: "arcane_snipe",    label: "Arcane Snipe",       desc: "True Indirect (ignores walls & cover) + adds +1⏳ to hit enemy timer." },
+  wall_leap:       { id: "wall_leap",       label: "Wall Leap",          desc: "Leaps cleanly over enemy walls at full 100% DMG." },
+  firebreath:      { id: "firebreath",      label: "Firebreath",         desc: "Deals 4 bonus splash DMG across the frontmost occupied enemy row." },
+  hellfire:        { id: "hellfire",        label: "Hellfire",           desc: "Deals 3 bonus splash DMG to both adjacent enemy columns." },
+  rune_blast:      { id: "rune_blast",      label: "Rune Blast",         desc: "1.5× DMG vs enemy walls + 4 splash DMG to adjacent columns." },
+  chrono_haste:    { id: "chrono_haste",    label: "Chrono-Haste",       desc: "True Indirect + accelerates all other charging allies by -1⏳ (min 1T)." },
+  storm_conduit:   { id: "storm_conduit",   label: "Storm Conduit",      desc: "True Indirect + empowers all other charging allies by +6 DMG." },
+  divine_grace:    { id: "divine_grace",    label: "Divine Grace",       desc: "True Indirect + heals Your Hero +10 HP on launch." },
+  rootwall:        { id: "rootwall",        label: "Rootwall",           desc: "Fortifies all friendly walls by +5 HP on launch." },
+  lifesteal:       { id: "lifesteal",       label: "Lifesteal",          desc: "Heals Hero for 40% of living DMG dealt." },
+  arcane_surge:    { id: "arcane_surge",    label: "Arcane Surge",       desc: "Grants +5 bonus Hero MP on launch in Battle Mode." },
+  blood_fury:      { id: "blood_fury",      label: "Blood-Fury",         desc: "Deals +4 bonus DMG when Hero is at or below 60% HP." },
+  reckless_cleave: { id: "reckless_cleave", label: "Reckless Cleave",    desc: "1.5× DMG vs walls; gains +6 Fury DMG if chipped while charging." },
+  soul_devour:     { id: "soul_devour",     label: "Soul Devour",        desc: "True Indirect + gains +6 DMG per idle unit shattered." },
+  raven_omen:      { id: "raven_omen",      label: "Omen of Dread",      desc: "True Indirect + delays ALL enemy charging formations by +1⏳." }
+});
+
+const DEFAULT_ART_BY_TIER_COLOR = {
+  core:     { R: "R",  B: "B",  G: "G"  },
+  elite:    { R: "RE", B: "BE", G: "GE" },
+  champion: { R: "RC", B: "BC", G: "GC" }
+};
+
+export function sanitizeCustomUnit(raw, fallbackId = "CU1") {
+  if (!raw || typeof raw !== "object") return null;
+  const id = typeof raw.id === "string" && CUSTOM_UNIT_ID_RE.test(raw.id)
+    ? raw.id
+    : (CUSTOM_UNIT_ID_RE.test(fallbackId) ? fallbackId : null);
+  if (!id) return null;
+
+  const color = raw.color === "B" ? "B" : raw.color === "G" ? "G" : "R";
+  const tier = raw.tier === "champion" ? "champion" : raw.tier === "elite" ? "elite" : "core";
+  const w = tier === "champion" ? 2 : 1;
+  const h = tier === "core" ? 1 : 2;
+  const rawName = typeof raw.name === "string"
+    ? raw.name.replace(UNSAFE_UNIT_CHARS_RE, "").trim().slice(0, 28)
+    : "";
+  const name = rawName || `Custom ${tier[0].toUpperCase() + tier.slice(1)}`;
+  const dmgNum = Number(raw.baseDmg);
+  const baseDmg = Number.isFinite(dmgNum) ? Math.max(1, Math.min(150, Math.floor(dmgNum))) : (tier === "champion" ? 50 : tier === "elite" ? 20 : 10);
+  const chgNum = Number(raw.charge);
+  const charge = Number.isFinite(chgNum) ? Math.max(1, Math.min(8, Math.floor(chgNum))) : (tier === "champion" ? 5 : tier === "elite" ? 3 : 2);
+  const traitKey = (typeof raw.trait === "string" && Object.prototype.hasOwnProperty.call(CUSTOM_UNIT_TRAITS, raw.trait))
+    ? raw.trait
+    : "heavy";
+  const traitObj = CUSTOM_UNIT_TRAITS[traitKey];
+  const fallbackArt = DEFAULT_ART_BY_TIER_COLOR[tier][color];
+  const rawArt = raw.artKey;
+  const artKey = (
+    typeof rawArt === "string" &&
+    Object.prototype.hasOwnProperty.call(UNIT_TYPES, rawArt) &&
+    rawArt !== "E" && rawArt !== "EE" && rawArt !== "EC"
+  ) ? rawArt : fallbackArt;
+  const artDef = UNIT_TYPES[artKey] || UNIT_TYPES[fallbackArt];
+
+  return {
+    id,
+    isCustom: true,
+    faction: "custom",
+    color,
+    tier,
+    w,
+    h,
+    name,
+    baseDmg,
+    charge,
+    wallHp: WALL_BASE_HP,
+    trait: traitObj.id,
+    traitLabel: traitObj.label,
+    traitDesc: traitObj.desc,
+    artKey,
+    svg: artDef.svg
+  };
+}
+
+export function sanitizeCustomUnits(rawMap) {
+  const out = {};
+  if (!rawMap || typeof rawMap !== "object") return out;
+  const entries = Array.isArray(rawMap)
+    ? rawMap.map((u, idx) => [u?.id || `CU${idx + 1}`, u])
+    : Object.entries(rawMap);
+  let count = 0;
+  for (const [k, v] of entries) {
+    if (count >= MAX_CUSTOM_UNITS) break;
+    const clean = sanitizeCustomUnit(v, k);
+    if (clean && !Object.prototype.hasOwnProperty.call(out, clean.id)) {
+      out[clean.id] = clean;
+      count++;
+    }
+  }
+  return out;
+}
+
+export function getUnitDef(typeId, customUnitsOrState = null) {
+  if (typeof typeId !== "string") return null;
+  if (Object.prototype.hasOwnProperty.call(UNIT_TYPES, typeId)) {
+    return UNIT_TYPES[typeId];
+  }
+  const map = customUnitsOrState?.customUnits ?? customUnitsOrState;
+  if (map && typeof map === "object" && Object.prototype.hasOwnProperty.call(map, typeId)) {
+    return map[typeId];
+  }
+  return null;
+}
