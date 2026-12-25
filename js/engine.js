@@ -1,4 +1,4 @@
-import { UNIT_TYPES, WALL_BASE_HP, ARTIFACTS, HERO_SPELLS, FACTIONS, normalizeLoadout } from "./units.js";
+import { UNIT_TYPES, WALL_BASE_HP, ARTIFACTS, HERO_SPELLS, FACTIONS, COMMANDERS, getCommander, normalizeLoadout } from "./units.js";
 
 export const COLS = 8;
 export const ROWS = 6;
@@ -115,6 +115,12 @@ export function normalizeState(raw) {
   s.aiDifficulty = (s.aiDifficulty === "casual" || s.aiDifficulty === "diabolical") ? s.aiDifficulty : "tactician";
   s.playerFaction = s.playerFaction === "north" ? "north" : "south";
   s.enemyFaction = s.enemyFaction === "south" ? "south" : (s.aiEnabled ? "north" : "south");
+  s.playerCommander = hasOwn(COMMANDERS, s.playerCommander)
+    ? s.playerCommander
+    : getCommander(null, s.playerFaction).id;
+  s.enemyCommander = hasOwn(COMMANDERS, s.enemyCommander)
+    ? s.enemyCommander
+    : getCommander(null, s.enemyFaction).id;
   s.playerLoadout = normalizeLoadout(s.playerLoadout, s.playerFaction);
   s.enemyLoadout = normalizeLoadout(s.enemyLoadout, s.enemyFaction);
   s.enemyMovesPerTurn = safeNum(s.enemyMovesPerTurn, 3, 1, 99);
@@ -753,13 +759,41 @@ function checkWallFusion(state, steps, captureSnapshots = true) {
       front.hp = (front.hp || 0) + (rear.hp || 0);
       front.maxHp = Math.max(front.hp, frontMax + rearMax);
       front.wallBaseHp = baseHp;
-      front.wallTier = computeWallTier(front.hp, baseHp);
+      front.wallTier = Math.min(frontTier + 1, computeWallTier(front.hp, baseHp));
       state.player[r + 1][c] = null;
 
       compactPlayerGrid(state.player);
       const roman = ["I", "II", "III", "IV", "V"];
       const tierLabel = roman[Math.min(roman.length - 1, (front.wallTier || 1) - 1)];
       const upgraded = front.wallTier > frontTier;
+
+      // Commander Wall Trait: Marshal Velerie's Fortify Aura (Battle Mode only)
+      // Upgrading a wall to Tier II+ grants +2 HP to orthogonally adjacent friendly walls
+      // without changing their current tier (so adjacent stacked walls still fuse cleanly).
+      const fortifiedCells = [];
+      const commander = getCommander(state.playerCommander, state.playerFaction);
+      if (state.mode === "battle" && upgraded && front.wallTier >= 2 && commander.wallTrait === "fortify_aura") {
+        // Locate front wall's post-compaction row in column c
+        let anchorR = r;
+        for (let rr = 0; rr < ROWS; rr++) {
+          if (state.player[rr][c]?.uid === front.uid) { anchorR = rr; break; }
+        }
+        const dirs = [[0, -1], [0, 1], [-1, 0], [1, 0]];
+        for (const [dr, dc] of dirs) {
+          const nr = anchorR + dr;
+          const nc = c + dc;
+          if (nr < 0 || nr >= ROWS || nc < 0 || nc >= COLS) continue;
+          const neighbor = state.player[nr][nc];
+          if (!neighbor || neighbor.state !== "wall") continue;
+          neighbor.hp = (neighbor.hp || WALL_BASE_HP) + 2;
+          neighbor.maxHp = Math.max(neighbor.maxHp || 0, neighbor.hp);
+          fortifiedCells.push({ r: nr, c: nc, hp: neighbor.hp });
+        }
+      }
+
+      const auraNote = fortifiedCells.length > 0
+        ? ` [${commander.wallTraitLabel}: +2 HP to ${fortifiedCells.length} adjacent wall${fortifiedCells.length === 1 ? "" : "s"}!]`
+        : "";
       steps.push({
         type: "wall_fuse",
         r,
@@ -768,10 +802,11 @@ function checkWallFusion(state, steps, captureSnapshots = true) {
         hp: front.hp,
         wallTier: front.wallTier,
         upgraded,
+        fortifiedCells,
         snapshot: captureSnapshots ? cloneState(state) : null,
-        text: upgraded
+        text: (upgraded
           ? `Wall Upgraded to Tier ${tierLabel} (${front.hp} HP) in Col ${c + 1}!`
-          : `Walls merged into ${front.hp} HP (Tier ${tierLabel}) in Col ${c + 1}!`
+          : `Walls merged into ${front.hp} HP (Tier ${tierLabel}) in Col ${c + 1}!`) + auraNote
       });
       return true;
     }

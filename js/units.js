@@ -225,6 +225,7 @@ export const FACTIONS = freezeRegistry({
   south: {
     id: "south",
     name: "Vanguard (South)",
+    defaultCommander: "velerie",
     core: ["R", "B", "G"],
     elitesByColor: { R: ["RE", "RE2"], B: ["BE", "BE2"], G: ["GE", "GE2"] },
     championsByColor: { R: ["RC", "RC2"], B: ["BC", "BC2"], G: ["GC", "GC2"] },
@@ -236,15 +237,53 @@ export const FACTIONS = freezeRegistry({
   north: {
     id: "north",
     name: "Shadow Dominion (North)",
+    defaultCommander: "shadow_sovereign",
     core: ["NR", "NB", "NG"],
     elitesByColor: { R: ["NRE"], B: ["NBE"], G: ["NGE"] },
     championsByColor: { R: ["NRC"], B: ["NBC"], G: ["NGC"] },
     defaultLoadout: {
       elites: { R: "NRE", B: "NBE", G: "NGE" },
-      champions: { R: "NRC", B: "NBC", G: "NGC" }
+      champions: { R: ["NRC"], B: ["NBC"], G: ["NGC"] }
     }
   }
 });
+
+export const COMMANDERS = freezeRegistry({
+  velerie: {
+    id: "velerie",
+    name: "Marshal Velerie",
+    title: "Marshal of the Sunshield",
+    faction: "south",
+    defaultSpellId: "smite",
+    wallName: "Sunshield Rampart",
+    wallTrait: "fortify_aura",
+    wallTraitLabel: "Fortify Aura",
+    wallTraitDesc: "In Battle Mode, upgrading a wall to Tier II+ grants +2 HP to orthogonally adjacent friendly walls.",
+    bio: "Veteran commander of the South Vanguard. Holds the line with layered Sunshield fortifications and disciplined counter-strikes."
+  },
+  shadow_sovereign: {
+    id: "shadow_sovereign",
+    name: "Shadow Dominion",
+    title: "Lord of the Ash Wastes",
+    faction: "north",
+    defaultSpellId: "smite",
+    wallName: "Dominion Barricade",
+    wallTrait: "none",
+    wallTraitLabel: "",
+    wallTraitDesc: "Standard 12 HP barricades.",
+    bio: "Commander of the North Shadow Dominion."
+  }
+});
+
+export function getCommander(commanderId, factionId = "south") {
+  if (typeof commanderId === "string" && Object.prototype.hasOwnProperty.call(COMMANDERS, commanderId)) {
+    return COMMANDERS[commanderId];
+  }
+  const fac = (typeof factionId === "string" && Object.prototype.hasOwnProperty.call(FACTIONS, factionId))
+    ? FACTIONS[factionId]
+    : FACTIONS.south;
+  return COMMANDERS[fac.defaultCommander] || COMMANDERS.velerie;
+}
 
 export function normalizeLoadout(raw, factionId = "south") {
   const fac = (typeof factionId === "string" && Object.prototype.hasOwnProperty.call(FACTIONS, factionId))

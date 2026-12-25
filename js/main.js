@@ -1,4 +1,4 @@
-import { UNIT_TYPES, WALL_SVG, WALL_TIER2_SVG, WALL_TIER3_SVG, ARTIFACTS, HERO_SPELLS, FACTIONS, normalizeLoadout } from "./units.js";
+import { UNIT_TYPES, WALL_SVG, WALL_TIER2_SVG, WALL_TIER3_SVG, ARTIFACTS, HERO_SPELLS, FACTIONS, getCommander, normalizeLoadout } from "./units.js";
 import {
   COLS, ROWS, IDLE_UNIT_HP, DEFAULT_RESERVES, createEmptyGrid, cloneState, normalizeState,
   setBattleArtifact, setHeroSpell, setPlayerLoadout, applyHeroLevelCaps,
@@ -759,11 +759,13 @@ function refreshHeroXpUI() {
     barEl.setAttribute?.("aria-valuenow", String(info.isMax ? 100 : info.xpIntoLevel));
   }
   if (card) {
-    const curDesc = `Lv. ${info.level}: ${info.caps.tileCap}/48 tile Army Cap · ${info.caps.reserves.elites} Elites (max ${info.caps.maxActiveElites} active) · ${info.caps.reserves.champions} Champs (max ${info.caps.maxActiveChamps} active)`;
+    const cmd = getCommander(state?.playerCommander, state?.playerFaction || "south");
+    const wallNote = cmd.wallTraitLabel ? ` | ${cmd.name} — ${cmd.wallTraitLabel}: ${cmd.wallTraitDesc}` : "";
+    const curDesc = `${cmd.name} (Lv. ${info.level}): ${info.caps.tileCap}/48 tile Army Cap · ${info.caps.reserves.elites} Elites (max ${info.caps.maxActiveElites} active) · ${info.caps.reserves.champions} Champs (max ${info.caps.maxActiveChamps} active)`;
     const nextDesc = info.nextCaps
       ? ` | Next Lv. ${info.nextCaps.level}: ${info.nextCaps.tileCap}/48 cap (${info.nextXp - info.xp} XP to go)`
       : " | Max Hero Level reached!";
-    card.title = `${curDesc}${nextDesc}`;
+    card.title = `${curDesc}${nextDesc}${wallNote}`;
   }
 }
 
@@ -1431,7 +1433,12 @@ function getUnitTooltip(u, isEnemy, levelMode = "puzzle") {
   if (u.state === "wall") {
     const tierStr = (u.wallTier || 1) > 1 ? ` Tier ${wallTierLabel(u.wallTier)}` : "";
     const dismissHint = isEnemy ? "" : " (Right-click/Dismiss to remove)";
-    return `${prefix}Wall${tierStr} (${u.hp} HP) — Blocks incoming attacks; fuses with adjacent same-tier walls${dismissHint}`;
+    const cmd = !isEnemy ? getCommander(state?.playerCommander, state?.playerFaction || "south") : null;
+    const wallName = cmd ? cmd.wallName : `${prefix}Wall`;
+    const auraHint = (!isEnemy && levelMode === "battle" && cmd?.wallTrait === "fortify_aura")
+      ? ` · ${cmd.wallTraitLabel}: Tier II+ upgrades grant +2 HP to adjacent walls`
+      : "";
+    return `${wallName}${tierStr} (${u.hp} HP) — Blocks incoming attacks; fuses with adjacent same-tier walls${auraHint}${dismissHint}`;
   }
   const traitStr = def.traitLabel ? ` — ${def.traitLabel}: ${def.traitDesc}` : "";
   if (levelMode === "battle" && u.state === "attack" && u.fullDmg && u.dmg < u.fullDmg) {
@@ -2765,6 +2772,16 @@ async function playSteps(steps, preSnapshot, kind = "board") {
       }
       const fuseLabel = step.upgraded === false ? `WALL ${step.hp}!` : `WALL ${wallTierLabel(step.wallTier)}!`;
       spawnCallout($("player-grid"), step.r, step.c, fuseLabel, "blue");
+      if (step.fortifiedCells?.length) {
+        step.fortifiedCells.forEach((fc) => {
+          const nEl = getCellEl($("player-grid"), fc.r, fc.c)?.querySelector(".unit");
+          if (nEl && !prefersReducedMotion()) {
+            triggerClassPulse(nEl, "vfx-wall-glow", 380);
+            triggerClassPulse(nEl.querySelector(".badge"), "anim-badge-bulge", 240);
+          }
+          spawnCallout($("player-grid"), fc.r, fc.c, "+2 HP", "green");
+        });
+      }
       setToast(step.text);
       logEvent(step.text);
       await delay(300, myRunId);
