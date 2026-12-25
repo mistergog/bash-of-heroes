@@ -28,6 +28,7 @@
         <option value="tactical">Style: Heroic Tactical</option>
         <option value="storybook">Style: Illustrated Storybook</option>
         <option value="pixel">Style: 16-Bit Pixel Art</option>
+        <option value="chiaroscuro">Style: Chiaroscuro</option>
       </select>
       <button id="btn-theme-toggle" class="btn btn-theme" title="Toggle light or dark mode" aria-label="Toggle light or dark mode">🌙 Dark</button>
       <div class="audio-controls" role="group" aria-label="Audio controls">
@@ -36,6 +37,10 @@
         <input id="volume-slider" class="volume-slider" type="range" min="0" max="100" step="1" value="40" title="Volume: 40%" aria-label="Volume" />
       </div>
       <button id="btn-speed" class="btn" title="Toggle animation speed">Speed: Normal</button>
+      <div class="drawer-toggles" role="group" aria-label="Info drawers">
+        <button id="btn-toggle-log" class="btn btn-hud-toggle" title="Toggle Battle Log" aria-pressed="false" aria-controls="info-drawer">📜 Log</button>
+        <button id="btn-toggle-rules" class="btn btn-hud-toggle" title="Toggle Tactical Rules &amp; Unit Traits" aria-pressed="false" aria-controls="info-drawer">📖 Rules</button>
+      </div>
       <button id="btn-import" class="btn">Import Link</button>
       <button id="btn-share" class="btn btn-accent">Share Puzzle</button>
       <button id="btn-feedback" class="btn btn-feedback" title="Report a bug or idea on GitHub">Report Issue</button>
@@ -43,77 +48,53 @@
   </header>
 
   <main class="workspace">
-    <!-- LEFT PANEL: Controls (Play) or Palette (Edit) -->
-    <aside class="panel panel-left">
-      <div id="play-controls">
-        <div class="panel-section">
+    <!-- LEFT HUD RAIL: Integrated Command HUD (Play) or Palette (Edit) -->
+    <aside class="panel panel-left hud-rail" aria-label="Command HUD">
+      <div id="play-controls" class="hud-stack">
+        <div id="hero-xp-card" class="hero-xp-card">
+          <div class="hero-xp-top">
+            <button id="hero-level-badge" class="hero-level-badge" type="button" title="Click to inspect Hero Level army bonuses">⭐ Lv. 1</button>
+            <span id="hero-cap-text" class="hero-cap-text">Cap: 20/48</span>
+            <span id="hero-xp-text" class="hero-xp-text">0/100 XP</span>
+          </div>
+          <div id="hero-xp-bar" class="hero-xp-bar" role="progressbar" aria-label="Hero XP Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <div id="hero-xp-fill" class="hero-xp-fill" style="width:0%"></div>
+          </div>
+        </div>
+
+        <div class="hud-section">
           <div class="label-row">
-            <label class="field-label" for="puzzle-select">Level</label>
+            <label class="field-label" for="puzzle-select">Stage</label>
             <span id="progress-pill" class="progress-pill">0/39 Cleared</span>
           </div>
-          <select id="puzzle-select" class="input"></select>
+          <select id="puzzle-select" class="input hud-select"></select>
           <p id="puzzle-meta" class="meta-text"></p>
         </div>
 
-        <div id="artifact-section" class="panel-section hidden">
-          <label class="field-label" for="artifact-select">Battle Artifact</label>
-          <select id="artifact-select" class="input"></select>
-          <p id="artifact-desc" class="meta-text artifact-desc"></p>
-        </div>
-
-        <div id="hero-spell-section" class="panel-section hidden">
-          <label class="field-label" for="hero-spell-select">Hero Spell (100 MP)</label>
-          <select id="hero-spell-select" class="input"></select>
-          <p id="hero-spell-desc" class="meta-text artifact-desc"></p>
-          <button id="btn-cast-spell" class="btn btn-spell" disabled>⚡ Solar Smite (0/100 MP)</button>
-        </div>
-
-        <details id="loadout-section" class="panel-section loadout-drawer hidden">
-          <summary class="field-label loadout-summary">Army Loadout (Turn 1)</summary>
-          <div class="loadout-grid">
-            <div class="loadout-row">
-              <span class="loadout-dot dot-r" title="Crimson">R</span>
-              <select id="loadout-elite-r" class="input input-compact" aria-label="Red Elite"></select>
-              <select id="loadout-champ-r" class="input input-compact" aria-label="Red Champion"></select>
-            </div>
-            <div class="loadout-row">
-              <span class="loadout-dot dot-b" title="Cobalt">B</span>
-              <select id="loadout-elite-b" class="input input-compact" aria-label="Blue Elite"></select>
-              <select id="loadout-champ-b" class="input input-compact" aria-label="Blue Champion"></select>
-            </div>
-            <div class="loadout-row">
-              <span class="loadout-dot dot-g" title="Emerald">G</span>
-              <select id="loadout-elite-g" class="input input-compact" aria-label="Green Elite"></select>
-              <select id="loadout-champ-g" class="input input-compact" aria-label="Green Champion"></select>
-            </div>
-          </div>
-          <p id="loadout-hint" class="meta-text artifact-desc">Swap South Elites &amp; Champions before Turn 1 move 1.</p>
-        </details>
-
-        <div id="stats-card" class="stats-card">
+        <div id="stats-card" class="stats-card hud-counters">
           <div id="turn-stat" class="stat hidden">
             <span class="stat-label">Turn</span>
             <span id="turn-display" class="stat-value">1</span>
           </div>
-          <div class="stat">
-            <span class="stat-label">Moves Left</span>
+          <div class="stat stat-moves">
+            <span class="stat-label">Moves</span>
             <span id="moves-display" class="stat-value">2</span>
           </div>
-          <div class="stat">
+          <div class="stat stat-enemies">
             <span class="stat-label">Enemies</span>
             <span id="enemies-display" class="stat-value">0</span>
           </div>
         </div>
 
-        <div class="action-stack">
-          <button id="btn-dismiss-mode" class="btn btn-toggle" aria-pressed="false">Dismiss Mode: OFF</button>
+        <div class="action-stack hud-commands">
+          <button id="btn-launch" class="btn btn-launch">Launch Attack!</button>
           <button id="btn-reinforce" class="btn btn-reinforce hidden">Call Reinforcements (1 Move)</button>
           <div id="reserves-display" class="reserves-pill hidden" aria-live="polite">Reserves: ∞ Core · 4 Elites · 2 Champs</div>
+          <button id="btn-dismiss-mode" class="btn btn-toggle btn-hud-sub" aria-pressed="false">Dismiss Mode: OFF</button>
           <div class="btn-row">
-            <button id="btn-undo" class="btn">Undo</button>
-            <button id="btn-reset" class="btn">Reset</button>
+            <button id="btn-undo" class="btn btn-hud-sub">↩ Undo</button>
+            <button id="btn-reset" class="btn btn-hud-sub">↻ Reset</button>
           </div>
-          <button id="btn-launch" class="btn btn-launch">Launch Attack!</button>
         </div>
 
         <div id="victory-banner" class="banner banner-victory hidden" role="status" aria-live="polite">
@@ -124,6 +105,43 @@
         <div id="test-banner" class="banner hidden">
           <span>Testing Custom Draft</span>
           <button id="btn-return-edit" class="btn btn-small">Return to Editor</button>
+        </div>
+
+        <div class="hud-gear-group">
+          <div id="hero-spell-section" class="hud-gear-card hidden">
+            <label class="field-label" for="hero-spell-select">⚡ Hero Spell (100 MP)</label>
+            <select id="hero-spell-select" class="input input-compact"></select>
+            <p id="hero-spell-desc" class="meta-text artifact-desc"></p>
+            <button id="btn-cast-spell" class="btn btn-spell" disabled>⚡ Solar Smite (0/100 MP)</button>
+          </div>
+
+          <div id="artifact-section" class="hud-gear-card hidden">
+            <label class="field-label" for="artifact-select">🏺 Battle Artifact</label>
+            <select id="artifact-select" class="input input-compact"></select>
+            <p id="artifact-desc" class="meta-text artifact-desc"></p>
+          </div>
+
+          <details id="loadout-section" class="hud-gear-card loadout-drawer hidden">
+            <summary class="field-label loadout-summary">⚔️ Army Loadout (Turn 1)</summary>
+            <div class="loadout-grid">
+              <div class="loadout-row">
+                <span class="loadout-dot dot-r" title="Crimson">R</span>
+                <select id="loadout-elite-r" class="input input-compact" aria-label="Red Elite"></select>
+                <select id="loadout-champ-r" class="input input-compact" aria-label="Red Champion"></select>
+              </div>
+              <div class="loadout-row">
+                <span class="loadout-dot dot-b" title="Cobalt">B</span>
+                <select id="loadout-elite-b" class="input input-compact" aria-label="Blue Elite"></select>
+                <select id="loadout-champ-b" class="input input-compact" aria-label="Blue Champion"></select>
+              </div>
+              <div class="loadout-row">
+                <span class="loadout-dot dot-g" title="Emerald">G</span>
+                <select id="loadout-elite-g" class="input input-compact" aria-label="Green Elite"></select>
+                <select id="loadout-champ-g" class="input input-compact" aria-label="Green Champion"></select>
+              </div>
+            </div>
+            <p id="loadout-hint" class="meta-text artifact-desc">Swap South Elites &amp; Champions before Turn 1 move 1.</p>
+          </details>
         </div>
       </div>
 
@@ -247,36 +265,45 @@
       </div>
     </section>
 
-    <!-- RIGHT PANEL: Combat Log & Collapsible Rules -->
-    <aside class="panel panel-right">
-      <div class="panel-section log-section">
+    <!-- SLIDE-OVER INFO DRAWER: Optional Battle Log & Tactical Rules (toggled via topbar) -->
+    <aside id="info-drawer" class="info-drawer" aria-label="Battle Log and Tactical Rules" aria-hidden="true">
+      <div class="drawer-header">
+        <div class="drawer-tabs" role="tablist">
+          <button id="tab-log" class="drawer-tab is-active" role="tab" aria-selected="true" aria-controls="drawer-panel-log">📜 Battle Log</button>
+          <button id="tab-rules" class="drawer-tab" role="tab" aria-selected="false" aria-controls="drawer-panel-rules">📖 Rules &amp; Traits</button>
+        </div>
+        <button id="btn-close-drawer" class="btn btn-audio-icon drawer-close" title="Close drawer (Esc)" aria-label="Close drawer">✕</button>
+      </div>
+
+      <div id="drawer-panel-log" class="drawer-body" role="tabpanel" aria-labelledby="tab-log">
         <div class="section-header">
-          <h2>Battle Log</h2>
-          <button id="btn-clear-log" class="btn-link">Clear</button>
+          <span class="field-label">Recent Events</span>
+          <button id="btn-clear-log" class="btn-link">Clear Log</button>
         </div>
         <ul id="combat-log" class="combat-log"></ul>
       </div>
 
-      <details class="rules-drawer" open>
-        <summary>Tactical Rules &amp; Unit Traits</summary>
-        <ul>
-          <li><strong>Move / Dismiss:</strong> Click a column's back-most idle unit, then click another column. Right-click or long-press an idle unit or wall segment to dismiss it (charging Attack Formations stay locked).</li>
-          <li><strong>Simultaneous Formations &amp; Cascading Wall Fusion:</strong> 3+ horizontal Core units form standardized <strong>12 HP Walls</strong> (sliding to the front), while 3 vertical Core units (or 2/4 Core behind Elites/Champions) lock Attack Formations. Overlapping matches on the same move or dismiss form <strong>simultaneously</strong> (both Wall and Attack/Elite/Champion trigger together for a Chain +1 Move!). Stacking two walls of the <strong>same tier</strong> directly behind each other merges their HP regardless of color—even if damaged—upgrading and cascading automatically when crossing tier thresholds (<code>1–12 HP = I</code>, <code>13–24 = II</code>, <code>25–48 = III</code>), and damaged walls drop back down tiers when knocked below a threshold!</li>
-          <li><strong>Same-Turn Sync Links &amp; Fusion:</strong> In Battle Mode, same-color formations link (+3 DMG, +5 for Link Mastery) when their <strong>remaining charge timers match</strong> (stagger slow Champions with faster Elites/Core to sync launches!). Stacking matching formations fuses them (keeps lower charge timer).</li>
-          <li><strong>Free Delete &amp; Chains:</strong> Dismissing into a formation refunds +1 Move. 2+ formations in one action grant +1 Chain Move.</li>
-          <li><strong>Battle Mode, Army Loadout, Spells &amp; Artifacts:</strong> Formations charge across classic <em>Clash of Heroes</em> timers (<strong>Core 2–3T, Elite 2–4T, Champion 5–6T</strong>) and fire on <strong>End Turn</strong>. Charging formations start at <strong>50% power</strong> (<strong>75%</strong> for Bulwark Paladins) and ramp to <strong>100%</strong> as they charge—striking early weakens or shatters them! On Turn 1, customize your <strong>Army Loadout</strong> (pick 1 Elite &amp; 1 Champion per color), Battle Artifact, and Hero Spell. Idle units show their HP shield badge (<strong>Core 4 HP</strong>, <strong>Elite 12 HP</strong>, <strong>Champion 24 HP</strong>): any struck idle unit dies immediately, absorbing up to its HP pool. Earn <strong>Hero MP (0–100)</strong> from combat damage (<strong>+1 MP/DMG dealt</strong>, <strong>+2 MP/Hero HP taken</strong>).</li>
-          <li><strong>Call Reinforcements (1 Move):</strong> In Battle Mode, refill open rear slots strictly up to the <strong>24-tile Army Cap</strong> (zero overshoot) from an infinite Core pool and finite Elite &amp; Champion reserves (default 6 Elites, 3 Champs; max 3 Elites &amp; 1 Champion active on board, and at most 1 specialty unit added per call). Spawns draw from your active Army Loadout and never auto-trigger accidental formations.</li>
-          <li><strong>Skirmish Mode (North Shadow Dominion AI):</strong> In Skirmish levels (31–32, 38–39) or AI-enabled drafts, the North AI commands the <strong>Shadow Dominion</strong> faction (Crimson Imp, Bone Archer, Plague Ghoul, Flame Fiend, Vampire Lord, Blight Necromancer, Pit Fiend, Bone Dragon, Death Knight &amp; Tier I–III Dark Walls) with synchronized linking, artifacts, and 100 MP Hero Spells. Defeat the Enemy Hero (0 HP) to win!</li>
-        </ul>
-        <div class="traits-legend">
-          <strong>South Vanguard Units:</strong>
-          <div><b>Core:</b> R Guard (12/3T Heavy) · B Archer (9/2T ½-Cover Indirect) · G Lancer (10/2T +5 Link)</div>
-          <div><b>Elites:</b> RE Knight (22/4T 1.5× Walls) / Paladin (24/3T 75% Bulwark) · BE Mage (18/3T Snipe +1⏳) / Priestess (16/3T +3 HP/T) · GE Griffin (16/2T Swift) / Stag (20/3T Wall Leap)</div>
-          <div><b>Champs:</b> RC Dragon (56/5T Splash) / Swordmaster (60/5T Cleave) · BC Archangel (48/6T +10 HP) / Phoenix (52/5T +5 Allies) · GC Treant (48/5T +5 Walls) / Unicorn (50/5T Adj -35%)</div>
-          <strong>North Shadow Dominion:</strong>
-          <div><b>Core:</b> Imp (10/2T -8 MP) · Bone Archer (9/2T ½ Cover) · Ghoul (12/3T +5 Link) · <b>Elites:</b> Fiend (24/4T Adj Splash) · Vampire (20/3T 40% Lifesteal) · Necro (16/2T +1⏳) · <b>Champs:</b> Pit Fiend (60/5T Splash) · Bone Dragon (52/5T Devour +6) · Death Knight (50/5T Drain -2/T)</div>
+      <div id="drawer-panel-rules" class="drawer-body hidden" role="tabpanel" aria-labelledby="tab-rules">
+        <div class="rules-content">
+          <ul>
+            <li><strong>Move / Dismiss:</strong> Click a column's back-most idle unit, then click another column. Right-click or long-press an idle unit or wall segment to dismiss it (charging Attack Formations stay locked).</li>
+            <li><strong>Simultaneous Formations &amp; Cascading Wall Fusion:</strong> 3+ horizontal Core units form standardized <strong>12 HP Walls</strong> (sliding to the front), while 3 vertical Core units (or 2/4 Core behind Elites/Champions) lock Attack Formations. Overlapping matches on the same move or dismiss form <strong>simultaneously</strong> (both Wall and Attack/Elite/Champion trigger together for a Chain +1 Move!). Stacking two walls of the <strong>same tier</strong> directly behind each other merges their HP regardless of color—even if damaged—upgrading and cascading automatically when crossing tier thresholds (<code>1–12 HP = I</code>, <code>13–24 = II</code>, <code>25–48 = III</code>), and damaged walls drop back down tiers when knocked below a threshold!</li>
+            <li><strong>Same-Turn Sync Links &amp; Fusion:</strong> In Battle Mode, same-color formations link (+3 DMG, +5 for Link Mastery) when their <strong>remaining charge timers match</strong> (stagger slow Champions with faster Elites/Core to sync launches!). Stacking matching formations fuses them (keeps lower charge timer).</li>
+            <li><strong>Free Delete &amp; Chains:</strong> Dismissing into a formation refunds +1 Move. 2+ formations in one action grant +1 Chain Move.</li>
+            <li><strong>Battle Mode, Army Loadout, Spells &amp; Artifacts:</strong> Formations charge across classic <em>Clash of Heroes</em> timers (<strong>Core 2–3T, Elite 2–4T, Champion 5–6T</strong>) and fire on <strong>End Turn</strong>. Charging formations start at <strong>50% power</strong> (<strong>75%</strong> for Bulwark Paladins) and ramp to <strong>100%</strong> as they charge—striking early weakens or shatters them! On Turn 1, customize your <strong>Army Loadout</strong> (pick 1 Elite &amp; 1 Champion per color), Battle Artifact, and Hero Spell. Idle units show their HP shield badge (<strong>Core 4 HP</strong>, <strong>Elite 12 HP</strong>, <strong>Champion 24 HP</strong>): any struck idle unit dies immediately, absorbing up to its HP pool. Earn <strong>Hero MP (0–100)</strong> from combat damage (<strong>+1 MP/DMG dealt</strong>, <strong>+2 MP/Hero HP taken</strong>).</li>
+            <li><strong>Hero Level (Lv. 1 → Lv. 10) &amp; Call Reinforcements (1 Move):</strong> Clearing levels and Skirmishes earns <strong>Hero XP</strong>, raising your Battle Mode <strong>Army Cap</strong> from <strong>20 tiles at Lv. 1</strong> by +2/level up to <strong>38 tiles at Lv. 10</strong> (leaving 10 of 48 squares open at endgame), scaling your Elite &amp; Champion reserves (<code>6E/2C → 10E/5C</code>), and unlocking <strong>4 active Elites at Lv. 6</strong> and <strong>2 active Champions at Lv. 8</strong>. Spawns draw from your active Army Loadout and never auto-trigger accidental formations.</li>
+            <li><strong>Skirmish Mode (North Shadow Dominion AI):</strong> In Skirmish levels (31–32, 38–39) or AI-enabled drafts, the North AI commands the <strong>Shadow Dominion</strong> faction (Crimson Imp, Bone Archer, Plague Ghoul, Flame Fiend, Vampire Lord, Blight Necromancer, Pit Fiend, Bone Dragon, Death Knight &amp; Tier I–III Dark Walls) with synchronized linking, artifacts, and 100 MP Hero Spells. Defeat the Enemy Hero (0 HP) to win!</li>
+          </ul>
+          <div class="traits-legend">
+            <strong>South Vanguard Units:</strong>
+            <div><b>Core:</b> R Guard (12/3T Heavy) · B Archer (9/2T ½-Cover Indirect) · G Lancer (10/2T +5 Link)</div>
+            <div><b>Elites:</b> RE Knight (22/4T 1.5× Walls) / Paladin (24/3T 75% Bulwark) · BE Mage (18/3T Snipe +1⏳) / Priestess (16/3T +3 HP/T) · GE Griffin (16/2T Swift) / Stag (20/3T Wall Leap)</div>
+            <div><b>Champs:</b> RC Dragon (56/5T Splash) / Swordmaster (60/5T Cleave) · BC Archangel (48/6T +10 HP) / Phoenix (52/5T +5 Allies) · GC Treant (48/5T +5 Walls) / Unicorn (50/5T Adj -35%)</div>
+            <strong>North Shadow Dominion:</strong>
+            <div><b>Core:</b> Imp (10/2T -8 MP) · Bone Archer (9/2T ½ Cover) · Ghoul (12/3T +5 Link) · <b>Elites:</b> Fiend (24/4T Adj Splash) · Vampire (20/3T 40% Lifesteal) · Necro (16/2T +1⏳) · <b>Champs:</b> Pit Fiend (60/5T Splash) · Bone Dragon (52/5T Devour +6) · Death Knight (50/5T Drain -2/T)</div>
+          </div>
         </div>
-      </details>
+      </div>
     </aside>
   </main>
 

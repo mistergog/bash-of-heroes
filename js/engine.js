@@ -1273,6 +1273,8 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
       const lanes = u.w === 2 ? [c, c + 1] : [c];
       let totalHeroDmg = 0;
       let totalDmgDealt = splashDmgDealt;
+      let wallDmgDealt = 0;
+      let enemyComebackMp = 0;
       let snipedCount = 0;
       let brokeWallBonus = false;
       let arcedWall = false;
@@ -1357,10 +1359,12 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
             if (boosted >= enemy.hp) {
               const cost = Math.ceil(enemy.hp / 1.5);
               totalDmgDealt += enemy.hp;
+              wallDmgDealt += enemy.hp;
               applyEnemyDamage(state.enemy, er, lane, enemy.hp, { battleMode: state.mode === "battle" });
               remainingDmg = Math.max(0, remainingDmg - cost);
             } else {
               totalDmgDealt += boosted;
+              wallDmgDealt += boosted;
               applyEnemyDamage(state.enemy, er, lane, boosted, { battleMode: state.mode === "battle" });
               remainingDmg = 0;
             }
@@ -1369,6 +1373,7 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
 
           const { dealt, killed, shatteredIdle } = applyEnemyDamage(state.enemy, er, lane, remainingDmg, { battleMode: state.mode === "battle" });
           totalDmgDealt += dealt;
+          if (targetIsWall) wallDmgDealt += dealt;
           remainingDmg = Math.max(0, remainingDmg - dealt);
           if (shatteredIdle && trait === "soul_devour") {
             devouredCount++;
@@ -1405,7 +1410,7 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
             totalHeroDmg += remainingDmg;
             totalDmgDealt += remainingDmg;
             state.enemyHp = Math.max(0, (state.enemyHp ?? 50) - remainingDmg);
-            if (state.aiEnabled) addEnemyMp(state, remainingDmg * 2);
+            if (state.aiEnabled) enemyComebackMp += addEnemyMp(state, remainingDmg * 2);
             if (!laneFirstHit) laneFirstHit = { r: 0, c: lane, isHero: true };
           }
         }
@@ -1417,6 +1422,9 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
         const mpEarned = addPlayerMp(state, totalDmgDealt);
         if (mpEarned > 0) traitNotes.push(`+${mpEarned} MP`);
       }
+      if (state.aiEnabled && enemyComebackMp > 0) {
+        traitNotes.push(`AI +${enemyComebackMp} MP`);
+      }
 
       if (state.mode === "battle" && trait === "mana_siphon" && totalDmgDealt > 0) {
         const stolen = Math.min(state.enemyMp ?? 0, 8);
@@ -1427,8 +1435,9 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
         }
       }
 
-      if (state.mode === "battle" && trait === "lifesteal" && totalDmgDealt > 0) {
-        const drainAmt = Math.max(2, Math.round(totalDmgDealt * 0.4));
+      const livingDmgDealt = Math.max(0, totalDmgDealt - wallDmgDealt);
+      if (state.mode === "battle" && trait === "lifesteal" && livingDmgDealt > 0) {
+        const drainAmt = Math.max(2, Math.round(livingDmgDealt * 0.4));
         const before = state.playerHp ?? 50;
         const maxHp = state.playerMaxHp ?? before;
         state.playerHp = Math.min(maxHp, before + drainAmt);
@@ -1504,6 +1513,7 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null, opts = {}) 
   const { isIndirect = false, isCoreArcher = false, isShieldbreaker = false, isArcaneSnipe = false, isSoulDevour = false } = opts;
   let rem = atk;
   let totalDmgDealt = 0;
+  let wallDmgDealt = 0;
   let thornsDealt = 0;
   let wardReduced = 0;
   let mpGained = 0;
@@ -1560,10 +1570,12 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null, opts = {}) 
         if (boosted >= target.hp) {
           const cost = Math.ceil(target.hp / 1.5);
           totalDmgDealt += target.hp;
+          wallDmgDealt += target.hp;
           state.player[pr][col] = null;
           rem = Math.max(0, rem - cost);
         } else {
           totalDmgDealt += boosted;
+          wallDmgDealt += boosted;
           target.hp -= boosted;
           target.wallTier = computeWallTier(target.hp, target.wallBaseHp || WALL_BASE_HP);
           rem = 0;
@@ -1571,6 +1583,7 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null, opts = {}) 
       } else {
         const dealt = Math.min(target.hp, rem);
         totalDmgDealt += dealt;
+        wallDmgDealt += dealt;
         target.hp -= dealt;
         rem = Math.max(0, rem - dealt);
         if (target.hp <= 0) state.player[pr][col] = null;
@@ -1637,7 +1650,7 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null, opts = {}) 
       mpGained += addPlayerMp(state, heroDmg * 2);
     }
   }
-  return { heroDmg, effectiveAtk, totalDmgDealt, thornsDealt, wardReduced, mpGained, shatteredIdles, devouredCount, impactCells, coverReduced, coverWallCell, heroShieldedByWall };
+  return { heroDmg, effectiveAtk, totalDmgDealt, wallDmgDealt, thornsDealt, wardReduced, mpGained, shatteredIdles, devouredCount, impactCells, coverReduced, coverWallCell, heroShieldedByWall };
 }
 
 function resolveAiVolleys(state, steps) {
@@ -1876,6 +1889,7 @@ function resolveAiVolleys(state, steps) {
 
     let heroDmg = 0;
     let totalAiDmgDealt = aiSplashDmg;
+    let aiWallDmgDealt = 0;
     let totalThorns = 0;
     let totalWard = 0;
     let totalMpGained = 0;
@@ -1900,6 +1914,7 @@ function resolveAiVolleys(state, steps) {
       heroDmg += res.heroDmg;
       effectiveAiAtk += res.effectiveAtk ?? laneAtk;
       totalAiDmgDealt += res.totalDmgDealt || 0;
+      aiWallDmgDealt += res.wallDmgDealt || 0;
       totalThorns += res.thornsDealt;
       totalWard += res.wardReduced;
       totalMpGained += res.mpGained;
@@ -1916,8 +1931,9 @@ function resolveAiVolleys(state, steps) {
     });
 
     // AI Hero MP from combat damage dealt (+1 MP per DMG dealt)
+    let aiMpEarned = 0;
     if (totalAiDmgDealt > 0) {
-      addEnemyMp(state, totalAiDmgDealt);
+      aiMpEarned = addEnemyMp(state, totalAiDmgDealt);
     }
 
     if (trait === "mana_siphon" && totalAiDmgDealt > 0) {
@@ -1929,8 +1945,10 @@ function resolveAiVolleys(state, steps) {
       }
     }
 
-    if (trait === "lifesteal" && totalAiDmgDealt > 0) {
-      const drainAmt = Math.max(2, Math.round(totalAiDmgDealt * 0.4));
+    // Lifesteal only drains living units & Hero HP (walls don't bleed!)
+    const aiLivingDmgDealt = Math.max(0, totalAiDmgDealt - aiWallDmgDealt);
+    if (trait === "lifesteal" && aiLivingDmgDealt > 0) {
+      const drainAmt = Math.max(2, Math.round(aiLivingDmgDealt * 0.4));
       const before = state.enemyHp ?? 50;
       const maxHp = state.enemyMaxHp ?? before;
       state.enemyHp = Math.min(maxHp, before + drainAmt);
@@ -1960,6 +1978,7 @@ function resolveAiVolleys(state, steps) {
     if (totalThorns > 0) perkNotes.push(`Thorns -${totalThorns}`);
     if (totalWard > 0) perkNotes.push(`Ward -${totalWard} ATK`);
     if (totalMpGained > 0) perkNotes.push(`+${totalMpGained} MP`);
+    if (aiMpEarned > 0) perkNotes.push(`AI +${aiMpEarned} MP`);
     const perkText = perkNotes.length ? ` [${perkNotes.join(" · ")}]` : "";
 
     steps.push({
@@ -1979,7 +1998,7 @@ function resolveAiVolleys(state, steps) {
       snapshot: cloneState(state),
       text: heroDmg > 0
         ? `AI ${colLabel} ${def.name} strikes for ${shownAtk} DMG (${heroDmg} to Your Hero)!${perkText}`
-        : `AI ${colLabel} ${def.name} strikes for ${shownAtk} DMG (blocked by your frontline)!${perkText}`
+        : `AI ${colLabel} ${def.name} strikes for ${shownAtk} DMG (absorbed by your frontline)!${perkText}`
     });
 
     if ((state.playerHp ?? 50) <= 0) {
@@ -2119,20 +2138,20 @@ export function endTurn(state, { runAiTurn = null } = {}) {
     return steps;
   }
 
-  // 2. Enemy Phase: Active AI Skirmish vs. Static Enemy Timers
+  // 2. Enemy Phase: Active AI Skirmish (symmetric: AI moves/casts FIRST, then AI volleys tick & fire!)
   if (state.aiEnabled) {
+    if (typeof runAiTurn === "function") {
+      const aiSteps = runAiTurn(state);
+      if (Array.isArray(aiSteps) && aiSteps.length) steps.push(...aiSteps);
+      if (state.outcome) return steps;
+    }
+
     const ended = resolveAiVolleys(state, steps);
     if (ended) return steps;
 
     const aiClean = flipGridRows(state.enemy);
     compactPlayerGrid(aiClean);
     state.enemy = flipGridRows(aiClean);
-
-    if (typeof runAiTurn === "function") {
-      const aiSteps = runAiTurn(state);
-      if (Array.isArray(aiSteps) && aiSteps.length) steps.push(...aiSteps);
-      if (state.outcome) return steps;
-    }
   } else {
     const readyEnemies = [];
     let tickedEnemies = 0;
@@ -2271,8 +2290,28 @@ export function countActiveByTier(grid, tier) {
   return count;
 }
 
+export function applyHeroLevelCaps(state, caps) {
+  if (!state || state.mode !== "battle" || !caps) return state;
+  const tileCap = Math.max(12, Math.min(44, Math.floor(Number(caps.tileCap) || REINFORCE_TILE_TARGET)));
+  state.heroLevel = Math.max(1, Math.min(10, Math.floor(Number(caps.level) || 1)));
+  state.reinforceTileCap = tileCap;
+  state.maxActiveElites = Math.max(1, Math.min(6, Math.floor(Number(caps.maxActiveElites) || MAX_ACTIVE_ELITES)));
+  state.maxActiveChamps = Math.max(1, Math.min(4, Math.floor(Number(caps.maxActiveChamps) || MAX_ACTIVE_CHAMPIONS)));
+  state.reinforceMaxUnits = Math.max(4, Math.min(24, Math.floor(Number(caps.reinforceMaxUnits) || REINFORCE_MAX_UNITS)));
+  state.maxSpecialtyPerCall = Math.max(1, Math.min(3, Math.floor(Number(caps.maxSpecialtyPerCall) || MAX_SPECIALTY_PER_CALL)));
+  if ((state.turn || 1) === 1 && !state.outcome && caps.reserves) {
+    state.reserves = {
+      elites: Math.max(0, Math.floor(Number(caps.reserves.elites) || DEFAULT_RESERVES.elites)),
+      champions: Math.max(0, Math.floor(Number(caps.reserves.champions) || DEFAULT_RESERVES.champions))
+    };
+  }
+  return state;
+}
+
 export function getReinforceSummary(state, grid = state?.player) {
   const tileCap = Math.max(1, state?.reinforceTileCap || REINFORCE_TILE_TARGET);
+  const maxActiveElites = Math.max(1, state?.maxActiveElites || MAX_ACTIVE_ELITES);
+  const maxActiveChamps = Math.max(1, state?.maxActiveChamps || MAX_ACTIVE_CHAMPIONS);
   const occupiedTiles = grid ? countOccupiedTiles(grid) : 0;
   const tilesAvailable = Math.max(0, tileCap - occupiedTiles);
   const activeElites = grid ? countActiveByTier(grid, "elite") : 0;
@@ -2286,9 +2325,9 @@ export function getReinforceSummary(state, grid = state?.player) {
     tileCap,
     tilesAvailable,
     activeElites,
-    maxActiveElites: MAX_ACTIVE_ELITES,
+    maxActiveElites,
     activeChamps,
-    maxActiveChamps: MAX_ACTIVE_CHAMPIONS,
+    maxActiveChamps,
     reserves,
     canReinforce: Boolean(state && grid && canCallReinforcements(state, grid))
   };
@@ -2473,12 +2512,16 @@ export function callReinforcements(state, grid = state.player, opts = {}) {
   };
 
   const tileCap = Math.max(1, state.reinforceTileCap || REINFORCE_TILE_TARGET);
+  const maxActiveElites = Math.max(1, state.maxActiveElites || MAX_ACTIVE_ELITES);
+  const maxActiveChamps = Math.max(1, state.maxActiveChamps || MAX_ACTIVE_CHAMPIONS);
+  const maxUnitsPerCall = Math.max(1, state.reinforceMaxUnits || REINFORCE_MAX_UNITS);
+  const maxSpecialtyPerCall = Math.max(1, state.maxSpecialtyPerCall || MAX_SPECIALTY_PER_CALL);
   const startOccupied = countOccupiedTiles(workGrid);
 
   if (
     guaranteeElite &&
     workReserves.elites > 0 &&
-    countActiveByTier(workGrid, "elite") < MAX_ACTIVE_ELITES &&
+    countActiveByTier(workGrid, "elite") < maxActiveElites &&
     countOccupiedTiles(workGrid) + 2 <= Math.max(tileCap, ROWS * COLS)
   ) {
     if (tryPlaceTier("elite")) {
@@ -2486,7 +2529,7 @@ export function callReinforcements(state, grid = state.player, opts = {}) {
     }
   }
 
-  while (spawnedUids.length < REINFORCE_MAX_UNITS && countOccupiedTiles(workGrid) < tileCap) {
+  while (spawnedUids.length < maxUnitsPerCall && countOccupiedTiles(workGrid) < tileCap) {
     const tilesLeft = tileCap - countOccupiedTiles(workGrid);
     const specialtySpawned = counts.elite + counts.champion;
     const roll = nextRng(state);
@@ -2495,9 +2538,9 @@ export function callReinforcements(state, grid = state.player, opts = {}) {
     if (
       roll < 0.08 &&
       tilesLeft >= 4 &&
-      specialtySpawned < MAX_SPECIALTY_PER_CALL &&
+      specialtySpawned < maxSpecialtyPerCall &&
       workReserves.champions > 0 &&
-      countActiveByTier(workGrid, "champion") < MAX_ACTIVE_CHAMPIONS
+      countActiveByTier(workGrid, "champion") < maxActiveChamps
     ) {
       placed = tryPlaceTier("champion");
       if (placed) workReserves.champions -= 1;
@@ -2506,9 +2549,9 @@ export function callReinforcements(state, grid = state.player, opts = {}) {
       !placed &&
       roll < 0.24 &&
       tilesLeft >= 2 &&
-      specialtySpawned < MAX_SPECIALTY_PER_CALL &&
+      specialtySpawned < maxSpecialtyPerCall &&
       workReserves.elites > 0 &&
-      countActiveByTier(workGrid, "elite") < MAX_ACTIVE_ELITES
+      countActiveByTier(workGrid, "elite") < maxActiveElites
     ) {
       placed = tryPlaceTier("elite");
       if (placed) workReserves.elites -= 1;

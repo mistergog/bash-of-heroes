@@ -1,13 +1,17 @@
 import { UNIT_TYPES, WALL_SVG, WALL_TIER2_SVG, WALL_TIER3_SVG, ARTIFACTS, HERO_SPELLS, FACTIONS, normalizeLoadout } from "./units.js";
 import {
   COLS, ROWS, IDLE_UNIT_HP, DEFAULT_RESERVES, createEmptyGrid, cloneState, normalizeState,
-  setBattleArtifact, setHeroSpell, setPlayerLoadout,
+  setBattleArtifact, setHeroSpell, setPlayerLoadout, applyHeroLevelCaps,
   placePlayerUnit, placeEnemyUnit, removeUnitByUid, resolveBoard,
   getBackMostIdleUid, findUnitAnchorByUid, findDropRow,
   countEnemies, resolveVolley, endTurn, callReinforcements, canCallReinforcements,
   isFreeReinforceAvailable, getReinforceSummary, canCastHeroSpell, castHeroSpell,
   flipGridRows, createSkirmishGrid
 } from "./engine.js";
+import {
+  getHeroProgressInfo, getLevelXpReward, computeRetroactiveXp,
+  loadHeroXp, saveHeroXp, XP_STORAGE_KEY
+} from "./progression.js";
 import { runAiTurn } from "./ai.js";
 import { encodePuzzle, decodePuzzle } from "./serializer.js";
 import * as sfx from "./sfx.js";
@@ -664,12 +668,74 @@ function refreshProgressUI() {
 }
 
 function markLevelCompleted(idx) {
-  if (idx === null || idx < 0 || idx >= STARTER_PUZZLES.length) return;
+  if (idx === null || idx < 0 || idx >= STARTER_PUZZLES.length) return false;
   const slug = STARTER_SLUGS[idx];
   if (!completedLevels.has(slug)) {
     completedLevels.add(slug);
     saveCompletedLevels();
     refreshProgressUI();
+    return true;
+  }
+  return false;
+}
+
+let heroXp = (() => {
+  let hasSavedXp = false;
+  try { hasSavedXp = localStorage.getItem(XP_STORAGE_KEY) != null; } catch {}
+  if (hasSavedXp) return loadHeroXp(0);
+  const retro = computeRetroactiveXp(STARTER_PUZZLES, STARTER_SLUGS, completedLevels);
+  if (retro > 0) saveHeroXp(retro);
+  return retro;
+})();
+let lastVictoryXpNote = "";
+
+function refreshHeroXpUI() {
+  const info = getHeroProgressInfo(heroXp);
+  const badge = $("hero-level-badge");
+  const capEl = $("hero-cap-text");
+  const xpEl = $("hero-xp-text");
+  const fillEl = $("hero-xp-fill");
+  const barEl = $("hero-xp-bar");
+  const card = $("hero-xp-card");
+
+  if (badge) badge.textContent = `⭐ Lv. ${info.level}`;
+  if (capEl) capEl.textContent = `Cap: ${info.caps.tileCap}/48`;
+  if (xpEl) {
+    xpEl.textContent = info.isMax
+      ? `MAX (${info.xp} XP)`
+      : `${info.xpIntoLevel}/${info.xpNeededForNext} XP`;
+  }
+  if (fillEl) fillEl.style.width = `${info.pct}%`;
+  if (barEl) {
+    barEl.setAttribute?.("aria-valuemax", String(info.isMax ? 100 : info.xpNeededForNext));
+    barEl.setAttribute?.("aria-valuenow", String(info.isMax ? 100 : info.xpIntoLevel));
+  }
+  if (card) {
+    const curDesc = `Lv. ${info.level}: ${info.caps.tileCap}/48 tile Army Cap · ${info.caps.reserves.elites} Elites (max ${info.caps.maxActiveElites} active) · ${info.caps.reserves.champions} Champs (max ${info.caps.maxActiveChamps} active)`;
+    const nextDesc = info.nextCaps
+      ? ` | Next Lv. ${info.nextCaps.level}: ${info.nextCaps.tileCap}/48 cap (${info.nextXp - info.xp} XP to go)`
+      : " | Max Hero Level reached!";
+    card.title = `${curDesc}${nextDesc}`;
+  }
+}
+
+function handleLevelVictory(starterIdx, levelState) {
+  const isFirstClear = markLevelCompleted(starterIdx);
+  const before = getHeroProgressInfo(heroXp);
+  const gain = getLevelXpReward(levelState, { isFirstClear });
+  heroXp += gain;
+  saveHeroXp(heroXp);
+  const after = getHeroProgressInfo(heroXp);
+  refreshHeroXpUI();
+
+  if (after.level > before.level) {
+    lastVictoryXpNote = `+${gain} XP · LEVEL UP! Lv. ${after.level} (${after.caps.tileCap}/48 Cap)`;
+    sfx.playBonus();
+    triggerClassPulse($("hero-xp-card"), "level-up-flash", 780);
+    logEvent(`⭐ LEVEL UP! Hero reached Lv. ${after.level}! Battle Army Cap is now ${after.caps.tileCap}/48 tiles (${after.caps.reserves.elites} Elites, ${after.caps.reserves.champions} Champs).`);
+  } else {
+    lastVictoryXpNote = `+${gain} XP`;
+    logEvent(`Earned +${gain} Hero XP (${after.isMax ? `MAX Lv. ${after.level}` : `${after.xpIntoLevel}/${after.xpNeededForNext} toward Lv. ${after.level + 1}`}).`);
   }
 }
 
@@ -1021,9 +1087,12 @@ function render(snapshot = state) {
     victoryBanner.classList.toggle("hidden", !isVictory);
     if (nextLevelBtn) nextLevelBtn.classList.toggle("hidden", !hasNext);
     if (victoryLabel) {
-      victoryLabel.textContent = (isVictory && !hasNext && activeStarterIndex === STARTER_PUZZLES.length - 1)
+      const baseWin = (isVictory && !hasNext && activeStarterIndex === STARTER_PUZZLES.length - 1)
         ? "🏆 Victory! All levels complete!"
         : "🏆 Victory!";
+      victoryLabel.textContent = (isVictory && lastVictoryXpNote)
+        ? `${baseWin} (${lastVictoryXpNote})`
+        : baseWin;
     }
   }
 
@@ -2304,7 +2373,7 @@ async function playSteps(steps, preSnapshot, kind = "board") {
       });
     } else if (step.type === "victory") {
       sfx.playVictory();
-      markLevelCompleted(activeStarterIndex);
+      handleLevelVictory(activeStarterIndex, state);
     } else if (step.type === "defeat") {
       sfx.playDefeat();
     }
@@ -2578,6 +2647,13 @@ function init() {
     sel.appendChild(opt);
   });
   refreshProgressUI();
+  refreshHeroXpUI();
+
+  $("hero-level-badge")?.addEventListener("click", () => {
+    const info = getHeroProgressInfo(heroXp);
+    const msg = `Hero Lv. ${info.level}: ${info.caps.tileCap}/48 tile Army Cap · ${info.caps.reserves.elites} Elites (max ${info.caps.maxActiveElites} active) · ${info.caps.reserves.champions} Champs (max ${info.caps.maxActiveChamps} active)`;
+    setToast(msg);
+  });
 
   // Populate Battle Artifact selectors
   [$("artifact-select"), $("edit-artifact")].forEach((aSel) => {
@@ -2704,10 +2780,49 @@ function init() {
     await playSteps(steps, preSnapshot, "combat");
   });
 
+  const drawerEl = $("info-drawer");
+  const btnToggleLog = $("btn-toggle-log");
+  const btnToggleRules = $("btn-toggle-rules");
+  const tabLog = $("tab-log");
+  const tabRules = $("tab-rules");
+  const panelLog = $("drawer-panel-log");
+  const panelRules = $("drawer-panel-rules");
+  let activeDrawerTab = null; // null | "log" | "rules"
+
+  const syncDrawerUI = () => {
+    const isOpen = activeDrawerTab !== null;
+    drawerEl?.classList.toggle("is-open", isOpen);
+    drawerEl?.setAttribute?.("aria-hidden", String(!isOpen));
+    btnToggleLog?.classList.toggle("is-active", activeDrawerTab === "log");
+    btnToggleLog?.setAttribute?.("aria-pressed", String(activeDrawerTab === "log"));
+    btnToggleRules?.classList.toggle("is-active", activeDrawerTab === "rules");
+    btnToggleRules?.setAttribute?.("aria-pressed", String(activeDrawerTab === "rules"));
+    tabLog?.classList.toggle("is-active", activeDrawerTab !== "rules");
+    tabLog?.setAttribute?.("aria-selected", String(activeDrawerTab !== "rules"));
+    tabRules?.classList.toggle("is-active", activeDrawerTab === "rules");
+    tabRules?.setAttribute?.("aria-selected", String(activeDrawerTab === "rules"));
+    panelLog?.classList.toggle("hidden", activeDrawerTab === "rules");
+    panelRules?.classList.toggle("hidden", activeDrawerTab !== "rules");
+  };
+
+  const toggleDrawerTab = (tab) => {
+    activeDrawerTab = activeDrawerTab === tab ? null : tab;
+    syncDrawerUI();
+  };
+
+  btnToggleLog?.addEventListener("click", () => toggleDrawerTab("log"));
+  btnToggleRules?.addEventListener("click", () => toggleDrawerTab("rules"));
+  tabLog?.addEventListener("click", () => { activeDrawerTab = "log"; syncDrawerUI(); });
+  tabRules?.addEventListener("click", () => { activeDrawerTab = "rules"; syncDrawerUI(); });
+  $("btn-close-drawer")?.addEventListener("click", () => { activeDrawerTab = null; syncDrawerUI(); });
+
   attachGridEvents($("player-grid"), false);
   attachGridEvents($("enemy-grid"), true);
   document.addEventListener?.("keydown", (e) => {
-    if (e.key === "Escape" && isAimingSpell) cancelSpellAim();
+    if (e.key === "Escape") {
+      if (isAimingSpell) cancelSpellAim();
+      else if (activeDrawerTab !== null) { activeDrawerTab = null; syncDrawerUI(); }
+    }
   });
   sel.addEventListener("change", () => {
     const idx = Number(sel.value);
@@ -2765,7 +2880,7 @@ function init() {
   const styleSel = $("style-select");
   const validStyles = styleSel?.options?.length
     ? Array.from(styleSel.options, (o) => o.value)
-    : ["classic", "wood", "tactical", "storybook", "pixel"];
+    : ["classic", "wood", "tactical", "storybook", "pixel", "chiaroscuro"];
   try {
     const saved = localStorage.getItem(STYLE_STORAGE_KEY);
     if (saved && validStyles.includes(saved)) artStyle = saved;
@@ -2943,7 +3058,7 @@ function init() {
     if (remaining === 0) {
       state.outcome = "victory";
       sfx.playVictory();
-      markLevelCompleted(activeStarterIndex);
+      handleLevelVictory(activeStarterIndex, state);
       render(state);
     }
     const msg = remaining === 0 ? "VICTORY! All enemies cleared!" : `${remaining} enemies left. Try Reset!`;
@@ -3116,7 +3231,11 @@ function setMode(next) {
 function loadPuzzle(puzzle, starterIdx = null) {
   cancelActiveAnimations();
   activeStarterIndex = starterIdx;
+  lastVictoryXpNote = "";
   currentPuzzle = normalizeState(puzzle);
+  if (currentPuzzle.mode === "battle") {
+    applyHeroLevelCaps(currentPuzzle, getHeroProgressInfo(heroXp).caps);
+  }
   state = cloneState(currentPuzzle);
   history = [];
   selectedUid = null;
