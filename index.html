@@ -25,37 +25,59 @@
       </div>
 
       <div class="topbar-stage" role="group" aria-label="Stage selector">
-        <select id="puzzle-select" class="input topbar-stage-select" aria-label="Select stage"></select>
-        <span id="progress-pill" class="progress-pill">0/54 Cleared</span>
+        <button id="btn-campaign-map" class="btn btn-campaign-map" type="button" title="Browse all 54 stages by Act (M)">
+          <span aria-hidden="true">🗺️</span>
+          <span id="campaign-btn-label" class="campaign-btn-label">1. First Formation</span>
+          <span id="progress-pill" class="progress-pill">0/54 Cleared</span>
+        </button>
+        <select id="puzzle-select" class="sr-only" aria-label="Select stage"></select>
       </div>
     </div>
 
     <div class="topbar-actions">
-      <select id="style-select" class="btn style-select" title="Switch unit art style" aria-label="Unit art style">
-        <option value="classic">Style: Classic (SVG)</option>
-        <option value="wood">Style: Carved Wood</option>
-        <option value="tactical">Style: Heroic Tactical</option>
-        <option value="storybook">Style: Illustrated Storybook</option>
-        <option value="pixel">Style: 16-Bit Pixel Art</option>
-        <option value="chiaroscuro">Style: Chiaroscuro</option>
-      </select>
-      <button id="btn-theme-toggle" class="btn btn-theme" title="Toggle light or dark mode" aria-label="Toggle light or dark mode">🌙 Dark</button>
-      <div class="audio-controls" role="group" aria-label="Audio controls">
-        <button id="btn-music-toggle" class="btn btn-audio-icon" title="Toggle Music" aria-label="Toggle Music" aria-pressed="true">🎵</button>
-        <button id="btn-sfx-toggle" class="btn btn-audio-icon" title="Toggle SFX" aria-label="Toggle SFX" aria-pressed="true">🔊</button>
-        <input id="volume-slider" class="volume-slider" type="range" min="0" max="100" step="1" value="40" title="Volume: 40%" aria-label="Volume" />
-      </div>
-      <button id="btn-speed" class="btn" title="Toggle animation speed">Speed: Normal</button>
+      <button id="btn-daily-stats" class="btn" title="Daily Challenge &amp; Personal War Record (D)">📅 Daily</button>
+      <button id="btn-gauntlet" class="btn" title="4-Round Roguelike Commander Gauntlet (G)">🏆 Gauntlet</button>
+      <button id="btn-start-pvp" class="btn" title="Start a 2-player Async PvP (Play-by-Link) match">⚔️ PvP</button>
       <div class="drawer-toggles" role="group" aria-label="Info drawers">
         <button id="btn-toggle-log" class="btn btn-hud-toggle" title="Toggle Battle Log" aria-pressed="false" aria-controls="info-drawer">📜 Log</button>
         <button id="btn-toggle-rules" class="btn btn-hud-toggle" title="Toggle Tactical Rules &amp; Unit Traits" aria-pressed="false" aria-controls="info-drawer">📖 Rules</button>
       </div>
-      <button id="btn-daily-stats" class="btn" title="Daily Challenge &amp; Personal War Record (D)">📅 Daily</button>
-      <button id="btn-gauntlet" class="btn" title="4-Round Roguelike Commander Gauntlet (G)">🏆 Gauntlet</button>
-      <button id="btn-start-pvp" class="btn" title="Start a 2-player Async PvP (Play-by-Link) match">⚔️ PvP</button>
-      <button id="btn-import" class="btn">Import</button>
-      <button id="btn-share" class="btn btn-accent">Share</button>
-      <button id="btn-feedback" class="btn btn-feedback" title="Report a bug or idea on GitHub">Issue</button>
+      <div class="topbar-menu-wrap">
+        <button id="btn-topbar-menu" class="btn btn-accent" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="topbar-settings-menu" title="Style, Theme, Audio, Speed, Share &amp; Import">⚙️ Menu</button>
+        <div id="topbar-settings-menu" class="topbar-settings-menu hidden" role="menu" aria-label="Settings and Tools">
+          <div class="tsm-section">
+            <span class="tsm-label">Visual Style &amp; Display</span>
+            <select id="style-select" class="input full-width style-select" title="Switch unit art style" aria-label="Unit art style">
+              <option value="classic">Style: Classic (SVG)</option>
+              <option value="wood">Style: Carved Wood</option>
+              <option value="tactical">Style: Heroic Tactical</option>
+              <option value="storybook">Style: Illustrated Storybook</option>
+              <option value="pixel">Style: 16-Bit Pixel Art</option>
+              <option value="chiaroscuro">Style: Chiaroscuro</option>
+            </select>
+            <div class="tsm-row">
+              <button id="btn-theme-toggle" class="btn btn-theme" title="Toggle light or dark mode" aria-label="Toggle light or dark mode">🌙 Dark</button>
+              <button id="btn-speed" class="btn" title="Toggle animation speed">Speed: Normal</button>
+            </div>
+          </div>
+          <div class="tsm-section">
+            <span class="tsm-label">Audio &amp; Volume</span>
+            <div class="audio-controls tsm-audio" role="group" aria-label="Audio controls">
+              <button id="btn-music-toggle" class="btn btn-audio-icon" title="Toggle Music" aria-label="Toggle Music" aria-pressed="true">🎵</button>
+              <button id="btn-sfx-toggle" class="btn btn-audio-icon" title="Toggle SFX" aria-label="Toggle SFX" aria-pressed="true">🔊</button>
+              <input id="volume-slider" class="volume-slider" type="range" min="0" max="100" step="1" value="40" title="Volume: 40%" aria-label="Volume" />
+            </div>
+          </div>
+          <div class="tsm-section">
+            <span class="tsm-label">Share &amp; Feedback</span>
+            <div class="tsm-row">
+              <button id="btn-share" class="btn btn-accent">🔗 Share</button>
+              <button id="btn-import" class="btn">📥 Import</button>
+              <button id="btn-feedback" class="btn btn-feedback" title="Report a bug or idea on GitHub">🐛 Issue</button>
+            </div>
+          </div>
+        </div>
+      </div>
     </div>
   </header>
 
@@ -290,6 +312,12 @@
             <span id="status-toast" class="status-toast" role="status" aria-live="polite"></span>
           </div>
 
+          <div id="onboarding-coach" class="onboarding-coach hidden" role="status" aria-live="polite">
+            <span id="onboarding-badge" class="onboarding-badge">Step 1 of 3</span>
+            <span id="onboarding-text" class="onboarding-text">Click a column to pick up its back-most idle unit.</span>
+            <button id="btn-onboarding-skip" class="btn btn-small onboarding-skip" type="button">Got it</button>
+          </div>
+
           <div id="enemy-grid" class="grid enemy-grid" role="grid" aria-label="Enemy battlefield"></div>
 
           <div class="battle-line">
@@ -447,8 +475,10 @@
             <span><kbd>S</kbd> Stat View</span>
             <span><kbd>W</kbd> War Room</span>
             <span><kbd>G</kbd> Gauntlet</span>
+            <span><kbd>M</kbd> Stages Map</span>
             <span><kbd>D</kbd> Daily &amp; Record</span>
             <span><kbd>Esc</kbd> Close</span>
+            <button id="btn-replay-tutorial" class="btn btn-small onboarding-replay-btn" type="button">🎓 Replay Stage 1 Tutorial</button>
           </div>
           <div class="traits-legend">
             <strong>Colorblind Suit Shapes:</strong> <b>◆</b> Crimson (Red) · <b>●</b> Cobalt (Blue) · <b>▲</b> Emerald (Green) · <b>▲▲ / ▼▼</b> Charging Attack Group · <b>🔗</b> Same-Turn Linked
@@ -673,6 +703,31 @@
           <button id="btn-daily-play" class="btn btn-outcome-primary" type="button">⚔️ Play Today's Challenge</button>
           <button id="btn-daily-close-footer" class="btn" type="button">Close</button>
         </div>
+      </footer>
+    </div>
+  </div>
+
+  <!-- 5-ACT CAMPAIGN STAGE PICKER MODAL -->
+  <div id="campaign-modal" class="war-room-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="campaign-modal-title">
+    <div class="gauntlet-dialog campaign-dialog">
+      <header class="war-room-header">
+        <div class="war-room-title-wrap">
+          <h2 id="campaign-modal-title">🗺️ Campaign &amp; Arena Stages</h2>
+          <span id="campaign-progress-pill" class="war-room-status-pill">0/54 Cleared</span>
+        </div>
+        <button id="btn-close-campaign" class="btn btn-audio-icon" type="button" title="Close (Esc)" aria-label="Close Stage Picker">✕</button>
+      </header>
+      <div id="campaign-act-tabs" class="campaign-act-tabs" role="tablist" aria-label="Campaign Acts"></div>
+      <div class="gauntlet-body">
+        <div class="campaign-act-header">
+          <h3 id="campaign-act-heading" class="campaign-act-heading">Act I — Fundamentals</h3>
+          <p id="campaign-act-subtitle" class="war-room-hint">Core formations, walls, links, fusion &amp; free deletes</p>
+        </div>
+        <div id="campaign-stages-grid" class="campaign-stages-grid"></div>
+      </div>
+      <footer class="war-room-footer">
+        <span class="war-room-wall-summary">Press M anytime to open the 5-Act Stage Picker.</span>
+        <button id="btn-campaign-close-footer" class="btn" type="button">Close</button>
       </footer>
     </div>
   </div>

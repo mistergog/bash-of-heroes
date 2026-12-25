@@ -1,0 +1,255 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import {
+  COLS, ROWS, IDLE_UNIT_HP,
+  createEmptyGrid, cloneState, normalizeState,
+  placePlayerUnit, placeEnemyUnit, removeUnitByUid,
+  findDropRow, resolveBoard, resolveVolley, endTurn,
+  callReinforcements, countOccupiedTiles, countEnemies, castHeroSpell
+} from "../js/engine.js";
+
+function makePuzzle(overrides = {}) {
+  return normalizeState({
+    title: "Test Puzzle",
+    mode: "puzzle",
+    moves: 3,
+    player: createEmptyGrid(),
+    enemy: createEmptyGrid(),
+    ...overrides
+  });
+}
+
+function makeBattle(overrides = {}) {
+  return normalizeState({
+    title: "Test Battle",
+    mode: "battle",
+    moves: 3,
+    movesPerTurn: 3,
+    playerHp: 50,
+    enemyHp: 50,
+    rngSeed: 12345,
+    player: createEmptyGrid(),
+    enemy: createEmptyGrid(),
+    ...overrides
+  });
+}
+
+describe("Core Engine Invariants", () => {
+  it("enforces compaction priority: Walls -> Attack Formations -> Idle Units", () => {
+    const s = makePuzzle();
+    // Hold Cols 1 and 3 rows 0-3 with non-matching units (avoiding any incidental horizontal B wall)
+    placePlayerUnit(s.player, 0, 1, "R"); placePlayerUnit(s.player, 1, 1, "G"); placePlayerUnit(s.player, 2, 1, "R"); placePlayerUnit(s.player, 3, 1, "G");
+    placePlayerUnit(s.player, 0, 3, "G"); placePlayerUnit(s.player, 1, 3, "R"); placePlayerUnit(s.player, 2, 3, "G"); placePlayerUnit(s.player, 3, 3, "R");
+    // In Col 2: Row 0 idle B, Rows 1-3 vertical R (Attack), Row 4 horizontal G (Wall across Cols 1-3)
+    placePlayerUnit(s.player, 0, 2, "B");
+    placePlayerUnit(s.player, 1, 2, "R");
+    placePlayerUnit(s.player, 2, 2, "R");
+    placePlayerUnit(s.player, 3, 2, "R");
+    placePlayerUnit(s.player, 4, 1, "G");
+    placePlayerUnit(s.player, 4, 2, "G");
+    placePlayerUnit(s.player, 4, 3, "G");
+    resolveBoard(s, "move");
+    // In Col 2: Row 0 MUST be Wall, Rows 1-3 MUST be Attack, Row 4 MUST be idle B
+    assert.equal(s.player[0][2]?.state, "wall");
+    assert.equal(s.player[1][2]?.state, "attack");
+    assert.equal(s.player[2][2]?.state, "attack");
+    assert.equal(s.player[3][2]?.state, "attack");
+    assert.equal(s.player[4][2]?.state, "idle");
+    assert.equal(s.player[4][2]?.typeId, "B");
+  });
+
+  it("respects physical multi-tile blockers during drop/gravity", () => {
+    const s = makePuzzle();
+    // Place 2x2 Champion at Row 2, Cols 2-3 (rows 2..3) with empty Row 0-1 in Col 3 and blocker in Col 2 Row 0
+    placePlayerUnit(s.player, 0, 2, "R");
+    placePlayerUnit(s.player, 2, 2, "RC");
+    // Dropping a 1x1 unit into Col 3 cannot phase through the 2x2 Champion at rows 2-3 -> must stop behind at Row 4
+    const drop = findDropRow(s.player, 3, 1, 1);
+    assert.equal(drop.r, 4);
+  });
+
+  it("detects simultaneous overlapping L/T Wall + Attack formations and awards +1 Chain Move", () => {
+    const s = makePuzzle({ moves: 1 });
+    // Shared corner (0,2): horizontal Wall across Cols 0-2 AND vertical Attack down Col 2 Rows 0-2
+    placePlayerUnit(s.player, 0, 0, "R");
+    placePlayerUnit(s.player, 0, 1, "R");
+    placePlayerUnit(s.player, 0, 2, "R");
+    placePlayerUnit(s.player, 1, 2, "R");
+    placePlayerUnit(s.player, 2, 2, "R");
+    const steps = resolveBoard(s, "move");
+    assert.equal(s.player[0][0]?.state, "wall");
+    assert.equal(s.player[0][1]?.state, "wall");
+    assert.equal(s.player[0][2]?.state, "wall");
+    assert.equal(s.player[1][2]?.state, "attack");
+    assert.ok(steps.some((st) => st.type === "chain"), "Expected +1 Chain Move step");
+    assert.equal(s.moves, 2, "Expected 1 -> 2 moves from Chain bonus");
+  });
+
+  it("standardizes 12 HP walls, merges stacked same-tier walls color-agnostically (with Velerie Fortify Aura), cascades I->II->III, and degrades on damage", () => {
+    const s = makeBattle();
+    // Form Red Wall (Cols 0-2) then Blue Wall directly behind -> merges into Tier II (24 HP + 2 Fortify Aura from Col 1 merge = 26 HP)!
+    placePlayerUnit(s.player, 0, 0, "R");
+    placePlayerUnit(s.player, 0, 1, "R");
+    placePlayerUnit(s.player, 0, 2, "R");
+    resolveBoard(s, "move");
+    assert.equal(s.player[0][0].hp, 12);
+    assert.equal(s.player[0][0].wallTier, 1);
+
+    placePlayerUnit(s.player, 1, 0, "B");
+    placePlayerUnit(s.player, 1, 1, "B");
+    placePlayerUnit(s.player, 1, 2, "B");
+    resolveBoard(s, "move");
+    assert.equal(s.player[0][0].hp, 26, "12 + 12 merge + 2 Velerie Fortify Aura from adjacent Col 1 merge");
+    assert.equal(s.player[0][0].wallTier, 2);
+    assert.equal(s.player[1][0], null);
+
+    // Damage Col 0 Tier II wall from 26 -> 10 HP via 16 ATK enemy strike -> degrades back to Tier I!
+    placeEnemyUnit(s.enemy, 5, 0, "E", { hp: 20, atk: 16, timer: 1 });
+    endTurn(s);
+    assert.equal(s.player[0][0].hp, 10);
+    assert.equal(s.player[0][0].wallTier, 1);
+  });
+
+  it("passes friendly attacks cleanly through friendly walls without damaging them", () => {
+    const s = makePuzzle();
+    placePlayerUnit(s.player, 0, 1, "B");
+    placePlayerUnit(s.player, 0, 2, "B");
+    placePlayerUnit(s.player, 0, 3, "B");
+    placePlayerUnit(s.player, 1, 2, "R");
+    placePlayerUnit(s.player, 2, 2, "R");
+    placePlayerUnit(s.player, 3, 2, "R");
+    placeEnemyUnit(s.enemy, 5, 2, "E", { hp: 12 });
+    resolveBoard(s, "move");
+    resolveVolley(s);
+    assert.equal(countEnemies(s.enemy), 0, "Friendly attack should pass through wall and kill enemy");
+    assert.equal(s.player[0][2]?.state, "wall");
+    assert.equal(s.player[0][2]?.hp, 12, "Friendly wall must remain undamaged");
+  });
+
+  it("handles Free Delete on dismiss and enforces Same-Turn Sync Linking in Battle Mode", () => {
+    const s = makeBattle({ moves: 2 });
+    // Two Red formations with mismatched timers in Battle Mode must NOT link until timers match
+    placePlayerUnit(s.player, 0, 1, "R");
+    placePlayerUnit(s.player, 1, 1, "R");
+    placePlayerUnit(s.player, 2, 1, "R");
+    resolveBoard(s, "move"); // turnsLeft = 3
+    // Advance 1 turn so Col 1 is at 2T
+    endTurn(s);
+    assert.equal(s.player[0][1].turnsLeft, 2);
+
+    // Now form Col 4 Red Guard (3T) via Free Delete!
+    placePlayerUnit(s.player, 0, 4, "R");
+    placePlayerUnit(s.player, 1, 4, "B"); // Blocker to dismiss
+    placePlayerUnit(s.player, 2, 4, "R");
+    placePlayerUnit(s.player, 3, 4, "R");
+    const movesBefore = s.moves;
+    removeUnitByUid(s.player, s.player[1][4].uid);
+    s.moves -= 1;
+    const steps = resolveBoard(s, "dismiss");
+    assert.ok(steps.some((st) => st.type === "bonus"), "Expected Free Delete bonus step");
+    assert.equal(s.moves, movesBefore, "Free Delete must refund the spent move");
+    assert.equal(s.player[0][4].turnsLeft, 3);
+    assert.equal(s.player[0][4].fullDmg, 12, "Mismatched timers (2T vs 3T) must NOT link in Battle Mode");
+  });
+
+  it("enforces Attack Fusion (2x DMG, keeps lower turnsLeft)", () => {
+    const s = makeBattle();
+    placePlayerUnit(s.player, 0, 2, "R");
+    placePlayerUnit(s.player, 1, 2, "R");
+    placePlayerUnit(s.player, 2, 2, "R");
+    resolveBoard(s, "move");
+    endTurn(s); // Col 2 now at 2T
+    placePlayerUnit(s.player, 3, 2, "R");
+    placePlayerUnit(s.player, 4, 2, "R");
+    placePlayerUnit(s.player, 5, 2, "R");
+    const steps = resolveBoard(s, "move");
+    assert.ok(steps.some((st) => st.type === "fusion"), "Expected Fusion step");
+    assert.equal(s.player[0][2].fusionCount, 2);
+    assert.equal(s.player[0][2].turnsLeft, 2, "Fusion must keep the lower turnsLeft");
+    assert.equal(s.player[0][2].fullDmg, 24);
+    assert.equal(s.player[3][2], null, "Rear fused formation tiles must be freed");
+  });
+
+  it("differentiates Core Indirect (50% cover / empty wall absorbs) vs True Indirect (ignores walls & cover)", () => {
+    // 1. Core Archer (9 DMG) over wall -> 50% cover (5 DMG) to enemy behind
+    const s1 = makePuzzle();
+    placePlayerUnit(s1.player, 0, 2, "B");
+    placePlayerUnit(s1.player, 1, 2, "B");
+    placePlayerUnit(s1.player, 2, 2, "B");
+    placeEnemyUnit(s1.enemy, 5, 2, "E", { hp: 20, isWall: true });
+    placeEnemyUnit(s1.enemy, 4, 2, "E", { hp: 10 });
+    resolveBoard(s1, "move");
+    resolveVolley(s1);
+    assert.equal(s1.enemy[5][2].hp, 20, "Core Archer arcs over wall");
+    assert.equal(s1.enemy[4][2].hp, 5, "Core Archer deals 50% cover DMG (round(9*0.5)=5)");
+
+    // 2. Core Archer into empty walled lane -> wall absorbs arrows directly (Hero HP untouched)
+    const s2 = makeBattle({ enemyHp: 50 });
+    placePlayerUnit(s2.player, 0, 2, "B");
+    placePlayerUnit(s2.player, 1, 2, "B");
+    placePlayerUnit(s2.player, 2, 2, "B");
+    placeEnemyUnit(s2.enemy, 5, 2, "E", { hp: 12, isWall: true });
+    resolveBoard(s2, "move");
+    for (let r = 0; r < 3; r++) s2.player[r][2].turnsLeft = 1;
+    endTurn(s2);
+    assert.equal(s2.enemy[5][2].hp, 3, "Empty walled lane absorbs Core Archer arrows (12 - 9 = 3)");
+    assert.equal(s2.enemyHp, 50, "Intact wall shields Hero HP from Core Archer");
+
+    // 3. True Indirect (BE Mage, 18 DMG) ignores wall & deals full 18 DMG
+    const s3 = makePuzzle();
+    placePlayerUnit(s3.player, 0, 2, "BE");
+    placePlayerUnit(s3.player, 2, 2, "B");
+    placePlayerUnit(s3.player, 3, 2, "B");
+    placeEnemyUnit(s3.enemy, 5, 2, "E", { hp: 20, isWall: true });
+    placeEnemyUnit(s3.enemy, 4, 2, "E", { hp: 18 });
+    resolveBoard(s3, "move");
+    resolveVolley(s3);
+    assert.equal(s3.enemy[5][2].hp, 20, "True Indirect ignores enemy wall");
+    assert.equal(s3.enemy[4][2], null, "True Indirect deals full 18 DMG with no cover penalty");
+  });
+
+  it("enforces Battle Charging Power Ramp, Idle Unit HP shields, and Damage-Only Hero MP", () => {
+    const s = makeBattle({ playerHp: 50, enemyHp: 50 });
+    placePlayerUnit(s.player, 0, 2, "RE2"); // Bulwark Paladin starts at 75% power (18/24)
+    placePlayerUnit(s.player, 2, 2, "R");
+    placePlayerUnit(s.player, 3, 2, "R");
+    resolveBoard(s, "move");
+    assert.equal(s.player[0][2].fullDmg, 24);
+    assert.equal(s.player[0][2].dmg, 18, "RE2 Bulwark starts at 75% power (18 DMG)");
+    assert.equal(s.playerMp, 0, "Forming units grants 0 MP (damage-only MP)");
+
+    // Idle Core (4 HP) absorbs a 6 ATK strike and dies, letting only 2 DMG through to Hero (+4 comeback MP)
+    placePlayerUnit(s.player, 0, 5, "G");
+    assert.equal(IDLE_UNIT_HP.core, 4);
+    placeEnemyUnit(s.enemy, 5, 5, "E", { hp: 10, atk: 6, timer: 1 });
+    endTurn(s);
+    assert.equal(s.player[0][5], null, "Struck idle unit dies immediately");
+    assert.equal(s.playerHp, 48, "Idle Core absorbs 4 HP, 2 overflows to Hero");
+    assert.equal(s.playerMp, 4, "Taking 2 Hero HP damage grants +4 comeback MP");
+  });
+
+  it("triggers post-combat combat_cascade auto-formations when combat clears a blocker", () => {
+    const s = makeBattle({ playerHp: 50, enemyHp: 50 });
+    // Col 2: Row 0 idle R (4 HP blocker), Row 1..3 wait -> horizontal B across Cols 1-3 at Row 1 with R at (0,2)
+    // Better: Row 0 has B at Col 1, R at Col 2, B at Col 3; Row 1 has B at Col 2.
+    // Enemy 4 ATK kills R at (0,2) -> B at (1,2) slides to (0,2) -> 3 horizontal B auto-form Wall!
+    placePlayerUnit(s.player, 0, 1, "B");
+    placePlayerUnit(s.player, 0, 2, "R");
+    placePlayerUnit(s.player, 0, 3, "B");
+    placePlayerUnit(s.player, 1, 2, "B");
+    placeEnemyUnit(s.enemy, 5, 2, "E", { hp: 10, atk: 4, timer: 1 });
+    endTurn(s);
+    assert.equal(s.player[0][1]?.state, "wall", "Post-combat cascade must auto-form newly aligned wall");
+    assert.equal(s.player[0][2]?.state, "wall");
+    assert.equal(s.player[0][3]?.state, "wall");
+  });
+
+  it("never overshoots reinforceTileCap and never auto-matches on callReinforcements", () => {
+    const s = makeBattle({ reinforceTileCap: 24, rngSeed: 77777 });
+    const steps = callReinforcements(s);
+    assert.ok(steps.length > 0);
+    assert.ok(countOccupiedTiles(s.player) <= 24, "Reinforcements must not overshoot tile cap");
+    const post = resolveBoard(cloneState(s));
+    assert.equal(post.some((st) => st.type === "form"), false, "Reinforcements must never auto-match");
+  });
+});
