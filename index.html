@@ -50,7 +50,8 @@
         <button id="btn-toggle-log" class="btn btn-hud-toggle" title="Toggle Battle Log" aria-pressed="false" aria-controls="info-drawer">📜 Log</button>
         <button id="btn-toggle-rules" class="btn btn-hud-toggle" title="Toggle Tactical Rules &amp; Unit Traits" aria-pressed="false" aria-controls="info-drawer">📖 Rules</button>
       </div>
-      <button id="btn-gauntlet" class="btn" title="4-Round Roguelike Commander Gauntlet">🏆 Gauntlet</button>
+      <button id="btn-daily-stats" class="btn" title="Daily Challenge &amp; Personal War Record (D)">📅 Daily</button>
+      <button id="btn-gauntlet" class="btn" title="4-Round Roguelike Commander Gauntlet (G)">🏆 Gauntlet</button>
       <button id="btn-start-pvp" class="btn" title="Start a 2-player Async PvP (Play-by-Link) match">⚔️ PvP</button>
       <button id="btn-import" class="btn">Import</button>
       <button id="btn-share" class="btn btn-accent">Share</button>
@@ -202,6 +203,7 @@
                 <div id="ui-name" class="ui-name"></div>
                 <div id="ui-sub" class="ui-sub"></div>
               </div>
+              <button id="btn-close-inspector" class="ui-close-btn" type="button" aria-label="Close unit details">✕</button>
             </div>
             <div id="ui-stats" class="ui-stats"></div>
             <div id="ui-trait" class="ui-trait"></div>
@@ -433,6 +435,21 @@
             <li><strong>Hero Level (Lv. 1 → Lv. 10) &amp; Call Reinforcements (1 Move):</strong> Clearing levels and Skirmishes earns <strong>Hero XP</strong>, raising your Battle Mode <strong>Army Cap</strong> from <strong>20 tiles at Lv. 1</strong> by +2/level up to <strong>38 tiles at Lv. 10</strong> (leaving 10 of 48 squares open at endgame), scaling your Elite &amp; Champion reserves (<code>6E/2C → 10E/5C</code>), and unlocking <strong>4 active Elites at Lv. 6</strong> and <strong>2 active Champions at Lv. 8</strong>. Spawns draw from your active Army Loadout and never auto-trigger accidental formations.</li>
             <li><strong>Skirmish Mode (4 Rival Commanders):</strong> In Skirmish levels (39–46) or AI-enabled drafts, pick your Commander &amp; Opponent in the War Room to duel Marshal Velerie, Arch-Sovereign Malakor, Warchief Cormac, or Archmage Zarek—each with distinct AI tactics, faction traits, artifacts, and 100 MP Hero Spells. Defeat the Enemy Hero (0 HP) to win!</li>
           </ul>
+          <div class="hotkeys-box">
+            <strong>⌨️ Keyboard Shortcuts:</strong>
+            <span><kbd>Space</kbd> End Turn / Launch</span>
+            <span><kbd>E</kbd> Reinforce</span>
+            <span><kbd>Q</kbd> Hero Spell</span>
+            <span><kbd>1</kbd>–<kbd>8</kbd> Aim Lane</span>
+            <span><kbd>X</kbd> Dismiss</span>
+            <span><kbd>Z</kbd> Undo</span>
+            <span><kbd>R</kbd> Reset</span>
+            <span><kbd>S</kbd> Stat View</span>
+            <span><kbd>W</kbd> War Room</span>
+            <span><kbd>G</kbd> Gauntlet</span>
+            <span><kbd>D</kbd> Daily &amp; Record</span>
+            <span><kbd>Esc</kbd> Close</span>
+          </div>
           <div class="traits-legend">
             <strong>Colorblind Suit Shapes:</strong> <b>◆</b> Crimson (Red) · <b>●</b> Cobalt (Blue) · <b>▲</b> Emerald (Green) · <b>▲▲ / ▼▼</b> Charging Attack Group · <b>🔗</b> Same-Turn Linked
             <strong>South Vanguard (Marshal Velerie — Fortify Aura):</strong>
@@ -617,6 +634,45 @@
       <footer class="war-room-footer">
         <span id="gauntlet-footer-note" class="war-room-wall-summary">Clear Round 4 for +300 Bonus Hero XP &amp; a Gauntlet Trophy!</span>
         <button id="btn-gauntlet-close-footer" class="btn" type="button">Close</button>
+      </footer>
+    </div>
+  </div>
+
+  <!-- DAILY CHALLENGE & PERSONAL WAR RECORD MODAL -->
+  <div id="daily-stats-modal" class="war-room-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="daily-modal-title">
+    <div class="gauntlet-dialog daily-dialog">
+      <header class="war-room-header">
+        <div class="war-room-title-wrap">
+          <h2 id="daily-modal-title">📅 Daily Challenge &amp; War Record</h2>
+          <span id="daily-date-pill" class="war-room-status-pill">Today</span>
+        </div>
+        <button id="btn-close-daily" class="btn btn-audio-icon" type="button" title="Close (Esc)" aria-label="Close Daily Challenge">✕</button>
+      </header>
+      <div class="daily-tabs" role="tablist">
+        <button id="tab-daily" class="daily-tab is-active" type="button" role="tab" aria-selected="true">📅 Today's Daily Challenge</button>
+        <button id="tab-record" class="daily-tab" type="button" role="tab" aria-selected="false">📊 Personal War Record</button>
+      </div>
+      <div class="gauntlet-body">
+        <section id="daily-panel-challenge" class="gauntlet-section">
+          <p class="war-room-hint">A fresh deterministic Skirmish seeded from today's calendar date—same Commanders, Loadouts, Relics &amp; Spells for every player worldwide. Clear it for <strong>+150 Bonus Hero XP</strong>!</p>
+          <div id="daily-matchup-card" class="daily-matchup-card"></div>
+          <div id="daily-clear-banner" class="daily-clear-badge hidden"></div>
+        </section>
+
+        <section id="daily-panel-record" class="gauntlet-section hidden">
+          <div id="war-record-grid" class="war-record-grid"></div>
+          <div class="war-room-sec-head">
+            <h3>Commander Victories &amp; Gauntlet Trophies</h3>
+          </div>
+          <div id="war-record-commanders" class="wr-cmd-bars"></div>
+        </section>
+      </div>
+      <footer class="war-room-footer">
+        <span id="daily-footer-note" class="war-room-wall-summary">Press D anytime to open Daily Challenge &amp; War Record.</span>
+        <div class="gauntlet-resume-btns">
+          <button id="btn-daily-play" class="btn btn-outcome-primary" type="button">⚔️ Play Today's Challenge</button>
+          <button id="btn-daily-close-footer" class="btn" type="button">Close</button>
+        </div>
       </footer>
     </div>
   </div>

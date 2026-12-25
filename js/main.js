@@ -19,6 +19,10 @@ import {
   loadGauntletRun, saveGauntletRun, loadGauntletWins, incrementGauntletWins
 } from "./gauntlet.js";
 import {
+  getTodayKey, buildDailyChallenge, loadWarRecord, saveWarRecord,
+  recordMatchOutcome, countDailyClears
+} from "./daily.js";
+import {
   getHeroProgressInfo, getLevelXpReward, computeRetroactiveXp,
   loadHeroXp, saveHeroXp, XP_STORAGE_KEY
 } from "./progression.js";
@@ -253,7 +257,47 @@ function refreshHeroXpUI() {
   }
 }
 
+function handleLevelDefeat(levelState) {
+  if (!levelState || levelState.pvpEnabled) return;
+  warRecord = recordMatchOutcome(warRecord, {
+    outcome: "defeat",
+    commanderId: levelState.playerCommander || "velerie",
+    isSkirmish: Boolean(levelState.aiEnabled),
+    turns: levelState.turn || 1
+  });
+  saveWarRecord(warRecord);
+}
+
 function handleLevelVictory(starterIdx, levelState) {
+  const isSkirmish = Boolean(levelState?.aiEnabled);
+  const cmdId = levelState?.playerCommander || "velerie";
+  const turns = levelState?.turn || 1;
+  const hpLeft = levelState?.playerHp ?? 0;
+
+  // Handle Daily Challenge Victory (+150 XP first clear of the day)
+  if (levelState?.dailyKey) {
+    const firstToday = !warRecord.dailyClears?.[levelState.dailyKey];
+    const before = getHeroProgressInfo(heroXp);
+    const gain = firstToday ? 150 : 40;
+    heroXp += gain;
+    saveHeroXp(heroXp);
+    const after = getHeroProgressInfo(heroXp);
+    refreshHeroXpUI();
+    warRecord = recordMatchOutcome(warRecord, {
+      outcome: "victory",
+      commanderId: cmdId,
+      isSkirmish: true,
+      turns,
+      hpLeft,
+      dailyKey: levelState.dailyKey
+    });
+    saveWarRecord(warRecord);
+    const lvlNote = after.level > before.level ? ` · LEVEL UP Lv. ${after.level}!` : "";
+    lastVictoryXpNote = `📅 DAILY CLEARED! +${gain} XP${lvlNote}`;
+    logEvent(`📅 Daily Challenge (${levelState.dailyKey}) conquered in ${turns}T (+${gain} XP)!`);
+    return;
+  }
+
   // Handle 4-Round Commander Gauntlet progression & Trophy XP
   if (levelState?.gauntletRound > 0 && activeGauntletRun && activeGauntletRun.status === "active") {
     const before = getHeroProgressInfo(heroXp);
@@ -265,6 +309,15 @@ function handleLevelVictory(starterIdx, levelState) {
     saveHeroXp(heroXp);
     const after = getHeroProgressInfo(heroXp);
     refreshHeroXpUI();
+    warRecord = recordMatchOutcome(warRecord, {
+      outcome: "victory",
+      commanderId: cmdId,
+      isSkirmish: true,
+      turns,
+      hpLeft,
+      gauntletChampion: isGrandWin
+    });
+    saveWarRecord(warRecord);
     if (isGrandWin) {
       const wins = incrementGauntletWins();
       saveGauntletRun(null);
@@ -276,6 +329,18 @@ function handleLevelVictory(starterIdx, levelState) {
       logEvent(`🏆 Gauntlet Round ${levelState.gauntletRound} cleared! +${gain} XP. Hero recovers +20 HP at war camp.`);
     }
     return;
+  }
+
+  // Record standard victory in Personal War Record (excluding PvP)
+  if (levelState && !levelState.pvpEnabled) {
+    warRecord = recordMatchOutcome(warRecord, {
+      outcome: "victory",
+      commanderId: cmdId,
+      isSkirmish,
+      turns,
+      hpLeft
+    });
+    saveWarRecord(warRecord);
   }
 
   // Prevent trivial 1-HP custom/editor drafts from farming Hero XP
@@ -631,6 +696,9 @@ let outcomeOverlayDismissed = false;
 let lastOutcomeSubtitle = "";
 let activeGauntletRun = loadGauntletRun();
 let gauntletModalOpen = false;
+let warRecord = loadWarRecord();
+let dailyModalOpen = false;
+let dailyModalTab = "daily";
 let lastInspectKey = null;
 
 function isWarRoomEditable(snapshot = state) {
@@ -2819,6 +2887,7 @@ async function playSteps(steps, preSnapshot, kind = "board") {
       outcomeOverlayDismissed = false;
       lastOutcomeSubtitle = step.text || "Your Hero has fallen.";
       sfx.playDefeat();
+      handleLevelDefeat(state);
     }
 
     setToast(step.text);
@@ -2922,12 +2991,29 @@ async function onCellClick(r, c, isEnemy) {
     return;
   }
 
-  if (isEnemy || state.moves <= 0 || state.outcome) return;
+  if (isEnemy) {
+    // Mobile & desktop tap-to-inspect on enemy units (shows card + live lane sightline preview)
+    if (state.enemy?.[r]?.[c]) updateUnitInspector(r, c, true);
+    else clearUnitInspector();
+    return;
+  }
+
+  if (state.moves <= 0 || state.outcome) {
+    if (state.player?.[r]?.[c]) updateUnitInspector(r, c, false);
+    return;
+  }
 
   if (dismissMode) {
     if (activeAnimKind === "board") flushAnimations();
     await attemptDismiss(r, c);
     return;
+  }
+
+  // Allow mobile/touch tap-to-inspect when Stat View is active or tapping a locked/charging unit on narrow screens
+  const tappedUnit = state.player?.[r]?.[c];
+  if (selectedUid === null && tappedUnit && (statViewEnabled || (window.innerWidth <= 1120 && tappedUnit.state !== "idle"))) {
+    updateUnitInspector(r, c, false);
+    if (tappedUnit.state !== "idle") return;
   }
 
   // Allow selecting a source column even while a non-combat animation is in flight
@@ -3309,7 +3395,8 @@ function init() {
   attachGridEvents($("enemy-grid"), true);
   document.addEventListener?.("keydown", (e) => {
     if (e.key === "Escape") {
-      if (gauntletModalOpen) closeGauntletModal();
+      if (dailyModalOpen) closeDailyModal();
+      else if (gauntletModalOpen) closeGauntletModal();
       else if (!$("outcome-overlay")?.classList.contains("hidden")) {
         outcomeOverlayDismissed = true;
         $("outcome-overlay")?.classList.add("hidden");
@@ -3317,6 +3404,7 @@ function init() {
       else if (warRoomOpen) closeWarRoomModal();
       else if (isAimingSpell) cancelSpellAim();
       else if (activeDrawerTab !== null) { activeDrawerTab = null; syncDrawerUI(); }
+      else clearUnitInspector();
     }
   });
   sel.addEventListener("change", () => {
@@ -3550,13 +3638,68 @@ function init() {
     sfx.playSelect();
   };
   $("btn-stat-view")?.addEventListener("click", toggleStatView);
+  $("btn-close-inspector")?.addEventListener("click", clearUnitInspector);
+
+  // Power-User Global Keyboard Hotkeys (strictly guarded against inputs & open modals)
   document.addEventListener("keydown", (e) => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     const tag = e.target?.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-    if (e.key === "s" || e.key === "S") {
+    const anyModalOpen = warRoomOpen || gauntletModalOpen || dailyModalOpen || pvpHandoffOpen || !$("outcome-overlay")?.classList.contains("hidden");
+    const k = e.key.toLowerCase();
+
+    if (k === "d" && !warRoomOpen && !gauntletModalOpen && !pvpHandoffOpen) {
+      e.preventDefault();
+      if (dailyModalOpen) closeDailyModal();
+      else openDailyModal("daily");
+      return;
+    }
+    if (k === "g" && !warRoomOpen && !dailyModalOpen && !pvpHandoffOpen) {
+      e.preventDefault();
+      if (gauntletModalOpen) closeGauntletModal();
+      else openGauntletModal();
+      return;
+    }
+    if (k === "w" && !gauntletModalOpen && !dailyModalOpen && !pvpHandoffOpen) {
+      e.preventDefault();
+      if (warRoomOpen) closeWarRoomModal();
+      else openWarRoomModal();
+      return;
+    }
+    if (anyModalOpen) return;
+
+    if (k === "s") {
       e.preventDefault();
       toggleStatView();
+      return;
+    }
+    if (mode !== "play") return;
+
+    if (isAimingSpell && k >= "1" && k <= "8") {
+      e.preventDefault();
+      onCellClick(0, Number(k) - 1, true);
+      return;
+    }
+    if (e.code === "Space") {
+      if (tag === "BUTTON") return;
+      e.preventDefault();
+      $("btn-launch")?.click();
+    } else if (k === "e") {
+      e.preventDefault();
+      $("btn-reinforce")?.click();
+    } else if (k === "q") {
+      e.preventDefault();
+      const spBtn = $("btn-cast-spell");
+      if (spBtn && !spBtn.disabled && !spBtn.classList.contains("hidden")) spBtn.click();
+    } else if (k === "z") {
+      e.preventDefault();
+      $("btn-undo")?.click();
+    } else if (k === "r") {
+      e.preventDefault();
+      $("btn-reset")?.click();
+    } else if (k === "x") {
+      e.preventDefault();
+      $("btn-dismiss-mode")?.click();
     }
   });
 
@@ -3660,6 +3803,7 @@ function init() {
       state.outcome = "defeat";
       lastOutcomeSubtitle = `${remaining} ${remaining === 1 ? "enemy" : "enemies"} still standing. Undo or Reset to try another line!`;
       sfx.playDefeat();
+      handleLevelDefeat(state);
       render(state);
     }
     const msg = remaining === 0 ? "VICTORY! All enemies cleared!" : `${remaining} enemies left. Try Undo or Reset!`;
@@ -3723,6 +3867,27 @@ function init() {
   });
 
   $("btn-clear-log").addEventListener("click", () => ($("combat-log").innerHTML = ""));
+
+  $("btn-daily-stats")?.addEventListener("click", () => {
+    openDailyModal("daily");
+  });
+  $("btn-close-daily")?.addEventListener("click", closeDailyModal);
+  $("btn-daily-close-footer")?.addEventListener("click", closeDailyModal);
+  $("daily-stats-modal")?.addEventListener("click", (e) => {
+    if (e.target === $("daily-stats-modal")) closeDailyModal();
+  });
+  $("tab-daily")?.addEventListener("click", () => {
+    dailyModalTab = "daily";
+    renderDailyModal();
+  });
+  $("tab-record")?.addEventListener("click", () => {
+    dailyModalTab = "record";
+    renderDailyModal();
+  });
+  $("btn-daily-play")?.addEventListener("click", () => {
+    sfx.playBonus();
+    launchDailyChallenge();
+  });
 
   $("btn-gauntlet")?.addEventListener("click", () => {
     openGauntletModal();
@@ -4342,6 +4507,165 @@ function renderGauntletModal() {
 }
 
 // ============================================================================
+// Daily Challenge & Personal War Record Modal
+// ============================================================================
+function openDailyModal(tab = "daily") {
+  dailyModalTab = tab === "record" ? "record" : "daily";
+  dailyModalOpen = true;
+  $("daily-stats-modal")?.classList.remove("hidden");
+  renderDailyModal();
+}
+
+function closeDailyModal() {
+  dailyModalOpen = false;
+  $("daily-stats-modal")?.classList.add("hidden");
+}
+
+function launchDailyChallenge() {
+  const dateKey = getTodayKey();
+  const dailyState = buildDailyChallenge(dateKey);
+  closeDailyModal();
+  setMode("play");
+  loadPuzzle(dailyState, null);
+  setToast(`📅 Daily Challenge (${dateKey})! Win for +150 Bonus Hero XP.`);
+  logEvent(`📅 Entered Daily Challenge (${dateKey}): ${COMMANDERS[dailyState.playerCommander]?.name} vs ${COMMANDERS[dailyState.enemyCommander]?.name}!`);
+}
+
+function renderDailyModal() {
+  if (!dailyModalOpen) return;
+  const dateKey = getTodayKey();
+  const dailyState = buildDailyChallenge(dateKey);
+  const pCmd = COMMANDERS[dailyState.playerCommander] || COMMANDERS.velerie;
+  const eCmd = COMMANDERS[dailyState.enemyCommander] || COMMANDERS.malakor;
+  const clearedToday = warRecord.dailyClears?.[dateKey];
+
+  if ($("daily-date-pill")) $("daily-date-pill").textContent = dateKey;
+  const tabD = $("tab-daily");
+  const tabR = $("tab-record");
+  if (tabD) {
+    tabD.classList.toggle("is-active", dailyModalTab === "daily");
+    tabD.setAttribute("aria-selected", String(dailyModalTab === "daily"));
+  }
+  if (tabR) {
+    tabR.classList.toggle("is-active", dailyModalTab === "record");
+    tabR.setAttribute("aria-selected", String(dailyModalTab === "record"));
+  }
+  $("daily-panel-challenge")?.classList.toggle("hidden", dailyModalTab !== "daily");
+  $("daily-panel-record")?.classList.toggle("hidden", dailyModalTab !== "record");
+
+  const card = $("daily-matchup-card");
+  if (card) {
+    card.innerHTML = "";
+    const buildSide = (role, cmd, artId, spellId, hp, isEnemySide) => {
+      const side = document.createElement("div");
+      side.className = `daily-side${isEnemySide ? " is-enemy" : ""}`;
+      const head = document.createElement("div");
+      head.className = "daily-side-head";
+      const img = document.createElement("img");
+      img.className = "daily-side-portrait";
+      img.alt = cmd.name;
+      img.src = getHudAssetPath(isEnemySide ? (cmd.portraitNorth || "hero_north.webp") : (cmd.portraitSouth || "hero_south.webp"), artStyle);
+      const txt = document.createElement("div");
+      const rEl = document.createElement("div");
+      rEl.className = "daily-side-role";
+      rEl.textContent = role;
+      const nEl = document.createElement("div");
+      nEl.className = "daily-side-name";
+      nEl.textContent = cmd.name;
+      txt.appendChild(rEl);
+      txt.appendChild(nEl);
+      head.appendChild(img);
+      head.appendChild(txt);
+      const meta = document.createElement("div");
+      meta.className = "daily-side-meta";
+      const artName = ARTIFACTS[artId]?.name || "None";
+      const spName = HERO_SPELLS[spellId]?.name || "Solar Smite";
+      meta.textContent = `${FACTIONS[cmd.faction]?.name || cmd.faction} · ${hp} HP · ⚡ ${spName} · 🏺 ${artName}`;
+      side.appendChild(head);
+      side.appendChild(meta);
+      return side;
+    };
+    const diffLabel = dailyState.aiDifficulty === "diabolical" ? "Diabolical AI" : "Tactician AI";
+    card.appendChild(buildSide("Your Commander", pCmd, dailyState.artifact, dailyState.heroSpellId, dailyState.playerHp, false));
+    const vs = document.createElement("div");
+    vs.className = "daily-vs";
+    vs.textContent = `VS · ${diffLabel}`;
+    card.appendChild(vs);
+    card.appendChild(buildSide("Daily Opponent", eCmd, dailyState.enemyArtifact, dailyState.enemySpellId, dailyState.enemyHp, true));
+  }
+
+  const clearBanner = $("daily-clear-banner");
+  if (clearBanner) {
+    if (clearedToday) {
+      clearBanner.classList.remove("hidden");
+      clearBanner.textContent = `✅ Today's Daily Cleared in ${clearedToday.turns} Turns (${clearedToday.hpLeft} HP remaining)! Replay anytime to beat your turn record.`;
+    } else {
+      clearBanner.classList.add("hidden");
+    }
+  }
+  const playBtn = $("btn-daily-play");
+  if (playBtn) {
+    playBtn.textContent = clearedToday ? "↻ Replay Today's Daily" : "⚔️ Play Today's Challenge";
+  }
+
+  // Personal War Record Tab
+  const grid = $("war-record-grid");
+  if (grid) {
+    grid.innerHTML = "";
+    const totalMatches = (warRecord.totalWins || 0) + (warRecord.totalLosses || 0);
+    const winPct = totalMatches > 0 ? `${Math.round((warRecord.totalWins / totalMatches) * 100)}%` : "—";
+    const stats = [
+      ["Total Wins", String(warRecord.totalWins || 0)],
+      ["Win Rate", `${winPct} (${warRecord.totalWins || 0}W–${warRecord.totalLosses || 0}L)`],
+      ["Win Streak", `${warRecord.currentStreak || 0} (Best: ${warRecord.bestStreak || 0})`],
+      ["Fastest Skirmish", warRecord.fastestSkirmishTurns ? `${warRecord.fastestSkirmishTurns} Turns` : "—"],
+      ["Daily Clears", String(countDailyClears(warRecord))],
+      ["Gauntlet Trophies", String(loadGauntletWins())]
+    ];
+    for (const [label, val] of stats) {
+      const tile = document.createElement("div");
+      tile.className = "wr-stat-tile";
+      const lEl = document.createElement("span");
+      lEl.className = "wr-stat-label";
+      lEl.textContent = label;
+      const vEl = document.createElement("span");
+      vEl.className = "wr-stat-num";
+      vEl.textContent = val;
+      tile.appendChild(lEl);
+      tile.appendChild(vEl);
+      grid.appendChild(tile);
+    }
+  }
+
+  const cmdBars = $("war-record-commanders");
+  if (cmdBars) {
+    cmdBars.innerHTML = "";
+    for (const cmd of Object.values(COMMANDERS)) {
+      const row = document.createElement("div");
+      row.className = "wr-cmd-bar-row";
+      const img = document.createElement("img");
+      img.alt = cmd.name;
+      img.src = getHudAssetPath(cmd.portraitSouth || "hero_south.webp", artStyle);
+      const info = document.createElement("div");
+      info.className = "wr-cmd-bar-info";
+      const nm = document.createElement("div");
+      nm.className = "wr-cmd-bar-name";
+      nm.textContent = cmd.name;
+      const sub = document.createElement("div");
+      sub.className = "wr-cmd-bar-sub";
+      const w = warRecord.commanderWins?.[cmd.id] || 0;
+      const g = warRecord.gauntletWinsByCommander?.[cmd.id] || 0;
+      sub.textContent = `${w} ${w === 1 ? "Victory" : "Victories"} · ${g} Gauntlet ${g === 1 ? "Trophy" : "Trophies"}`;
+      info.appendChild(nm);
+      info.appendChild(sub);
+      row.appendChild(img);
+      row.appendChild(info);
+      cmdBars.appendChild(row);
+    }
+  }
+}
+
+// ============================================================================
 // Live Hover Tactical Unit Inspector & Lane Sightline Impact Preview
 // ============================================================================
 function clearSightlinePreview() {
@@ -4583,6 +4907,7 @@ function loadPuzzle(puzzle, starterIdx = null) {
   cancelActiveAnimations();
   closeWarRoomModal();
   closePvpHandoffModal();
+  closeDailyModal();
   clearUnitInspector();
   lastInspectKey = null;
   activeStarterIndex = starterIdx;
