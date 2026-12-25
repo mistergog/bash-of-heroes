@@ -12,6 +12,24 @@ export const MAX_ACTIVE_CHAMPIONS = 1;
 export const MAX_SPECIALTY_PER_CALL = 1;
 export const DEFAULT_RESERVES = { elites: 6, champions: 3 };
 
+const TRUE_INDIRECT_TRAITS = new Set([
+  "arcane_snipe", "divine_grace", "wall_leap", "supernova",
+  "soul_devour", "cairn_weaver", "raven_omen", "chrono_haste",
+  "starfall", "storm_conduit"
+]);
+const SHIELDBREAKER_TRAITS = new Set([
+  "shieldbreaker", "cleave", "reckless_cleave", "earthshaker",
+  "rune_blast", "siege_conduit"
+]);
+
+export function isTrueIndirectTrait(trait) {
+  return TRUE_INDIRECT_TRAITS.has(trait);
+}
+
+export function isShieldbreakerTrait(trait) {
+  return SHIELDBREAKER_TRAITS.has(trait);
+}
+
 function getPoolIdsForTier(tier, { faction = "south", loadout = null } = {}) {
   const fac = (typeof faction === "string" && Object.prototype.hasOwnProperty.call(FACTIONS, faction))
     ? FACTIONS[faction]
@@ -1447,24 +1465,8 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
       const def = UNIT_TYPES[u.typeId] || UNIT_TYPES[u.color];
       const trait = def?.trait;
       const isCoreArcher = trait === "indirect";
-      const isTrueIndirect =
-        trait === "arcane_snipe" ||
-        trait === "divine_grace" ||
-        trait === "wall_leap" ||
-        trait === "supernova" ||
-        trait === "soul_devour" ||
-        trait === "cairn_weaver" ||
-        trait === "raven_omen" ||
-        trait === "chrono_haste" ||
-        trait === "starfall" ||
-        trait === "storm_conduit";
-      const isShieldbreaker =
-        trait === "shieldbreaker" ||
-        trait === "cleave" ||
-        trait === "reckless_cleave" ||
-        trait === "earthshaker" ||
-        trait === "rune_blast" ||
-        trait === "siege_conduit";
+      const isTrueIndirect = isTrueIndirectTrait(trait);
+      const isShieldbreaker = isShieldbreakerTrait(trait);
       const delaysTarget = trait === "arcane_snipe" || trait === "hex_delay";
       const traitNotes = [];
       if (state.mode === "battle" && trait === "blood_fury" && (state.playerHp ?? 50) <= (state.playerMaxHp ?? 50) * 0.6) {
@@ -2134,24 +2136,8 @@ function resolveAiVolleys(state, steps) {
     const def = UNIT_TYPES[u.typeId] || UNIT_TYPES[u.color];
     const trait = def?.trait;
     const isCoreArcher = trait === "indirect";
-    const isTrueIndirect =
-      trait === "arcane_snipe" ||
-      trait === "divine_grace" ||
-      trait === "wall_leap" ||
-      trait === "supernova" ||
-      trait === "soul_devour" ||
-      trait === "cairn_weaver" ||
-      trait === "raven_omen" ||
-      trait === "chrono_haste" ||
-      trait === "starfall" ||
-      trait === "storm_conduit";
-    const isShieldbreaker =
-      trait === "shieldbreaker" ||
-      trait === "cleave" ||
-      trait === "reckless_cleave" ||
-      trait === "earthshaker" ||
-      trait === "rune_blast" ||
-      trait === "siege_conduit";
+    const isTrueIndirect = isTrueIndirectTrait(trait);
+    const isShieldbreaker = isShieldbreakerTrait(trait);
     const isArcaneSnipe = trait === "arcane_snipe" || trait === "hex_delay";
     const isSoulDevour = trait === "soul_devour";
     const aiBloodFury = (trait === "blood_fury" && (state.enemyHp ?? 50) <= (state.enemyMaxHp ?? 50) * 0.6) ? 4 : 0;
@@ -3488,4 +3474,39 @@ export function castEnemyHeroSpell(state, targetCol = null) {
 
   return steps;
 }
+
+/**
+ * Symmetrically flips a Battle/Skirmish/PvP state between South ("player") and North ("enemy")
+ * perspectives: mirrors both 8x6 grids vertically and swaps all side-specific stats, commanders,
+ * factions, loadouts, reserves, spells, and artifacts. Involution: flipPerspective(flipPerspective(s)) == s.
+ */
+export function flipPerspective(state) {
+  const s = cloneState(state);
+  const oldPlayer = s.player;
+  const oldEnemy = s.enemy;
+  s.player = flipGridRows(oldEnemy);
+  s.enemy = flipGridRows(oldPlayer);
+
+  [s.playerHp, s.enemyHp] = [s.enemyHp, s.playerHp];
+  [s.playerMaxHp, s.enemyMaxHp] = [s.enemyMaxHp, s.playerMaxHp];
+  [s.basePlayerMaxHp, s.baseEnemyMaxHp] = [s.baseEnemyMaxHp, s.basePlayerMaxHp];
+  [s.playerMp, s.enemyMp] = [s.enemyMp, s.playerMp];
+  [s.playerMaxMp, s.enemyMaxMp] = [s.enemyMaxMp, s.playerMaxMp];
+  [s.playerFaction, s.enemyFaction] = [s.enemyFaction, s.playerFaction];
+  [s.playerCommander, s.enemyCommander] = [s.enemyCommander, s.playerCommander];
+  [s.playerLoadout, s.enemyLoadout] = [s.enemyLoadout, s.playerLoadout];
+  [s.reserves, s.enemyReserves] = [s.enemyReserves, s.reserves];
+  [s.artifact, s.enemyArtifact] = [s.enemyArtifact, s.artifact];
+  [s.artifactHpApplied, s.enemyArtifactHpApplied] = [s.enemyArtifactHpApplied, s.artifactHpApplied];
+  [s.heroSpellId, s.enemySpellId] = [s.enemySpellId, s.heroSpellId];
+  [s.freeReinforceUsed, s.enemyFreeReinforceUsed] = [s.enemyFreeReinforceUsed, s.freeReinforceUsed];
+  [s.movesPerTurn, s.enemyMovesPerTurn] = [s.enemyMovesPerTurn ?? s.movesPerTurn, s.movesPerTurn];
+
+  if (s.outcome === "victory") s.outcome = "defeat";
+  else if (s.outcome === "defeat") s.outcome = "victory";
+
+  recalcDamage(s);
+  return s;
+}
+
 

@@ -1,16 +1,92 @@
 // Pure deterministic Tactical & Diabolical Beam-Search AI for Skirmish Mode (zero DOM)
-import { UNIT_TYPES } from "./units.js";
+import { UNIT_TYPES, getCommander } from "./units.js";
 import {
   COLS, ROWS, IDLE_UNIT_HP, REINFORCE_TILE_TARGET, cloneState, cloneGrid, flipGridRows, nextRng,
   resolveBoard, placePlayerUnit, removeUnitByUid,
   getBackMostIdleUid, findUnitAnchorByUid, findDropRow,
   countOccupiedTiles, canCallReinforcements, callReinforcements,
-  canCastEnemyHeroSpell, castEnemyHeroSpell
+  canCastEnemyHeroSpell, castEnemyHeroSpell,
+  isTrueIndirectTrait, isShieldbreakerTrait
 } from "./engine.js";
 
 const MAX_AI_ACTIONS_PER_TURN = 8;
 const AI_TURN_BUDGET_MS = 140;
 const AI_ACTION_BUDGET_MS = 45;
+
+/**
+ * Commander-specific AI tactical personalities (applied in Tactician & Diabolical modes).
+ */
+export const COMMANDER_AI_PROFILES = Object.freeze({
+  velerie: Object.freeze({
+    id: "velerie",
+    label: "Disciplined Phalanx",
+    wallWeight: 1.25,
+    wallMergeMult: 1.4,
+    aggroWeight: 1.0,
+    syncLinkMult: 1.25,
+    shieldbreakerMult: 1.25,
+    delayMult: 1.0,
+    bossHuntMult: 1.0,
+    siphonBonus: 0,
+    lifestealMult: 1.0,
+    mpBatteryBonus: 0,
+    chronoComboBonus: 0,
+    conduitWallMult: 1.0
+  }),
+  malakor: Object.freeze({
+    id: "malakor",
+    label: "Ruthless Attrition",
+    wallWeight: 0.92,
+    wallMergeMult: 1.0,
+    aggroWeight: 1.05,
+    syncLinkMult: 1.05,
+    shieldbreakerMult: 1.0,
+    delayMult: 1.35,
+    bossHuntMult: 1.35,
+    siphonBonus: 14,
+    lifestealMult: 1.4,
+    mpBatteryBonus: 4,
+    chronoComboBonus: 0,
+    conduitWallMult: 1.0
+  }),
+  cormac: Object.freeze({
+    id: "cormac",
+    label: "Blood-Fury Aggro",
+    wallWeight: 1.08,
+    wallMergeMult: 1.1,
+    aggroWeight: 1.18,
+    syncLinkMult: 1.1,
+    shieldbreakerMult: 1.3,
+    delayMult: 1.05,
+    bossHuntMult: 1.2,
+    siphonBonus: 0,
+    lifestealMult: 1.15,
+    mpBatteryBonus: 0,
+    chronoComboBonus: 0,
+    conduitWallMult: 1.0
+  }),
+  zarek: Object.freeze({
+    id: "zarek",
+    label: "Arcane Tempo",
+    wallWeight: 1.15,
+    wallMergeMult: 1.15,
+    aggroWeight: 1.02,
+    syncLinkMult: 1.15,
+    shieldbreakerMult: 1.15,
+    delayMult: 1.1,
+    bossHuntMult: 1.1,
+    siphonBonus: 0,
+    lifestealMult: 1.0,
+    mpBatteryBonus: 14,
+    chronoComboBonus: 22,
+    conduitWallMult: 1.35
+  })
+});
+
+export function getAiPersonality(state) {
+  const cmd = getCommander(state?.enemyCommander, state?.enemyFaction || "north");
+  return COMMANDER_AI_PROFILES[cmd.id] || COMMANDER_AI_PROFILES.malakor;
+}
 
 function nowMs() {
   return typeof performance !== "undefined" ? performance.now() : Date.now();
@@ -22,7 +98,10 @@ function cloneAiShadow(shadow) {
     player: cloneGrid(shadow.player),
     enemy: null,
     playerFaction: shadow.playerFaction,
+    playerCommander: shadow.playerCommander,
     playerLoadout: shadow.playerLoadout,
+    playerHp: shadow.playerHp,
+    playerMaxHp: shadow.playerMaxHp,
     moves: shadow.moves,
     movesPerTurn: shadow.movesPerTurn,
     reserves: shadow.reserves ? { elites: shadow.reserves.elites, champions: shadow.reserves.champions } : null,
@@ -176,12 +255,23 @@ function evaluateBoard(aiGrid, profile, state, { bonusMoves = 0, casual = false 
   const playerHp = state.playerHp ?? 50;
   const underLethal = profile.totalImminentDmg >= aiHp;
   const lowHp = aiHp / aiMaxHp < 0.55;
+  const bloodFuryActive = aiHp <= aiMaxHp * 0.6;
+  const personality = casual ? COMMANDER_AI_PROFILES.velerie : getAiPersonality(state);
 
   let score = bonusMoves * 15;
   let aiImminentHeroDmg = 0;
   const syncColorAttacks = new Map();
 
-  // 1. Score AI Walls (prioritizing columns with imminent lethal/high player threats!)
+  // Pre-count AI active charging formations so Chrono-Haste / Storm Conduit / Supernova combos score properly
+  let totalAiCharging = 0;
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const u = aiGrid[r][c];
+      if (u && u.state === "attack" && u.isHead && u.isAnchor) totalAiCharging++;
+    }
+  }
+
+  // 1. Score AI Walls (prioritizing columns with imminent lethal/high player threats + Commander wall traits!)
   const aiWallHpByCol = Array(COLS).fill(0);
   for (let c = 0; c < COLS; c++) {
     for (let r = 0; r < ROWS; r++) {
@@ -189,7 +279,13 @@ function evaluateBoard(aiGrid, profile, state, { bonusMoves = 0, casual = false 
       if (u && u.state === "wall") {
         aiWallHpByCol[c] += u.hp || 12;
         if ((u.wallTier || 1) >= 2 && profile.imminentDmg[c] > 12) {
-          score += 18 * (u.wallTier - 1); // Reward merging walls to hold heavy lanes!
+          score += 18 * (u.wallTier - 1) * personality.wallMergeMult;
+        }
+        // Velerie Fortify Aura synergy: reward adjacent Tier II+ walls reinforcing neighbors
+        if (personality.id === "velerie" && (u.wallTier || 1) >= 2) {
+          const leftW = c > 0 && aiGrid[r][c - 1]?.state === "wall";
+          const rightW = c + 1 < COLS && aiGrid[r][c + 1]?.state === "wall";
+          if (leftW || rightW) score += 8;
         }
       }
     }
@@ -199,16 +295,16 @@ function evaluateBoard(aiGrid, profile, state, { bonusMoves = 0, casual = false 
       const inc = profile.incomingDmg[c];
       if (imm > 0) {
         const blocked = Math.min(wHp, imm);
-        score += blocked * (underLethal ? 4.2 : lowHp ? 2.8 : 2.1);
+        score += blocked * (underLethal ? 4.2 : lowHp ? 2.8 : 2.1) * personality.wallWeight * personality.conduitWallMult;
       } else if (inc > 0) {
-        score += Math.min(wHp, inc) * 1.1;
+        score += Math.min(wHp, inc) * 1.1 * personality.wallWeight * personality.conduitWallMult;
       } else {
-        score += Math.min(wHp, 24) * 0.35;
+        score += Math.min(wHp, 24) * 0.35 * personality.wallWeight;
       }
     }
   }
 
-  // 2. Score AI Attack Formations with Lane-Aware Counter-Play
+  // 2. Score AI Attack Formations with Lane-Aware Counter-Play & All 42 Faction Traits
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
       const u = aiGrid[r][c];
@@ -216,16 +312,11 @@ function evaluateBoard(aiGrid, profile, state, { bonusMoves = 0, casual = false 
       const def = UNIT_TYPES[u.typeId] || UNIT_TYPES[u.color];
       const trait = def?.trait;
       const isCoreArcher = trait === "indirect";
-      const isTrueIndirect =
-        trait === "arcane_snipe" ||
-        trait === "divine_grace" ||
-        trait === "wall_leap" ||
-        trait === "supernova" ||
-        trait === "soul_devour";
+      const isTrueIndirect = isTrueIndirectTrait(trait);
       const isIndirect = isCoreArcher || isTrueIndirect;
-      const isShieldbreaker = trait === "shieldbreaker" || trait === "cleave";
-      const isDelayTrait = trait === "arcane_snipe" || trait === "hex_delay";
-      const dmg = u.fullDmg ?? u.dmg ?? def.baseDmg;
+      const isShieldbreaker = isShieldbreakerTrait(trait);
+      const isDelayTrait = trait === "arcane_snipe" || trait === "hex_delay" || trait === "raven_omen";
+      const dmg = (u.fullDmg ?? u.dmg ?? def.baseDmg) + (bloodFuryActive && trait === "blood_fury" ? 4 : 0);
       const tl = u.turnsLeft ?? def.charge ?? 1;
       const mult = u.fusionCount || 1;
       const syncKey = `${u.color}_${tl}`;
@@ -233,13 +324,32 @@ function evaluateBoard(aiGrid, profile, state, { bonusMoves = 0, casual = false 
 
       // Base offensive power scaled across CoH 1T–6T charge horizons
       const speedMult = tl <= 1 ? 1.25 : tl === 2 ? 1.08 : tl === 3 ? 0.95 : tl === 4 ? 0.86 : 0.78;
-      score += dmg * 2.0 * speedMult;
+      score += dmg * 2.0 * speedMult * personality.aggroWeight;
       if (mult >= 2) score += 28 * (mult - 1); // Fusion hunger!
       if (u.tier === "champion") score += 26;
       else if (u.tier === "elite") score += 15;
 
-      if (lowHp && (trait === "lifesteal" || trait === "mending_aura" || trait === "divine_grace" || trait === "sanctuary")) {
-        score += 14;
+      // Sustain & Faction-Signature Combo Valuations
+      if (lowHp && (trait === "lifesteal" || trait === "mending_aura" || trait === "divine_grace" || trait === "sanctuary" || trait === "cairn_weaver")) {
+        score += 14 * personality.lifestealMult;
+      }
+      if (trait === "mana_siphon" && (state.playerMp ?? 0) >= 20) {
+        score += personality.siphonBonus;
+      }
+      if ((trait === "arcane_surge" || trait === "siege_conduit" || trait === "starfall") && (state.enemyMp ?? 0) < 100) {
+        score += personality.mpBatteryBonus;
+      }
+      if ((trait === "chrono_haste" || trait === "storm_conduit" || trait === "supernova") && totalAiCharging >= 2) {
+        score += Math.max(12, personality.chronoComboBonus);
+      }
+      if (trait === "raven_omen" && profile.activeChargingCount >= 1) {
+        score += 14 * profile.activeChargingCount;
+      }
+      if (trait === "blood_fury" && bloodFuryActive) {
+        score += 10;
+      }
+      if ((trait === "bulwark" || trait === "bulwark_ward" || trait === "reckless_cleave") && profile.imminentDmg[c] > 0) {
+        score += 10; // Armored/Fury elites shrug off early chip!
       }
 
       if (!casual) {
@@ -254,24 +364,24 @@ function evaluateBoard(aiGrid, profile, state, { bonusMoves = 0, casual = false 
           if (isTrueIndirect && pWall >= 12) score += 22; // True Indirect ignores walls & cover!
           else if (isCoreArcher && pWall >= 12) {
             const hasUnitBehind = profile.colTotalHp[lane] > pWall;
-            score += hasUnitBehind ? 7 : -6; // Core Archer takes 50% cover & cannot bypass wall into Hero HP
+            score += hasUnitBehind ? 7 : -6;
           }
-          if (isShieldbreaker && pWall >= 12) score += 24; // 1.5x wall shred!
-          if (isDelayTrait && (pImm > 0 || pInc > 0)) score += 24; // Delay player's charge!
-          if (trait === "dread_drain" && (pImm > 0 || pInc > 0)) score += 18; // Sap opposing charging lane!
+          if (isShieldbreaker && pWall >= 12) score += 24 * personality.shieldbreakerMult;
+          if (isDelayTrait && (pImm > 0 || pInc > 0)) score += 24 * personality.delayMult;
+          if (trait === "dread_drain" && (pImm > 0 || pInc > 0)) score += 18 * personality.delayMult;
 
           // Predatory lane targeting
           if (profile.exposedIdleBoss[lane] && (isIndirect || pWall === 0)) {
-            score += tl <= 2 ? 15 : 8; // Chip uncharged Elites/Champions before they activate
+            score += (tl <= 2 ? 15 : 8) * personality.bossHuntMult;
           }
           if (profile.rampingCharge[lane] > 0 && (isIndirect || pWall === 0)) {
-            score += 24; // Disrupt early 50% ramping player boss before it matures!
+            score += 24 * personality.bossHuntMult;
           }
           if (pWall === 0) {
-            score += 18; // Open lane straight to Player Hero HP!
+            score += 18 * personality.aggroWeight;
             if (tl <= 1) aiImminentHeroDmg += Math.max(0, perLane - profile.colTotalHp[lane]);
           } else if (!isIndirect && !isShieldbreaker && pWall >= 24) {
-            score -= 12; // Avoid wasting direct non-Shieldbreaker shots into a Tier II/III wall
+            score -= 12;
           }
         }
       }
@@ -282,7 +392,7 @@ function evaluateBoard(aiGrid, profile, state, { bonusMoves = 0, casual = false 
   for (const [key, count] of syncColorAttacks.entries()) {
     if (count >= 2) {
       const col = key[0];
-      score += (count - 1) * (col === "G" ? 24 : 16);
+      score += (count - 1) * (col === "G" ? 24 : 16) * personality.syncLinkMult;
     }
   }
 
@@ -663,7 +773,10 @@ export function runAiTurn(state) {
     player: flipGridRows(state.enemy),
     enemy: null,
     playerFaction: state.enemyFaction || "north",
+    playerCommander: state.enemyCommander || getCommander(null, state.enemyFaction || "north").id,
     playerLoadout: state.enemyLoadout || null,
+    playerHp: state.enemyHp ?? 50,
+    playerMaxHp: state.enemyMaxHp ?? 50,
     moves: state.enemyMovesPerTurn || 3,
     movesPerTurn: state.enemyMovesPerTurn || 3,
     reserves: cloneState(state.enemyReserves || { elites: 4, champions: 2 }),
