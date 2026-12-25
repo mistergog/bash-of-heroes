@@ -2080,7 +2080,7 @@ body[data-style="pixel"] .battle-line {
 .unit-art {
   width: 100%;
   height: 100%;
-  object-fit: fill;
+  object-fit: contain;
   display: block;
   border-radius: 7px;
   pointer-events: none;
@@ -2563,8 +2563,10 @@ body[data-style="pixel"] .unit.has-art.is-fused {
 
 /* Unified Multi-Tile Units (crosses the 3px grid gap cleanly) */
 .unit.size-1x2 {
-  width: 88%;
-  height: calc(188% + 3px);
+  left: 3%;
+  top: 3%;
+  width: 94%;
+  height: calc(194% + 3px);
   z-index: 3;
 }
 
