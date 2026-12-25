@@ -409,6 +409,48 @@ export function setPlayerCommander(state, commanderId) {
   return state;
 }
 
+export function setEnemyCommander(state, commanderId) {
+  if (!state || !state.aiEnabled) return state;
+  const cmd = getCommander(commanderId, state.enemyFaction || "north");
+  const nextFaction = cmd.faction || "north";
+  const fac = FACTIONS[nextFaction] || FACTIONS.north;
+  state.enemyCommander = cmd.id;
+  state.enemyFaction = nextFaction;
+  state.enemyLoadout = normalizeLoadout(null, nextFaction);
+  if (cmd.defaultSpellId && hasOwn(HERO_SPELLS, cmd.defaultSpellId)) {
+    state.enemySpellId = cmd.defaultSpellId;
+  }
+  if (state.enemy) {
+    const colorToCore = Object.create(null);
+    for (const id of fac.core) {
+      const d = UNIT_TYPES[id];
+      if (d) colorToCore[d.color] = id;
+    }
+    const aiGrid = flipGridRows(state.enemy);
+    const swaps = [];
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const u = aiGrid[r][c];
+        if (!u || !u.isAnchor || u.state !== "idle") continue;
+        let targetType = null;
+        if (u.tier === "core") targetType = colorToCore[u.color];
+        else if (u.tier === "elite") targetType = state.enemyLoadout.elites[u.color];
+        else if (u.tier === "champion") targetType = state.enemyLoadout.champions[u.color];
+        if (targetType && targetType !== u.typeId && hasOwn(UNIT_TYPES, targetType)) {
+          swaps.push({ r, c, uid: u.uid, hp: u.hp, targetType });
+        }
+      }
+    }
+    for (const sw of swaps) {
+      removeUnitByUid(aiGrid, sw.uid);
+      placePlayerUnit(aiGrid, sw.r, sw.c, sw.targetType, { uid: sw.uid, hp: sw.hp });
+    }
+    recalcDamage({ mode: "battle", player: aiGrid, artifact: state.enemyArtifact || "none" });
+    state.enemy = flipGridRows(aiGrid);
+  }
+  return state;
+}
+
 export function setHeroSpell(state, spellId) {
   state.heroSpellId = hasOwn(HERO_SPELLS, spellId) ? spellId : "smite";
   return state;
@@ -449,6 +491,23 @@ function triggerWallBrokenTrait(state, ownerSide, brokenCount) {
     ? addEnemyMp(state, baseMp)
     : addPlayerMp(state, baseMp);
   return { mpGained, label: cmd.wallTraitLabel || "Soul Siphon" };
+}
+
+/**
+ * Commander Wall Trait: Archmage Zarek's Arcane Conduit (Battle Mode only).
+ * Whenever an enemy attack damages a Runic Aegis wall, Zarek channels +5 MP.
+ */
+function triggerWallHitTrait(state, ownerSide, hitCount) {
+  if (!state || state.mode !== "battle" || hitCount <= 0) return { mpGained: 0, label: "" };
+  const cmd = ownerSide === "enemy"
+    ? getCommander(state.enemyCommander, state.enemyFaction)
+    : getCommander(state.playerCommander, state.playerFaction);
+  if (cmd.wallTrait !== "arcane_conduit") return { mpGained: 0, label: "" };
+  const baseMp = hitCount * 5;
+  const mpGained = ownerSide === "enemy"
+    ? addEnemyMp(state, baseMp)
+    : addPlayerMp(state, baseMp);
+  return { mpGained, label: cmd.wallTraitLabel || "Arcane Conduit" };
 }
 
 function countColorFormations(grid, color) {
@@ -779,7 +838,7 @@ export function recalcDamage(state) {
         const turnsLeft = u.turnsLeft ?? 0;
         if (isBattle && chargeTotal >= 2 && turnsLeft > 0) {
           const progress = Math.max(0, Math.min(1, 1 - (turnsLeft / chargeTotal)));
-          const rampFloor = def.trait === "bulwark" ? 0.75 : 0.50;
+          const rampFloor = (def.trait === "bulwark" || def.trait === "bulwark_ward") ? 0.75 : 0.50;
           const rampFactor = rampFloor + (1 - rampFloor) * progress;
           u.dmg = Math.max(1, Math.round(raw * rampFactor) - penalty);
         } else {
@@ -1395,12 +1454,17 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
         trait === "supernova" ||
         trait === "soul_devour" ||
         trait === "cairn_weaver" ||
-        trait === "raven_omen";
+        trait === "raven_omen" ||
+        trait === "chrono_haste" ||
+        trait === "starfall" ||
+        trait === "storm_conduit";
       const isShieldbreaker =
         trait === "shieldbreaker" ||
         trait === "cleave" ||
         trait === "reckless_cleave" ||
-        trait === "earthshaker";
+        trait === "earthshaker" ||
+        trait === "rune_blast" ||
+        trait === "siege_conduit";
       const delaysTarget = trait === "arcane_snipe" || trait === "hex_delay";
       const traitNotes = [];
       if (state.mode === "battle" && trait === "blood_fury" && (state.playerHp ?? 50) <= (state.playerMaxHp ?? 50) * 0.6) {
@@ -1460,27 +1524,46 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
         if (omenDelayed > 0) traitNotes.push(`Omen of Dread +1⏳ (${omenDelayed})`);
       }
 
-      if (trait === "supernova") {
+      if (trait === "supernova" || trait === "storm_conduit") {
+        const boostAmt = trait === "storm_conduit" ? 6 : 5;
         const boostedFids = new Set();
         for (let pr = 0; pr < ROWS; pr++) {
           for (let pc = 0; pc < COLS; pc++) {
             const ally = state.player[pr][pc];
             if (ally && ally.state === "attack" && ally.formationId !== u.formationId) {
-              ally.bonusDmg = (ally.bonusDmg || 0) + 5;
+              ally.bonusDmg = (ally.bonusDmg || 0) + boostAmt;
               boostedFids.add(ally.formationId);
             }
           }
         }
         if (boostedFids.size > 0) {
           recalcDamage(state);
-          traitNotes.push(`Supernova +5 DMG to ${boostedFids.size} charging all${boostedFids.size === 1 ? "y" : "ies"}`);
+          const bLabel = trait === "storm_conduit" ? "Storm Conduit" : "Supernova";
+          traitNotes.push(`${bLabel} +${boostAmt} DMG to ${boostedFids.size} charging all${boostedFids.size === 1 ? "y" : "ies"}`);
+        }
+      }
+
+      if (trait === "chrono_haste") {
+        const spedFids = new Set();
+        for (let pr = 0; pr < ROWS; pr++) {
+          for (let pc = 0; pc < COLS; pc++) {
+            const ally = state.player[pr][pc];
+            if (ally && ally.state === "attack" && ally.formationId !== u.formationId && (ally.turnsLeft ?? 0) > 1) {
+              ally.turnsLeft = Math.max(1, ally.turnsLeft - 1);
+              spedFids.add(ally.formationId);
+            }
+          }
+        }
+        if (spedFids.size > 0) {
+          recalcDamage(state);
+          traitNotes.push(`Chrono-Haste -1⏳ (${spedFids.size} all${spedFids.size === 1 ? "y" : "ies"})`);
         }
       }
 
       let fortifiedCount = 0;
       const fortifiedWallCells = [];
-      if (trait === "rootwall" || trait === "cairn_weaver") {
-        const wallBonus = trait === "cairn_weaver" ? 4 : (u.typeId === "CGC" ? 6 : 5);
+      if (trait === "rootwall" || trait === "cairn_weaver" || trait === "bulwark_ward") {
+        const wallBonus = trait === "bulwark_ward" ? 3 : (trait === "cairn_weaver" ? 4 : (u.typeId === "CGC" ? 6 : 5));
         for (let wr = 0; wr < ROWS; wr++) {
           for (let wc = 0; wc < COLS; wc++) {
             const wUnit = state.player[wr][wc];
@@ -1494,14 +1577,14 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
           }
         }
         if (fortifiedCount > 0) {
-          const wLabel = trait === "cairn_weaver" ? "Cairn Weaver" : (u.typeId === "CGC" ? "Living Cairn" : "Rootwall");
+          const wLabel = trait === "bulwark_ward" ? "Bulwark Ward" : (trait === "cairn_weaver" ? "Cairn Weaver" : (u.typeId === "CGC" ? "Living Cairn" : "Rootwall"));
           traitNotes.push(`${wLabel} +${wallBonus} HP (${fortifiedCount} wall${fortifiedCount === 1 ? "" : "s"})`);
         }
       }
 
       let firebreathRow = -1;
       let splashDmgDealt = 0;
-      if (trait === "firebreath" || trait === "earthshaker") {
+      if (trait === "firebreath" || trait === "earthshaker" || trait === "starfall") {
         const splashAmt = trait === "earthshaker" ? 5 : 4;
         const frontRow = findFrontmostOccupiedEnemyRow(state.enemy);
         if (frontRow !== -1) {
@@ -1517,23 +1600,26 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
             splashDmgDealt += sRes.dealt || 0;
             hitCount++;
           }
-          if (hitCount > 0) traitNotes.push(`${trait === "earthshaker" ? "Earthshaker" : "Firebreath"} ${splashAmt} splash to Row ${ROWS - frontRow}`);
+          const spLabel = trait === "starfall" ? "Starfall" : (trait === "earthshaker" ? "Earthshaker" : "Firebreath");
+          if (hitCount > 0) traitNotes.push(`${spLabel} ${splashAmt} splash to Row ${ROWS - frontRow}`);
         }
       }
 
-      if (trait === "hellfire") {
+      if (trait === "hellfire" || trait === "rune_blast") {
+        const adjSplash = trait === "rune_blast" ? 4 : 3;
         let hfHits = 0;
         for (const adjCol of [c - 1, c + 1]) {
           if (adjCol < 0 || adjCol >= COLS) continue;
           for (let er = ROWS - 1; er >= 0; er--) {
             if (!state.enemy[er][adjCol]) continue;
-            const sRes = applyEnemyDamage(state.enemy, er, adjCol, 3, { battleMode: state.mode === "battle" });
+            const sRes = applyEnemyDamage(state.enemy, er, adjCol, adjSplash, { battleMode: state.mode === "battle" });
             splashDmgDealt += sRes.dealt || 0;
             hfHits++;
             break;
           }
         }
-        if (hfHits > 0) traitNotes.push(`Hellfire 3 splash (${hfHits} adj lane${hfHits === 1 ? "" : "s"})`);
+        const adjLabel = trait === "rune_blast" ? "Rune Blast" : "Hellfire";
+        if (hfHits > 0) traitNotes.push(`${adjLabel} ${adjSplash} splash (${hfHits} adj lane${hfHits === 1 ? "" : "s"})`);
       }
 
       const lanes = u.w === 2 ? [c, c + 1] : [c];
@@ -1693,8 +1779,17 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
         const mpEarned = addPlayerMp(state, totalDmgDealt);
         if (mpEarned > 0) traitNotes.push(`+${mpEarned} MP`);
       }
+      if (state.mode === "battle" && (trait === "arcane_surge" || trait === "siege_conduit" || trait === "starfall")) {
+        const bonusMp = trait === "siege_conduit" ? 15 : (trait === "starfall" ? 10 : 5);
+        const gained = addPlayerMp(state, bonusMp);
+        if (gained > 0) traitNotes.push(`${def.traitLabel} +${gained} MP`);
+      }
       if (state.aiEnabled && enemyComebackMp > 0) {
         traitNotes.push(`AI +${enemyComebackMp} MP`);
+      }
+      if (wallDmgDealt > 0 && state.aiEnabled) {
+        const conduit = triggerWallHitTrait(state, "enemy", 1);
+        if (conduit.mpGained > 0) traitNotes.push(`AI ${conduit.label} +${conduit.mpGained} MP`);
       }
       if (enemyWallsBroken > 0) {
         const siphon = triggerWallBrokenTrait(state, "enemy", enemyWallsBroken);
@@ -1928,6 +2023,10 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null, opts = {}) 
   }
 
   let heroDmg = 0;
+  if (wallDmgDealt > 0) {
+    const conduit = triggerWallHitTrait(state, "player", 1);
+    if (conduit.mpGained > 0) mpGained += conduit.mpGained;
+  }
   if (rem > 0) {
     if (coreArcherArcs) {
       heroShieldedByWall = true;
@@ -2042,12 +2141,17 @@ function resolveAiVolleys(state, steps) {
       trait === "supernova" ||
       trait === "soul_devour" ||
       trait === "cairn_weaver" ||
-      trait === "raven_omen";
+      trait === "raven_omen" ||
+      trait === "chrono_haste" ||
+      trait === "starfall" ||
+      trait === "storm_conduit";
     const isShieldbreaker =
       trait === "shieldbreaker" ||
       trait === "cleave" ||
       trait === "reckless_cleave" ||
-      trait === "earthshaker";
+      trait === "earthshaker" ||
+      trait === "rune_blast" ||
+      trait === "siege_conduit";
     const isArcaneSnipe = trait === "arcane_snipe" || trait === "hex_delay";
     const isSoulDevour = trait === "soul_devour";
     const aiBloodFury = (trait === "blood_fury" && (state.enemyHp ?? 50) <= (state.enemyMaxHp ?? 50) * 0.6) ? 4 : 0;
@@ -2079,21 +2183,35 @@ function resolveAiVolleys(state, steps) {
       }
       if (delayed > 0) perkNotes.push(`AI Omen of Dread +1⏳ (${delayed})`);
     }
-    if (trait === "supernova") {
+    if (trait === "supernova" || trait === "storm_conduit") {
+      const boostAmt = trait === "storm_conduit" ? 6 : 5;
       const boosted = new Set();
       for (let ar = 0; ar < ROWS; ar++) {
         for (let ac = 0; ac < COLS; ac++) {
           const ally = aiGrid[ar][ac];
           if (ally && ally.state === "attack" && ally.formationId !== u.formationId) {
-            ally.bonusDmg = (ally.bonusDmg || 0) + 5;
+            ally.bonusDmg = (ally.bonusDmg || 0) + boostAmt;
             boosted.add(ally.formationId);
           }
         }
       }
-      if (boosted.size > 0) perkNotes.push(`AI Supernova +5 DMG (${boosted.size})`);
+      if (boosted.size > 0) perkNotes.push(`AI ${trait === "storm_conduit" ? "Storm Conduit" : "Supernova"} +${boostAmt} DMG (${boosted.size})`);
     }
-    if (trait === "rootwall" || trait === "cairn_weaver") {
-      const wallBonus = trait === "cairn_weaver" ? 4 : (u.typeId === "CGC" ? 6 : 5);
+    if (trait === "chrono_haste") {
+      const sped = new Set();
+      for (let ar = 0; ar < ROWS; ar++) {
+        for (let ac = 0; ac < COLS; ac++) {
+          const ally = aiGrid[ar][ac];
+          if (ally && ally.state === "attack" && ally.formationId !== u.formationId && (ally.turnsLeft ?? 0) > 1) {
+            ally.turnsLeft = Math.max(1, ally.turnsLeft - 1);
+            sped.add(ally.formationId);
+          }
+        }
+      }
+      if (sped.size > 0) perkNotes.push(`AI Chrono-Haste -1⏳ (${sped.size})`);
+    }
+    if (trait === "rootwall" || trait === "cairn_weaver" || trait === "bulwark_ward") {
+      const wallBonus = trait === "bulwark_ward" ? 3 : (trait === "cairn_weaver" ? 4 : (u.typeId === "CGC" ? 6 : 5));
       let count = 0;
       for (let wr = 0; wr < ROWS; wr++) {
         for (let wc = 0; wc < COLS; wc++) {
@@ -2106,10 +2224,10 @@ function resolveAiVolleys(state, steps) {
           }
         }
       }
-      if (count > 0) perkNotes.push(`AI ${trait === "cairn_weaver" ? "Cairn Weaver" : "Rootwall"} +${wallBonus} HP`);
+      if (count > 0) perkNotes.push(`AI ${trait === "bulwark_ward" ? "Bulwark Ward" : (trait === "cairn_weaver" ? "Cairn Weaver" : "Rootwall")} +${wallBonus} HP`);
     }
     let aiSplashDmg = 0;
-    if (trait === "firebreath" || trait === "earthshaker") {
+    if (trait === "firebreath" || trait === "earthshaker" || trait === "starfall") {
       const splashAmt = trait === "earthshaker" ? 5 : 4;
       let frontPRow = -1;
       for (let pr = 0; pr < ROWS; pr++) {
@@ -2151,10 +2269,12 @@ function resolveAiVolleys(state, steps) {
             removeUnitByUid(state.player, pTarget.uid);
           }
         }
-        perkNotes.push(`AI ${trait === "earthshaker" ? "Earthshaker" : "Firebreath"} ${splashAmt} splash`);
+        const spLbl = trait === "starfall" ? "Starfall" : (trait === "earthshaker" ? "Earthshaker" : "Firebreath");
+        perkNotes.push(`AI ${spLbl} ${splashAmt} splash`);
       }
     }
-    if (trait === "hellfire") {
+    if (trait === "hellfire" || trait === "rune_blast") {
+      const adjSplash = trait === "rune_blast" ? 4 : 3;
       let hfHits = 0;
       for (const adjCol of [c - 1, c + 1]) {
         if (adjCol < 0 || adjCol >= COLS) continue;
@@ -2162,7 +2282,7 @@ function resolveAiVolleys(state, steps) {
           const pTarget = state.player[pr][adjCol];
           if (!pTarget) continue;
           if (pTarget.state === "wall") {
-            const dealt = Math.min(pTarget.hp, 3);
+            const dealt = Math.min(pTarget.hp, adjSplash);
             aiSplashDmg += dealt;
             pTarget.hp -= dealt;
             if (pTarget.hp <= 0) state.player[pr][adjCol] = null;
@@ -2170,26 +2290,26 @@ function resolveAiVolleys(state, steps) {
           } else if (pTarget.state === "attack") {
             const pFid = pTarget.formationId;
             const cur = pTarget.dmg || 1;
-            const dealt = Math.min(cur, 3);
+            const dealt = Math.min(cur, adjSplash);
             aiSplashDmg += dealt;
-            if (3 >= cur) {
+            if (adjSplash >= cur) {
               for (let rr = 0; rr < ROWS; rr++) for (let cc = 0; cc < COLS; cc++) if (state.player[rr][cc]?.formationId === pFid) state.player[rr][cc] = null;
             } else {
               for (let rr = 0; rr < ROWS; rr++) for (let cc = 0; cc < COLS; cc++) {
                 const t = state.player[rr][cc];
-                if (t && t.formationId === pFid) { t.dmgPenalty = (t.dmgPenalty || 0) + 3; t.dmg = Math.max(1, t.dmg - 3); if (t.fullDmg != null) t.fullDmg = Math.max(1, t.fullDmg - 3); }
+                if (t && t.formationId === pFid) { t.dmgPenalty = (t.dmgPenalty || 0) + adjSplash; t.dmg = Math.max(1, t.dmg - adjSplash); if (t.fullDmg != null) t.fullDmg = Math.max(1, t.fullDmg - adjSplash); }
               }
             }
           } else {
             const curHp = pTarget.hp ?? IDLE_UNIT_HP[pTarget.tier] ?? 4;
-            aiSplashDmg += Math.min(curHp, 3);
+            aiSplashDmg += Math.min(curHp, adjSplash);
             removeUnitByUid(state.player, pTarget.uid);
           }
           hfHits++;
           break;
         }
       }
-      if (hfHits > 0) perkNotes.push("AI Hellfire 3 splash");
+      if (hfHits > 0) perkNotes.push(`AI ${trait === "rune_blast" ? "Rune Blast" : "Hellfire"} ${adjSplash} splash`);
     }
 
     const fid = u.formationId;
@@ -2247,6 +2367,10 @@ function resolveAiVolleys(state, steps) {
     let aiMpEarned = 0;
     if (totalAiDmgDealt > 0) {
       aiMpEarned = addEnemyMp(state, totalAiDmgDealt);
+    }
+    if (trait === "arcane_surge" || trait === "siege_conduit" || trait === "starfall") {
+      const bonusMp = trait === "siege_conduit" ? 15 : (trait === "starfall" ? 10 : 5);
+      aiMpEarned += addEnemyMp(state, bonusMp);
     }
 
     if (trait === "mana_siphon" && totalAiDmgDealt > 0) {

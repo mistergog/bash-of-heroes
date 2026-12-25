@@ -1,7 +1,7 @@
 import { UNIT_TYPES, WALL_SVG, WALL_TIER2_SVG, WALL_TIER3_SVG, ARTIFACTS, HERO_SPELLS, FACTIONS, COMMANDERS, getCommander, normalizeLoadout } from "./units.js";
 import {
   COLS, ROWS, IDLE_UNIT_HP, DEFAULT_RESERVES, createEmptyGrid, cloneState, normalizeState,
-  setBattleArtifact, setHeroSpell, setPlayerLoadout, setPlayerCommander, applyHeroLevelCaps,
+  setBattleArtifact, setHeroSpell, setPlayerLoadout, setPlayerCommander, setEnemyCommander, applyHeroLevelCaps,
   placePlayerUnit, placeEnemyUnit, removeUnitByUid, resolveBoard,
   getBackMostIdleUid, findUnitAnchorByUid, findDropRow,
   countEnemies, countOccupiedTiles, resolveVolley, endTurn, callReinforcements, canCallReinforcements,
@@ -59,6 +59,15 @@ const ART_FILES = {
   CRC: "clans_champ_rc.webp",
   CBC: "clans_champ_bc.webp",
   CGC: "clans_champ_gc.webp",
+  AR: "arcane_core_r.webp",
+  AB: "arcane_core_b.webp",
+  AG: "arcane_core_g.webp",
+  ARE: "arcane_elite_re.webp",
+  ABE: "arcane_elite_be.webp",
+  AGE: "arcane_elite_ge.webp",
+  ARC: "arcane_champ_rc.webp",
+  ABC: "arcane_champ_bc.webp",
+  AGC: "arcane_champ_gc.webp",
   E: "enemy_e.webp",
   EE: "enemy_ee.webp",
   EC: "enemy_ec.webp",
@@ -71,7 +80,10 @@ const ART_FILES = {
   NWALL3: "north_wall_w3.webp",
   CWALL: "clans_wall_w.webp",
   CWALL2: "clans_wall_w2.webp",
-  CWALL3: "clans_wall_w3.webp"
+  CWALL3: "clans_wall_w3.webp",
+  AWALL: "arcane_wall_w.webp",
+  AWALL2: "arcane_wall_w2.webp",
+  AWALL3: "arcane_wall_w3.webp"
 };
 
 const hasOwn = (obj, key) => typeof key === "string" && Object.prototype.hasOwnProperty.call(obj, key);
@@ -84,7 +96,9 @@ function getArtSrc(style, unit, isEnemy = false) {
     const tier = unit.wallTier || 1;
     const ownerFac = isEnemy ? (state?.enemyFaction || "north") : (state?.playerFaction || "south");
     const uFac = UNIT_TYPES[unit.typeId]?.faction || ownerFac;
-    if (uFac === "clans") {
+    if (uFac === "arcane") {
+      key = tier >= 3 ? "AWALL3" : tier === 2 ? "AWALL2" : "AWALL";
+    } else if (uFac === "clans") {
       key = tier >= 3 ? "CWALL3" : tier === 2 ? "CWALL2" : "CWALL";
     } else if (uFac === "north" || (isEnemy && uFac !== "south")) {
       key = tier >= 3 ? "NWALL3" : tier === 2 ? "NWALL2" : "NWALL";
@@ -654,6 +668,132 @@ const STARTER_PUZZLES = [
     heroSpellId: "smite",
     enemySpellId: "rally",
     enemyArtifact: "leaf_plate"
+  }),
+  buildPuzzle(
+    "44. Sunshield Fortify (Velerie Drill · Battle)",
+    2,
+    [
+      [0,2,"R"], [1,2,"R"], [2,2,"G"], [3,2,"R"], [4,2,"R"],
+      [0,3,"R"], [1,3,"B"],
+      [0,4,"G"], [1,4,"R"], [2,4,"B"],
+      [0,5,"G"],
+      [0,6,"B"]
+    ],
+    [
+      [5,2,{ hp: 12, atk: 14, timer: 1, maxTimer: 4 }]
+    ],
+    { mode: "battle", movesPerTurn: 2, playerHp: 2, enemyHp: 12, playerFaction: "south", playerCommander: "velerie", reserves: { elites: 0, champions: 0 } }
+  ),
+  buildPuzzle(
+    "45. Hellfire & Bone Dragon (Malakor)",
+    1,
+    [
+      [0,3,"NRE"], [2,3,"NR"],
+      [0,4,"NR"],
+      [0,6,"NBC"], [2,6,"NB"], [3,6,"NB"],
+      [2,7,"NB"], [3,7,"NG"], [4,7,"NB"]
+    ],
+    [
+      [5,2,3],
+      [5,3,24],
+      [5,4,3],
+      [5,6,{ hp: 30, isWall: true }],
+      [5,7,{ hp: 30, isWall: true }],
+      [3,6,{ typeId: "EC", hp: 52 }]
+    ],
+    { playerFaction: "north", playerCommander: "malakor" }
+  ),
+  buildPuzzle(
+    "46. Earthshaker & Swift Pounce (Cormac)",
+    1,
+    [
+      [0,2,"CRC"], [2,2,"CR"], [3,2,"CG"], [4,2,"CR"],
+      [2,3,"CR"], [3,3,"CR"],
+      [0,5,"CGE"], [2,5,"CG"],
+      [0,6,"CG"]
+    ],
+    [
+      [5,0,5],
+      [5,2,{ hp: 30, isWall: true }],
+      [5,3,{ hp: 30, isWall: true }],
+      [3,2,{ typeId: "EC", hp: 28 }],
+      [5,5,{ hp: 30, isWall: true }],
+      [4,5,17],
+      [5,7,5]
+    ],
+    { playerFaction: "clans", playerCommander: "cormac" }
+  ),
+  buildPuzzle(
+    "47. Rune Blast & Starfall (Zarek)",
+    2,
+    [
+      [0,1,"ARE"], [2,1,"AR"], [3,1,"AB"], [4,1,"AR"],
+      [0,2,"AG"],
+      [0,3,"AGC"], [2,3,"AG"], [3,3,"AG"], [2,4,"AG"],
+      [0,5,"AB"],
+      [0,6,"ABC"], [2,6,"AB"], [3,6,"AB"], [2,7,"AB"]
+    ],
+    [
+      [5,0,4],
+      [5,1,{ hp: 24, isWall: true }],
+      [4,1,6],
+      [5,2,4],
+      [5,3,{ hp: 30, isWall: true }],
+      [5,4,{ hp: 30, isWall: true }],
+      [3,3,{ typeId: "EC", hp: 48 }],
+      [5,6,{ hp: 30, isWall: true }],
+      [5,7,{ hp: 30, isWall: true }],
+      [3,6,{ typeId: "EC", hp: 58 }]
+    ],
+    { playerFaction: "arcane", playerCommander: "zarek" }
+  ),
+  buildPuzzle(
+    "48. Chrono-Haste & Conduit (Zarek Drill · Battle)",
+    3,
+    [
+      [0,0,"AR"], [1,0,"AR"], [2,0,"AB"],
+      [0,1,"AR"], [1,1,"AG"],
+      [0,2,"ABE"], [2,2,"AB"],
+      [0,3,"AB"], [1,3,"AR"],
+      [0,4,"ARC"], [2,4,"AR"], [3,4,"AR"], [2,5,"AR"], [3,5,"AB"],
+      [0,6,"AR"], [1,6,"AG"],
+      [0,7,"AG"], [1,7,"AB"]
+    ],
+    [
+      [5,1,{ hp: 16, atk: 8, timer: 2 }],
+      [5,2,{ hp: 18, isWall: true }],
+      [4,2,{ hp: 16, atk: 7, timer: 3 }],
+      [5,4,{ hp: 24, isWall: true }],
+      [5,5,{ hp: 24, isWall: true }],
+      [3,4,{ typeId: "EC", hp: 44, atk: 12, timer: 4 }]
+    ],
+    { mode: "battle", movesPerTurn: 3, playerHp: 45, enemyHp: 50, playerFaction: "arcane", playerCommander: "zarek", heroSpellId: "chrono" }
+  ),
+  buildSkirmishLevel("49. Skirmish: Astral Spire (Zarek)", 31049, {
+    aiDifficulty: "tactician",
+    playerFaction: "arcane",
+    enemyFaction: "north",
+    targetTiles: 20,
+    startElites: 1,
+    startChamps: 0,
+    playerHp: 80,
+    enemyHp: 80,
+    heroSpellId: "chrono",
+    enemySpellId: "smite",
+    enemyArtifact: "vampiric_fang"
+  }),
+  buildSkirmishLevel("50. Skirmish: The Grand Conclave (vs Zarek)", 31050, {
+    aiDifficulty: "diabolical",
+    playerFaction: "south",
+    enemyFaction: "arcane",
+    targetTiles: 20,
+    startElites: 2,
+    startChamps: 0,
+    playerHp: 85,
+    enemyHp: 85,
+    heroSpellId: "smite",
+    enemySpellId: "chrono",
+    enemyArtifact: "crown_of_elrath"
   })
 ];
 
@@ -675,6 +815,10 @@ function buildPuzzle(title, moves, pList, eList, opts = {}) {
     movesPerTurn: opts.movesPerTurn || moves,
     playerHp: opts.playerHp ?? 50,
     enemyHp: opts.enemyHp ?? 50,
+    playerFaction: opts.playerFaction || "south",
+    playerCommander: opts.playerCommander,
+    enemyFaction: opts.enemyFaction,
+    enemyCommander: opts.enemyCommander,
     reserves: opts.reserves,
     artifact: opts.artifact || "none",
     heroSpellId: opts.heroSpellId || "smite",
@@ -1077,6 +1221,9 @@ function syncReserveThumb(imgEl, svgEl, typeId, isEnemy) {
 }
 
 function getCommanderPortraitFile(commanderId, side) {
+  if (commanderId === "zarek") {
+    return side === "north" ? "hero_zarek_north.webp" : "hero_zarek_south.webp";
+  }
   if (commanderId === "cormac") {
     return side === "north" ? "hero_cormac_north.webp" : "hero_cormac_south.webp";
   }
@@ -1147,10 +1294,349 @@ function syncHudArt(snapshot = state) {
   }
 
   // Reserve corner thumbnails match the active faction & art style automatically
-  const southType = snapshot.playerFaction === "clans" ? "CR" : snapshot.playerFaction === "north" ? "NR" : "R";
-  const northType = snapshot.enemyFaction === "clans" ? "CR" : snapshot.enemyFaction === "south" ? "R" : "NR";
+  const facThumb = (fac) => (fac === "arcane" ? "AR" : fac === "clans" ? "CR" : fac === "north" ? "NR" : "R");
+  const southType = facThumb(snapshot.playerFaction || "south");
+  const northType = facThumb(snapshot.enemyFaction || "north");
   syncReserveThumb($("player-reserve-thumb"), $("player-reserve-svg"), southType, false);
   syncReserveThumb($("enemy-reserve-thumb"), $("enemy-reserve-svg"), northType, true);
+}
+
+let warRoomOpen = false;
+let warRoomPreviewCmdId = null;
+
+function isWarRoomEditable(snapshot = state) {
+  return snapshot?.mode === "battle" && !snapshot.outcome && (snapshot.turn || 1) === 1 && history.length === 0;
+}
+
+function renderWarRoomModal(snapshot = state) {
+  const modal = $("war-room-modal");
+  if (!modal || !warRoomOpen) return;
+
+  const isBattle = snapshot.mode === "battle";
+  const isSkirmish = isBattle && Boolean(snapshot.aiEnabled);
+  const editable = isWarRoomEditable(snapshot);
+  const activeCmd = getCommander(snapshot.playerCommander, snapshot.playerFaction || "south");
+  const viewedCmd = editable
+    ? activeCmd
+    : getCommander(warRoomPreviewCmdId || activeCmd.id, activeCmd.faction);
+
+  const statusPill = $("war-room-status-pill");
+  if (statusPill) {
+    statusPill.textContent = editable
+      ? "Turn 1 · Editable"
+      : isBattle
+        ? "Battle Underway · Codex View"
+        : "1-Turn Puzzle · Codex View";
+    statusPill.classList.toggle("is-locked", !editable);
+  }
+  const lockNote = $("war-room-lock-note");
+  if (lockNote) {
+    lockNote.textContent = editable
+      ? "Click any Commander to lead this battle with their faction units & signature wall trait."
+      : isBattle
+        ? "Commanders & gear lock after Move 1 (Reset to switch). Click any Commander card below to inspect their units."
+        : "1-Turn Puzzles use fixed squads. Click any Commander card below to browse all 4 factions & unit abilities.";
+  }
+
+  // 1. Commander cards (4 commanders)
+  const cmdGrid = $("war-room-commanders");
+  if (cmdGrid) {
+    cmdGrid.innerHTML = "";
+    Object.values(COMMANDERS).forEach((cmd) => {
+      const card = document.createElement("button");
+      card.type = "button";
+      const isSelected = editable ? cmd.id === activeCmd.id : cmd.id === viewedCmd.id;
+      card.className = `wr-cmd-card${isSelected ? " is-selected" : ""}`;
+      card.setAttribute("aria-pressed", String(isSelected));
+
+      const top = document.createElement("div");
+      top.className = "wr-cmd-top";
+      const img = document.createElement("img");
+      img.className = "wr-cmd-portrait";
+      img.alt = cmd.name;
+      const pFile = getCommanderPortraitFile(cmd.id, "south");
+      setImgWithFallback(img, getHudAssetPath(pFile, artStyle), `assets/art/chiaroscuro/hud/${pFile}`);
+      top.appendChild(img);
+
+      const meta = document.createElement("div");
+      meta.className = "wr-cmd-meta";
+      const nm = document.createElement("div");
+      nm.className = "wr-cmd-name";
+      nm.textContent = cmd.name;
+      const fac = document.createElement("div");
+      fac.className = "wr-cmd-faction";
+      fac.textContent = FACTIONS[cmd.faction]?.name || cmd.faction;
+      meta.appendChild(nm);
+      meta.appendChild(fac);
+      top.appendChild(meta);
+      card.appendChild(top);
+
+      const wallPill = document.createElement("div");
+      wallPill.className = "wr-cmd-wall-pill";
+      wallPill.textContent = `🛡 ${cmd.wallName} · ${cmd.wallTraitLabel}`;
+      card.appendChild(wallPill);
+
+      const desc = document.createElement("p");
+      desc.className = "wr-cmd-desc";
+      desc.textContent = cmd.wallTraitDesc;
+      card.appendChild(desc);
+
+      card.addEventListener("click", () => {
+        sfx.playSelect();
+        if (editable) {
+          setPlayerCommander(state, cmd.id);
+          setPlayerCommander(currentPuzzle, cmd.id);
+          if (cmd.defaultSpellId && hasOwn(HERO_SPELLS, cmd.defaultSpellId)) {
+            setHeroSpell(state, cmd.defaultSpellId);
+            setHeroSpell(currentPuzzle, cmd.defaultSpellId);
+          }
+          warRoomPreviewCmdId = cmd.id;
+          logEvent(`Commander: ${cmd.name} — ${cmd.wallName} (${cmd.wallTraitLabel}: ${cmd.wallTraitDesc})`);
+          refreshHeroXpUI();
+          render();
+          renderWarRoomModal(state);
+        } else {
+          warRoomPreviewCmdId = cmd.id;
+          renderWarRoomModal(state);
+        }
+      });
+
+      cmdGrid.appendChild(card);
+    });
+  }
+
+  // 2. Skirmish Opponent Commander switcher
+  const enemySec = $("war-room-enemy-section");
+  const enemyRow = $("war-room-enemy-commanders");
+  if (enemySec && enemyRow) {
+    enemySec.classList.toggle("hidden", !isSkirmish);
+    if (isSkirmish) {
+      const eCmd = getCommander(snapshot.enemyCommander, snapshot.enemyFaction || "north");
+      enemyRow.innerHTML = "";
+      Object.values(COMMANDERS).forEach((cmd) => {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = `wr-enemy-chip${cmd.id === eCmd.id ? " is-selected" : ""}`;
+        chip.disabled = !editable;
+        const img = document.createElement("img");
+        img.alt = "";
+        const nFile = getCommanderPortraitFile(cmd.id, "north");
+        setImgWithFallback(img, getHudAssetPath(nFile, artStyle), `assets/art/chiaroscuro/hud/${nFile}`);
+        const span = document.createElement("span");
+        span.textContent = `${cmd.name} (${FACTIONS[cmd.faction]?.name || cmd.faction})`;
+        chip.appendChild(img);
+        chip.appendChild(span);
+        chip.addEventListener("click", () => {
+          if (!editable) return;
+          sfx.playSelect();
+          setEnemyCommander(state, cmd.id);
+          setEnemyCommander(currentPuzzle, cmd.id);
+          logEvent(`Opponent Commander: ${cmd.name} (${FACTIONS[cmd.faction]?.name || cmd.faction})`);
+          render();
+          renderWarRoomModal(state);
+        });
+        enemyRow.appendChild(chip);
+      });
+    }
+  }
+
+  // 3. Active Army Roster (9 units: 3 Core, 3 Elites, 3 Champions + Variant toggles where available)
+  const facObj = hasOwn(FACTIONS, viewedCmd.faction) ? FACTIONS[viewedCmd.faction] : FACTIONS.south;
+  const ld = (viewedCmd.faction === snapshot.playerFaction)
+    ? normalizeLoadout(snapshot.playerLoadout, viewedCmd.faction)
+    : normalizeLoadout(null, viewedCmd.faction);
+  const hasVariants = ["R", "B", "G"].some((c) => facObj.elitesByColor[c].length > 1 || facObj.championsByColor[c].length > 1);
+  if ($("war-room-roster-title")) {
+    $("war-room-roster-title").textContent = `${facObj.name} Army Roster (9 Units)`;
+  }
+  if ($("war-room-roster-hint")) {
+    $("war-room-roster-hint").textContent = (editable && hasVariants)
+      ? "Click ⇄ Swap Variant on Elites or Champions to customize your Turn-1 squad."
+      : `${viewedCmd.name}'s 3 Core, 3 Elite & 3 Champion formations.`;
+  }
+
+  const rosterEl = $("war-room-roster");
+  if (rosterEl) {
+    rosterEl.innerHTML = "";
+    const slots = [
+      ...facObj.core.map((id) => ({ id, tier: "core", color: UNIT_TYPES[id].color, variants: [id] })),
+      ...["R", "B", "G"].map((col) => ({ id: ld.elites[col], tier: "elite", color: col, variants: facObj.elitesByColor[col] })),
+      ...["R", "B", "G"].map((col) => ({ id: ld.champions[col], tier: "champion", color: col, variants: facObj.championsByColor[col] }))
+    ];
+    for (const slot of slots) {
+      const def = UNIT_TYPES[slot.id];
+      if (!def) continue;
+      const card = document.createElement("div");
+      card.className = `wr-unit-card color-${def.color}`;
+
+      const thumbWrap = document.createElement("div");
+      thumbWrap.className = `wr-unit-thumb-wrap${def.h === 2 && def.w === 1 ? " is-tall" : ""}`;
+      const artSrc = getArtSrc(artStyle, { typeId: def.id, state: "idle" }, false);
+      if (artSrc) {
+        const img = document.createElement("img");
+        img.className = "wr-unit-thumb";
+        img.alt = def.name;
+        setImgWithFallback(img, artSrc, getArtSrc("chiaroscuro", { typeId: def.id, state: "idle" }, false));
+        thumbWrap.appendChild(img);
+      } else {
+        const svgSpan = document.createElement("span");
+        svgSpan.className = "wr-unit-svg";
+        svgSpan.innerHTML = def.svg;
+        thumbWrap.appendChild(svgSpan);
+      }
+      card.appendChild(thumbWrap);
+
+      const info = document.createElement("div");
+      info.className = "wr-unit-info";
+
+      const head = document.createElement("div");
+      head.className = "wr-unit-head";
+      const nm = document.createElement("span");
+      nm.className = "wr-unit-name";
+      nm.textContent = `${COLOR_SHAPES[def.color] || ""} ${def.name}`;
+      const tierTag = document.createElement("span");
+      tierTag.className = "wr-unit-tier";
+      tierTag.textContent = def.tier === "champion" ? "★★ 2×2" : def.tier === "elite" ? "★ 1×2" : "Core";
+      head.appendChild(nm);
+      head.appendChild(tierTag);
+      info.appendChild(head);
+
+      const stats = document.createElement("div");
+      stats.className = "wr-unit-stats";
+      stats.textContent = `${def.baseDmg} DMG · ⏳${def.charge}T · ${def.traitLabel}`;
+      info.appendChild(stats);
+
+      const tr = document.createElement("div");
+      tr.className = "wr-unit-trait";
+      tr.textContent = def.traitDesc;
+      info.appendChild(tr);
+
+      if (slot.variants.length > 1) {
+        const curIdx = slot.variants.indexOf(slot.id);
+        const nextId = slot.variants[(curIdx + 1) % slot.variants.length];
+        const nextDef = UNIT_TYPES[nextId];
+        const swapBtn = document.createElement("button");
+        swapBtn.type = "button";
+        swapBtn.className = "wr-variant-btn";
+        swapBtn.disabled = !editable;
+        swapBtn.textContent = `⇄ Swap: ${nextDef.name.split(" ").slice(-1)[0]} (${nextDef.baseDmg}/${nextDef.charge}T)`;
+        swapBtn.addEventListener("click", () => {
+          if (!editable) return;
+          sfx.playSelect();
+          const nextLd = normalizeLoadout(state.playerLoadout, viewedCmd.faction);
+          if (slot.tier === "elite") nextLd.elites[slot.color] = nextId;
+          else if (slot.tier === "champion") nextLd.champions[slot.color] = nextId;
+          setPlayerLoadout(state, nextLd);
+          setPlayerLoadout(currentPuzzle, nextLd);
+          logEvent(`Army Loadout: ${nextDef.name} (${nextDef.baseDmg} DMG, ${nextDef.charge}T) — ${nextDef.traitLabel}`);
+          render();
+          renderWarRoomModal(state);
+        });
+        info.appendChild(swapBtn);
+      }
+
+      card.appendChild(info);
+      rosterEl.appendChild(card);
+    }
+  }
+
+  // 4. Hero Spell & Battle Artifact (Battle Mode)
+  const gearSec = $("war-room-gear-section");
+  if (gearSec) {
+    gearSec.classList.toggle("hidden", !isBattle);
+    if (isBattle) {
+      const spellId = hasOwn(HERO_SPELLS, snapshot.heroSpellId) ? snapshot.heroSpellId : "smite";
+      const spRow = $("war-room-spells");
+      if (spRow) {
+        spRow.innerHTML = "";
+        Object.values(HERO_SPELLS).forEach((sp) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = `wr-spell-btn${sp.id === spellId ? " is-selected" : ""}`;
+          btn.disabled = !editable;
+          const img = document.createElement("img");
+          img.className = "wr-spell-icon";
+          img.alt = sp.name;
+          const sf = SPELL_ICON_FILES[sp.id] || "spell_solar_smite.webp";
+          setImgWithFallback(img, getHudAssetPath(sf, artStyle), `assets/art/chiaroscuro/hud/${sf}`);
+          const lbl = document.createElement("span");
+          lbl.textContent = sp.name;
+          btn.appendChild(img);
+          btn.appendChild(lbl);
+          btn.addEventListener("click", () => {
+            if (!editable) return;
+            sfx.playSelect();
+            setHeroSpell(state, sp.id);
+            setHeroSpell(currentPuzzle, sp.id);
+            isAimingSpell = false;
+            clearSpellAim();
+            logEvent(`Equipped Hero Spell: ${sp.name} — ${sp.desc}`);
+            render();
+            renderWarRoomModal(state);
+          });
+          spRow.appendChild(btn);
+        });
+      }
+      if ($("war-room-spell-desc")) {
+        $("war-room-spell-desc").textContent = HERO_SPELLS[spellId]?.desc || "";
+      }
+
+      const artId = hasOwn(ARTIFACTS, snapshot.artifact) ? snapshot.artifact : "none";
+      const artGrid = $("war-room-artifacts");
+      if (artGrid) {
+        artGrid.innerHTML = "";
+        Object.values(ARTIFACTS).forEach((art) => {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = `wr-art-btn${art.id === artId ? " is-selected" : ""}`;
+          btn.disabled = !editable;
+          if (art.id !== "none") {
+            const img = document.createElement("img");
+            img.alt = "";
+            setImgWithFallback(img, `assets/art/hud/artifact_${art.id}.webp`, "");
+            btn.appendChild(img);
+          }
+          const lbl = document.createElement("span");
+          lbl.textContent = art.name;
+          btn.appendChild(lbl);
+          btn.addEventListener("click", () => {
+            if (!editable) return;
+            sfx.playSelect();
+            setBattleArtifact(state, art.id);
+            setBattleArtifact(currentPuzzle, art.id);
+            logEvent(`Equipped Artifact: ${art.name} — ${art.desc}`);
+            render();
+            renderWarRoomModal(state);
+          });
+          artGrid.appendChild(btn);
+        });
+      }
+      if ($("war-room-artifact-desc")) {
+        $("war-room-artifact-desc").textContent = ARTIFACTS[artId]?.desc || "";
+      }
+    }
+  }
+
+  if ($("war-room-wall-summary")) {
+    $("war-room-wall-summary").textContent = `${viewedCmd.name} · ${viewedCmd.wallName} (${viewedCmd.wallTraitLabel})`;
+  }
+  if ($("btn-war-room-done")) {
+    $("btn-war-room-done").textContent = editable ? "Enter Battle" : "Close";
+  }
+}
+
+function openWarRoomModal() {
+  if (activeAnimKind === "combat") return;
+  warRoomOpen = true;
+  warRoomPreviewCmdId = getCommander(state?.playerCommander, state?.playerFaction || "south").id;
+  $("war-room-modal")?.classList.remove("hidden");
+  renderWarRoomModal(state);
+  sfx.playSelect();
+}
+
+function closeWarRoomModal() {
+  warRoomOpen = false;
+  $("war-room-modal")?.classList.add("hidden");
 }
 
 function render(snapshot = state) {
@@ -1169,9 +1655,16 @@ function render(snapshot = state) {
   // Toggle Battle Hero Clusters vs 1-Turn Puzzle Compact Cards (no dead zeroes in Puzzle Mode)
   $("enemy-hero-cluster")?.classList.toggle("hidden", !isBattle);
   $("puzzle-target-card")?.classList.toggle("hidden", isBattle);
-  $("battle-gear-popover")?.classList.toggle("hidden", !isBattle);
   $("player-reserves-card")?.classList.toggle("hidden", !isBattle);
   $("enemy-reserves-card")?.classList.toggle("hidden", !isSkirmish);
+
+  const wrBtnLabel = $("war-room-btn-label");
+  if (wrBtnLabel) {
+    const pCmd = getCommander(snapshot.playerCommander, snapshot.playerFaction || "south");
+    wrBtnLabel.textContent = isWarRoomEditable(snapshot)
+      ? `👑 ${pCmd.name} · Army`
+      : `👑 ${pCmd.name} · Codex`;
+  }
 
   if ($("enemy-nameplate")) {
     const eCmd = getCommander(snapshot.enemyCommander, snapshot.enemyFaction);
@@ -1198,7 +1691,7 @@ function render(snapshot = state) {
   }
   const movePipsEl = $("move-pips");
   if (movePipsEl) {
-    const baseCap = isBattle ? Math.max(1, snapshot.movesPerTurn || 3) : Math.max(1, initialState?.moves || 3);
+    const baseCap = isBattle ? Math.max(1, snapshot.movesPerTurn || 3) : Math.max(1, currentPuzzle?.moves || 3);
     const totalPips = Math.max(baseCap, movesLeft);
     movePipsEl.innerHTML = "";
     if (totalPips <= 6) {
@@ -1531,6 +2024,8 @@ function getUnitTooltip(u, isEnemy, levelMode = "puzzle") {
       traitHint = ` · ${cmd.wallTraitLabel}: Grants +4 MP when destroyed`;
     } else if (levelMode === "battle" && cmd?.wallTrait === "regrowth") {
       traitHint = ` · ${cmd.wallTraitLabel}: Regenerates +2 HP each turn`;
+    } else if (levelMode === "battle" && cmd?.wallTrait === "arcane_conduit") {
+      traitHint = ` · ${cmd.wallTraitLabel}: Channels +5 MP whenever hit by an enemy attack`;
     }
     return `${wallName}${tierStr} (${u.hp} HP) — Blocks incoming attacks; fuses with adjacent same-tier walls${traitHint}${dismissHint}`;
   }
@@ -3226,26 +3721,14 @@ function init() {
     setToast(msg);
   });
 
-  // Populate Battle Commander selector (Turn 1)
-  const cmdSelEl = $("commander-select");
-  if (cmdSelEl) {
-    Object.values(COMMANDERS).forEach((cmd) => {
-      const opt = document.createElement("option");
-      opt.value = cmd.id;
-      opt.textContent = `${cmd.name} (${FACTIONS[cmd.faction]?.name || cmd.faction})`;
-      cmdSelEl.appendChild(opt);
-    });
-    cmdSelEl.addEventListener("change", () => {
-      if (state.mode !== "battle" || state.outcome || (state.turn || 1) > 1 || history.length > 0) return;
-      const nextCmd = cmdSelEl.value;
-      setPlayerCommander(state, nextCmd);
-      setPlayerCommander(currentPuzzle, nextCmd);
-      const c = getCommander(state.playerCommander, state.playerFaction);
-      logEvent(`Commander: ${c.name} — ${c.wallName} (${c.wallTraitLabel}: ${c.wallTraitDesc})`);
-      refreshHeroXpUI();
-      render();
-    });
-  }
+  // War Room Modal — Visual Commander, Army Roster, Spell & Artifact Selector
+  $("btn-war-room")?.addEventListener("click", openWarRoomModal);
+  $("hero-south-portrait")?.addEventListener("click", openWarRoomModal);
+  $("btn-close-war-room")?.addEventListener("click", closeWarRoomModal);
+  $("btn-war-room-done")?.addEventListener("click", closeWarRoomModal);
+  $("war-room-modal")?.addEventListener("click", (e) => {
+    if (e.target === $("war-room-modal")) closeWarRoomModal();
+  });
 
   // Populate Battle Artifact selectors
   [$("artifact-select"), $("edit-artifact")].forEach((aSel) => {
@@ -3413,7 +3896,8 @@ function init() {
   attachGridEvents($("enemy-grid"), true);
   document.addEventListener?.("keydown", (e) => {
     if (e.key === "Escape") {
-      if (isAimingSpell) cancelSpellAim();
+      if (warRoomOpen) closeWarRoomModal();
+      else if (isAimingSpell) cancelSpellAim();
       else if (activeDrawerTab !== null) { activeDrawerTab = null; syncDrawerUI(); }
     }
   });
@@ -3439,7 +3923,13 @@ function init() {
     ["RC2", "Swrdmstr 2×2"], ["BC2", "Phoenix 2×2"], ["GC2", "Unicorn 2×2"],
     ["NR", "N·Imp 1×1"], ["NB", "N·BoneArch 1×1"], ["NG", "N·Ghoul 1×1"],
     ["NRE", "N·Fiend 1×2"], ["NBE", "N·Vampire 1×2"], ["NGE", "N·Necro 1×2"],
-    ["NRC", "N·PitFiend 2×2"], ["NBC", "N·BoneDrg 2×2"], ["NGC", "N·DthKnt 2×2"]
+    ["NRC", "N·PitFiend 2×2"], ["NBC", "N·BoneDrg 2×2"], ["NGC", "N·DthKnt 2×2"],
+    ["CR", "C·Axeman 1×1"], ["CB", "C·Slinger 1×1"], ["CG", "C·Spearman 1×1"],
+    ["CRE", "C·Berserk 1×2"], ["CBE", "C·Druid 1×2"], ["CGE", "C·Hounds 1×2"],
+    ["CRC", "C·Fomorian 2×2"], ["CBC", "C·Raven 2×2"], ["CGC", "C·Wicker 2×2"],
+    ["AR", "A·Splblade 1×1"], ["AB", "A·Acolyte 1×1"], ["AG", "A·Automat 1×1"],
+    ["ARE", "A·PyroArt 1×2"], ["ABE", "A·Chrono 1×2"], ["AGE", "A·PrismGol 1×2"],
+    ["ARC", "A·Colossus 2×2"], ["ABC", "A·Archon 2×2"], ["AGC", "A·Djinn 2×2"]
   ];
   brushes.forEach(([code, label]) => {
     const def = UNIT_TYPES[code];
@@ -3831,6 +4321,7 @@ function cancelActiveAnimations() {
 
 function setMode(next) {
   cancelActiveAnimations();
+  closeWarRoomModal();
   mode = next;
   document.body.dataset.mode = mode;
   selectedUid = null;
@@ -3849,6 +4340,7 @@ function setMode(next) {
 
 function loadPuzzle(puzzle, starterIdx = null) {
   cancelActiveAnimations();
+  closeWarRoomModal();
   activeStarterIndex = starterIdx;
   lastVictoryXpNote = "";
   currentPuzzle = normalizeState(puzzle);

@@ -164,58 +164,15 @@
 
           <!-- BOTTOM-LEFT CORNER: Iconic Floating South Hero Bust + Overlapping LV/HP/Spell Gauge -->
           <div id="corner-bottom-left" class="hud-corner corner-bottom-left">
-            <details id="battle-gear-popover" class="coh-gear-popover hidden">
-              <summary class="coh-gear-summary">
-                <span>⚔️ Commander, Spell &amp; Relic</span>
-                <img id="artifact-icon" class="gear-mini-relic hidden" src="assets/art/hud/artifact_kings_crown.webp" alt="" />
-              </summary>
-              <div class="gear-popover-body">
-                <div id="commander-section" class="gear-sub-block">
-                  <label class="field-label" for="commander-select">👑 Battle Commander (Turn 1)</label>
-                  <select id="commander-select" class="input input-compact"></select>
-                  <p id="commander-desc" class="meta-text artifact-desc"></p>
-                </div>
-
-                <div id="hero-spell-section" class="gear-sub-block">
-                  <label class="field-label" for="hero-spell-select">⚡ Hero Spell (100 MP)</label>
-                  <select id="hero-spell-select" class="input input-compact"></select>
-                  <p id="hero-spell-desc" class="meta-text artifact-desc"></p>
-                </div>
-
-                <div id="artifact-section" class="gear-sub-block">
-                  <label class="field-label" for="artifact-select">🏺 Battle Artifact</label>
-                  <select id="artifact-select" class="input input-compact"></select>
-                  <p id="artifact-desc" class="meta-text artifact-desc"></p>
-                </div>
-
-                <div id="loadout-section" class="gear-sub-block">
-                  <span class="field-label">⚔️ Army Loadout (Turn 1)</span>
-                  <div class="loadout-grid">
-                    <div class="loadout-row">
-                      <span class="loadout-dot dot-r" title="Crimson ◆">◆</span>
-                      <select id="loadout-elite-r" class="input input-compact" aria-label="Red Elite"></select>
-                      <select id="loadout-champ-r" class="input input-compact" aria-label="Red Champion"></select>
-                    </div>
-                    <div class="loadout-row">
-                      <span class="loadout-dot dot-b" title="Cobalt ●">●</span>
-                      <select id="loadout-elite-b" class="input input-compact" aria-label="Blue Elite"></select>
-                      <select id="loadout-champ-b" class="input input-compact" aria-label="Blue Champion"></select>
-                    </div>
-                    <div class="loadout-row">
-                      <span class="loadout-dot dot-g" title="Emerald ▲">▲</span>
-                      <select id="loadout-elite-g" class="input input-compact" aria-label="Green Elite"></select>
-                      <select id="loadout-champ-g" class="input input-compact" aria-label="Green Champion"></select>
-                    </div>
-                  </div>
-                  <p id="loadout-hint" class="meta-text artifact-desc">Swap South Elites &amp; Champions before Turn 1 move 1.</p>
-                </div>
-              </div>
-            </details>
+            <button id="btn-war-room" class="coh-gear-summary coh-warroom-btn" type="button" title="Choose Commander, Army Roster, Hero Spell &amp; Battle Relic">
+              <span id="war-room-btn-label">👑 Commander &amp; Army</span>
+              <img id="artifact-icon" class="gear-mini-relic hidden" src="assets/art/hud/artifact_kings_crown.webp" alt="" />
+            </button>
 
             <!-- Floating Clash-of-Heroes South Commander Bust Assembly -->
             <div id="hero-xp-card" class="coh-hero-unit coh-hero-south">
               <div class="coh-bust-stage coh-bust-south">
-                <img id="hero-south-portrait" class="coh-bust-img" src="assets/art/chiaroscuro/hud/hero_south.webp" alt="Marshal Velerie — South Vanguard Commander" />
+                <img id="hero-south-portrait" class="coh-bust-img is-clickable-bust" src="assets/art/chiaroscuro/hud/hero_south.webp" alt="Marshal Velerie — South Vanguard Commander" title="Click to open Commander &amp; Army War Room" />
 
                 <!-- Overlapping Left: Square Beveled Spell Gauge + LV Crest + Huge HP Numerals -->
                 <div class="coh-south-overlay">
@@ -432,17 +389,83 @@
           </ul>
           <div class="traits-legend">
             <strong>Colorblind Suit Shapes:</strong> <b>◆</b> Crimson (Red) · <b>●</b> Cobalt (Blue) · <b>▲</b> Emerald (Green) · <b>▲▲ / ▼▼</b> Charging Attack Group · <b>🔗</b> Same-Turn Linked
-            <strong>South Vanguard Units:</strong>
-            <div><b>Core:</b> R Guard (12/3T Heavy) · B Archer (9/2T ½-Cover Indirect) · G Lancer (10/2T +5 Link)</div>
+            <strong>South Vanguard (Marshal Velerie — Fortify Aura):</strong>
+            <div><b>Core:</b> R Guard (12/3T Heavy) · B Archer (9/2T ½-Cover) · G Lancer (10/2T +5 Link)</div>
             <div><b>Elites:</b> RE Knight (22/4T 1.5× Walls) / Paladin (24/3T 75% Bulwark) · BE Mage (18/3T Snipe +1⏳) / Priestess (16/3T +3 HP/T) · GE Griffin (16/2T Swift) / Stag (20/3T Wall Leap)</div>
             <div><b>Champs:</b> RC Dragon (56/5T Splash) / Swordmaster (60/5T Cleave) · BC Archangel (48/6T +10 HP) / Phoenix (52/5T +5 Allies) · GC Treant (48/5T +5 Walls) / Unicorn (50/5T Adj -35%)</div>
-            <strong>North Shadow Dominion:</strong>
+            <strong>Shadow Dominion (Arch-Sovereign Malakor — Soul Siphon):</strong>
             <div><b>Core:</b> Imp (10/2T -8 MP) · Bone Archer (9/2T ½ Cover) · Ghoul (12/3T +5 Link) · <b>Elites:</b> Fiend (24/4T Adj Splash) · Vampire (20/3T 40% Lifesteal) · Necro (16/2T +1⏳) · <b>Champs:</b> Pit Fiend (60/5T Splash) · Bone Dragon (52/5T Devour +6) · Death Knight (50/5T Drain -2/T)</div>
+            <strong>Highland Clans (Warchief Cormac — Cairn Regrowth):</strong>
+            <div><b>Core:</b> Red-Branch Axeman (11/2T Blood-Fury +4) · Crag Slinger (9/2T ½ Cover) · Bog Spearman (10/2T +5 Link) · <b>Elites:</b> Wolf-Pelt Berserker (24/3T 1.5× Walls, +6 Fury if chipped) · Ogham Druid (16/3T True Indirect, +4 Walls/+5 HP) · War-Hound Pack (17/2T Swift Leap) · <b>Champs:</b> Fomorian Giant (62/5T 1.5× Walls +5 Splash) · Morrígan's Great Raven (50/5T True Indirect +1⏳ All) · Wicker Colossus (52/5T +6 Walls)</div>
+            <strong>Arcane Conclave (Archmage Zarek — Arcane Conduit):</strong>
+            <div><b>Core:</b> Spellblade Initiate (11/2T +5 MP) · Astral Acolyte (9/2T ½ Cover) · Brass Automaton (10/2T +5 Link) · <b>Elites:</b> Pyromancer Artificer (22/3T 1.5× Walls +4 Adj Splash) · Chrono-Weaver (17/3T True Indirect, -1⏳ Allies) · Prism Golem (20/3T 75% Bulwark +3 Walls) · <b>Champs:</b> Clockwork Colossus (58/5T 1.5× Walls +15 MP) · Astral Archon (52/5T True Indirect +4 Splash +10 MP) · Tempest Djinn (48/4T True Indirect +6 DMG Allies)</div>
           </div>
         </div>
       </div>
     </aside>
   </main>
+
+  <!-- WAR ROOM MODAL: Visual Commander, Army Roster, Spell & Relic Selector -->
+  <div id="war-room-modal" class="war-room-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="war-room-title">
+    <div class="war-room-dialog">
+      <header class="war-room-header">
+        <div class="war-room-title-wrap">
+          <h2 id="war-room-title">👑 War Room — Commanders &amp; Army</h2>
+          <span id="war-room-status-pill" class="war-room-status-pill">Turn 1 Ready</span>
+        </div>
+        <button id="btn-close-war-room" class="btn btn-audio-icon" type="button" title="Close War Room (Esc)" aria-label="Close War Room">✕</button>
+      </header>
+
+      <div class="war-room-body">
+        <section class="war-room-section">
+          <div class="war-room-sec-head">
+            <h3>Choose Battle Commander</h3>
+            <span id="war-room-lock-note" class="war-room-hint">Select a Commander before Move 1 to command their faction &amp; wall trait.</span>
+          </div>
+          <div id="war-room-commanders" class="wr-commander-grid"></div>
+        </section>
+
+        <section id="war-room-enemy-section" class="war-room-section hidden">
+          <div class="war-room-sec-head">
+            <h3>⚔️ Skirmish Opponent Commander</h3>
+            <span class="war-room-hint">Pick which rival Commander the AI leads in this Skirmish.</span>
+          </div>
+          <div id="war-room-enemy-commanders" class="wr-enemy-row"></div>
+        </section>
+
+        <section class="war-room-section">
+          <div class="war-room-sec-head">
+            <h3 id="war-room-roster-title">Active Army Roster (9 Units)</h3>
+            <span id="war-room-roster-hint" class="war-room-hint">Core, Elite &amp; Champion units deployed by this Commander.</span>
+          </div>
+          <div id="war-room-roster" class="wr-roster-grid"></div>
+        </section>
+
+        <section id="war-room-gear-section" class="war-room-section war-room-gear-split">
+          <div class="war-room-gear-col">
+            <div class="war-room-sec-head">
+              <h3>⚡ Hero Spell (100 MP)</h3>
+            </div>
+            <div id="war-room-spells" class="wr-spell-row"></div>
+            <p id="war-room-spell-desc" class="war-room-desc"></p>
+          </div>
+
+          <div class="war-room-gear-col">
+            <div class="war-room-sec-head">
+              <h3>🏺 Battle Artifact</h3>
+            </div>
+            <div id="war-room-artifacts" class="wr-artifact-grid"></div>
+            <p id="war-room-artifact-desc" class="war-room-desc"></p>
+          </div>
+        </section>
+      </div>
+
+      <footer class="war-room-footer">
+        <span id="war-room-wall-summary" class="war-room-wall-summary"></span>
+        <button id="btn-war-room-done" class="btn btn-accent" type="button">Enter Battle</button>
+      </footer>
+    </div>
+  </div>
 
   <script type="module" src="js/main.js"></script>
 </body>

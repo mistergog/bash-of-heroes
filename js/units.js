@@ -277,6 +277,81 @@ export const UNIT_TYPES = freezeRegistry({
   },
 
   // ==========================================================================
+  // Arcane Conclave Faction (Archmage Zarek) — Core 1x1 Units
+  // ==========================================================================
+  AR: {
+    id: "AR", faction: "arcane", color: "R", tier: "core", w: 1, h: 1,
+    name: "Spellblade Initiate", baseDmg: 11, charge: 2, wallHp: WALL_BASE_HP,
+    trait: "arcane_surge", traitLabel: "Arcane Surge",
+    traitDesc: "Fast 2T charge; grants +5 bonus Hero MP on launch in Battle Mode.",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19L18 6"/><path d="M13 5l6 0 0 6"/><circle cx="9" cy="15" r="2.5"/></svg>`
+  },
+  AB: {
+    id: "AB", faction: "arcane", color: "B", tier: "core", w: 1, h: 1,
+    name: "Astral Acolyte", baseDmg: 9, charge: 2, wallHp: WALL_BASE_HP,
+    trait: "indirect", traitLabel: "Indirect (½ Cover)",
+    traitDesc: "Fast 2T charge; arcs arcane bolts over walls for 50% cover DMG; cannot bypass intact walls into Hero HP.",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="7" r="3"/><path d="M12 10v11"/><path d="M8 5l2 2M16 5l-2 2M7 14h10"/></svg>`
+  },
+  AG: {
+    id: "AG", faction: "arcane", color: "G", tier: "core", w: 1, h: 1,
+    name: "Brass Automaton", baseDmg: 10, charge: 2, wallHp: WALL_BASE_HP,
+    trait: "link_mastery", traitLabel: "Link Mastery",
+    traitDesc: "Fast 2T charge; +5 DMG per same-turn link instead of +3.",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="5" width="10" height="8" rx="2"/><path d="M9 13v7M15 13v7M5 10h2M17 10h2"/><circle cx="12" cy="9" r="1.2"/></svg>`
+  },
+
+  // ==========================================================================
+  // Arcane Conclave Faction (Archmage Zarek) — Elite 1x2 Units
+  // ==========================================================================
+  ARE: {
+    id: "ARE", faction: "arcane", color: "R", tier: "elite", w: 1, h: 2,
+    name: "Pyromancer Artificer", baseDmg: 22, charge: 3, wallHp: WALL_BASE_HP,
+    trait: "rune_blast", traitLabel: "Rune Blast",
+    traitDesc: "1.5× DMG vs enemy walls + 4 arcane-fire splash DMG to both adjacent enemy columns (3T charge).",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c2 3 5 5 5 9a5 5 0 0 1-10 0c0-3 2-5 3-7 0 2 1 3 2 3z"/><circle cx="12" cy="14" r="2"/><path d="M6 20h12"/></svg>`
+  },
+  ABE: {
+    id: "ABE", faction: "arcane", color: "B", tier: "elite", w: 1, h: 2,
+    name: "Chrono-Weaver", baseDmg: 17, charge: 3, wallHp: WALL_BASE_HP,
+    trait: "chrono_haste", traitLabel: "Chrono-Haste",
+    traitDesc: "True Indirect (ignores walls & cover); accelerates all other friendly charging formations by -1⏳ (min 1T) on launch!",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h10M7 21h10M8 3l4 8 4-8M8 21l4-8 4 8"/></svg>`
+  },
+  AGE: {
+    id: "AGE", faction: "arcane", color: "G", tier: "elite", w: 1, h: 2,
+    name: "Prism Golem", baseDmg: 20, charge: 3, wallHp: WALL_BASE_HP,
+    trait: "bulwark_ward", traitLabel: "Bulwark Ward",
+    traitDesc: "Starts at 75% charging power instead of 50% + fortifies all friendly walls by +3 HP on launch (3T charge).",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 3 20 9 17 20 7 20 4 9"/><path d="M12 3v17M4 9h16"/></svg>`
+  },
+
+  // ==========================================================================
+  // Arcane Conclave Faction (Archmage Zarek) — Champion 2x2 Units
+  // ==========================================================================
+  ARC: {
+    id: "ARC", faction: "arcane", color: "R", tier: "champion", w: 2, h: 2,
+    name: "Clockwork Colossus", baseDmg: 58, charge: 5, wallHp: WALL_BASE_HP,
+    trait: "siege_conduit", traitLabel: "Siege Conduit",
+    traitDesc: "Twin-lane smash (29/lane), 1.5× vs walls + grants +15 bonus Hero MP on launch (5T charge).",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8"/></svg>`
+  },
+  ABC: {
+    id: "ABC", faction: "arcane", color: "B", tier: "champion", w: 2, h: 2,
+    name: "Astral Archon", baseDmg: 52, charge: 5, wallHp: WALL_BASE_HP,
+    trait: "starfall", traitLabel: "Starfall",
+    traitDesc: "True Indirect (26/lane) + 4 piercing splash across frontmost occupied enemy row + +10 bonus Hero MP (5T charge).",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><path d="M12 2l2 7 7 3-7 3-2 7-2-7-7-3 7-3 2-7z"/></svg>`
+  },
+  AGC: {
+    id: "AGC", faction: "arcane", color: "G", tier: "champion", w: 2, h: 2,
+    name: "Tempest Djinn", baseDmg: 48, charge: 4, wallHp: WALL_BASE_HP,
+    trait: "storm_conduit", traitLabel: "Storm Conduit",
+    traitDesc: "Fast 4T Champion! True Indirect (24/lane) + empowers all other friendly charging formations by +6 DMG on launch.",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg>`
+  },
+
+  // ==========================================================================
   // Static Puzzle Enemies
   // ==========================================================================
   E: {
@@ -332,6 +407,18 @@ export const FACTIONS = freezeRegistry({
       elites: { R: "CRE", B: "CBE", G: "CGE" },
       champions: { R: "CRC", B: "CBC", G: "CGC" }
     }
+  },
+  arcane: {
+    id: "arcane",
+    name: "Arcane Conclave",
+    defaultCommander: "zarek",
+    core: ["AR", "AB", "AG"],
+    elitesByColor: { R: ["ARE"], B: ["ABE"], G: ["AGE"] },
+    championsByColor: { R: ["ARC"], B: ["ABC"], G: ["AGC"] },
+    defaultLoadout: {
+      elites: { R: "ARE", B: "ABE", G: "AGE" },
+      champions: { R: "ARC", B: "ABC", G: "AGC" }
+    }
   }
 });
 
@@ -371,6 +458,18 @@ export const COMMANDERS = freezeRegistry({
     wallTraitLabel: "Cairn Regrowth",
     wallTraitDesc: "In Battle Mode, damaged Ogham Cairn walls regenerate +2 HP at the start of each turn.",
     bio: "Scarred Celtic-Norse veteran of the Highland Clans. Breaks foes through regenerating cairn walls, blood-fury berserkers, and mythic highland beasts."
+  },
+  zarek: {
+    id: "zarek",
+    name: "Archmage Zarek",
+    title: "Archmage of the Astral Spire",
+    faction: "arcane",
+    defaultSpellId: "chrono",
+    wallName: "Runic Aegis",
+    wallTrait: "arcane_conduit",
+    wallTraitLabel: "Arcane Conduit",
+    wallTraitDesc: "In Battle Mode, whenever an enemy attack damages a Runic Aegis wall, Zarek channels +5 MP.",
+    bio: "Calculating astral strategist of the Arcane Conclave. Converts incoming wall impacts into rapid Hero Spells while Chrono-Weavers and Djinn accelerate devastating Champions."
   }
 });
 

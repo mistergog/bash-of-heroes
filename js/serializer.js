@@ -177,7 +177,7 @@ export function decodePuzzle(hashStr) {
       // In Skirmish AI mode, enemy grid must only contain valid faction army cells (state: idle/wall/attack)
       if (Boolean(isWall)) {
         const wallHp = safePositiveInt(rawHp, 12, 1, 999);
-        const wallType = enemyFaction === "south" ? "R" : "NR";
+        const wallType = enemyFaction === "arcane" ? "AR" : enemyFaction === "clans" ? "CR" : enemyFaction === "south" ? "R" : "NR";
         placePlayerUnit(enemy, r, c, wallType, {
           state: "wall",
           hp: wallHp,
