@@ -4,7 +4,7 @@ import {
   placePlayerUnit, placeEnemyUnit, removeUnitByUid, resolveBoard,
   getBackMostIdleUid, findUnitAnchorByUid, findDropRow,
   countEnemies, resolveVolley, endTurn, callReinforcements, canCallReinforcements,
-  isFreeReinforceAvailable, canCastHeroSpell, castHeroSpell,
+  isFreeReinforceAvailable, getReinforceSummary, canCastHeroSpell, castHeroSpell,
   flipGridRows, createSkirmishGrid
 } from "./engine.js";
 import { runAiTurn } from "./ai.js";
@@ -803,13 +803,21 @@ function render(snapshot = state) {
     launchBtn.disabled = Boolean(snapshot.outcome);
   }
 
+  const reinforceInfo = isBattle ? getReinforceSummary(snapshot, snapshot.player) : null;
+
   const reinforceBtn = $("btn-reinforce");
   if (reinforceBtn) {
     reinforceBtn.classList.toggle("hidden", !isBattle);
-    reinforceBtn.disabled = !canCallReinforcements(snapshot);
-    reinforceBtn.textContent = isFreeReinforceAvailable(snapshot)
-      ? "Call Reinforcements (FREE!)"
-      : "Call Reinforcements (1 Move)";
+    if (isBattle && reinforceInfo) {
+      reinforceBtn.disabled = !reinforceInfo.canReinforce;
+      if (reinforceInfo.tilesAvailable <= 0) {
+        reinforceBtn.textContent = `Board Full (${reinforceInfo.occupiedTiles}/${reinforceInfo.tileCap} tiles)`;
+      } else if (isFreeReinforceAvailable(snapshot)) {
+        reinforceBtn.textContent = `Call Reinforcements (+${reinforceInfo.tilesAvailable} tiles · FREE!)`;
+      } else {
+        reinforceBtn.textContent = `Call Reinforcements (+${reinforceInfo.tilesAvailable} tile${reinforceInfo.tilesAvailable === 1 ? "" : "s"} · 1 Move)`;
+      }
+    }
   }
 
   const artSection = $("artifact-section");
@@ -861,11 +869,21 @@ function render(snapshot = state) {
   const reservesEl = $("reserves-display");
   if (reservesEl) {
     reservesEl.classList.toggle("hidden", !isBattle);
-    if (isBattle) {
-      const res = snapshot.reserves || { elites: 4, champions: 2 };
-      const eLabel = res.elites === 1 ? "1 Elite" : `${res.elites} Elites`;
-      const cLabel = res.champions === 1 ? "1 Champ" : `${res.champions} Champs`;
-      reservesEl.textContent = `Reserves: ∞ Core · ${eLabel} · ${cLabel}`;
+    if (isBattle && reinforceInfo) {
+      const { occupiedTiles, tileCap, tilesAvailable, activeElites, maxActiveElites, activeChamps, maxActiveChamps, reserves } = reinforceInfo;
+      const eLabel = reserves.elites === 1 ? "1 Elite" : `${reserves.elites} Elites`;
+      const cLabel = reserves.champions === 1 ? "1 Champ" : `${reserves.champions} Champs`;
+      reservesEl.innerHTML = "";
+      const row1 = document.createElement("div");
+      row1.className = "reserves-row reserves-cap";
+      row1.textContent = tilesAvailable > 0
+        ? `Army: ${occupiedTiles}/${tileCap} tiles (+${tilesAvailable} open)`
+        : `Army: ${occupiedTiles}/${tileCap} tiles (At Cap)`;
+      const row2 = document.createElement("div");
+      row2.className = "reserves-row reserves-pool";
+      row2.textContent = `Pool: ∞ Core · ${eLabel} (${activeElites}/${maxActiveElites} out) · ${cLabel} (${activeChamps}/${maxActiveChamps} out)`;
+      reservesEl.appendChild(row1);
+      reservesEl.appendChild(row2);
     }
   }
 
@@ -2385,7 +2403,7 @@ function init() {
   const styleSel = $("style-select");
   const validStyles = styleSel?.options?.length
     ? Array.from(styleSel.options, (o) => o.value)
-    : ["classic", "wood", "tactical"];
+    : ["classic", "wood", "tactical", "storybook", "pixel"];
   try {
     const saved = localStorage.getItem(STYLE_STORAGE_KEY);
     if (saved && validStyles.includes(saved)) artStyle = saved;

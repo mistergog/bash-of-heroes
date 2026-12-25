@@ -6,6 +6,9 @@ export const ROWS = 6;
 const IDLE_UNIT_HP = { core: 4, elite: 8, champion: 14 };
 export const REINFORCE_TILE_TARGET = 18;
 export const REINFORCE_MAX_UNITS = 8;
+export const MAX_ACTIVE_ELITES = 2;
+export const MAX_ACTIVE_CHAMPIONS = 1;
+export const MAX_SPECIALTY_PER_CALL = 1;
 export const DEFAULT_RESERVES = { elites: 4, champions: 2 };
 
 const CORE_IDS = ["R", "B", "G"];
@@ -1820,13 +1823,38 @@ export function countOccupiedTiles(grid) {
   return count;
 }
 
-function hasActiveChampion(grid) {
+export function countActiveByTier(grid, tier) {
+  let count = 0;
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
-      if (grid[r][c]?.tier === "champion") return true;
+      const u = grid[r][c];
+      if (u && u.isAnchor && u.tier === tier) count++;
     }
   }
-  return false;
+  return count;
+}
+
+export function getReinforceSummary(state, grid = state?.player) {
+  const tileCap = Math.max(1, state?.reinforceTileCap || REINFORCE_TILE_TARGET);
+  const occupiedTiles = grid ? countOccupiedTiles(grid) : 0;
+  const tilesAvailable = Math.max(0, tileCap - occupiedTiles);
+  const activeElites = grid ? countActiveByTier(grid, "elite") : 0;
+  const activeChamps = grid ? countActiveByTier(grid, "champion") : 0;
+  const reserves = {
+    elites: Math.max(0, state?.reserves?.elites ?? DEFAULT_RESERVES.elites),
+    champions: Math.max(0, state?.reserves?.champions ?? DEFAULT_RESERVES.champions)
+  };
+  return {
+    occupiedTiles,
+    tileCap,
+    tilesAvailable,
+    activeElites,
+    maxActiveElites: MAX_ACTIVE_ELITES,
+    activeChamps,
+    maxActiveChamps: MAX_ACTIVE_CHAMPIONS,
+    reserves,
+    canReinforce: Boolean(state && grid && canCallReinforcements(state, grid))
+  };
 }
 
 function findRearSpawnSlot(grid, col, w, h) {
@@ -1933,7 +1961,8 @@ export function isFreeReinforceAvailable(state) {
 export function canCallReinforcements(state, grid = state.player) {
   if (!state || state.mode !== "battle" || state.outcome) return false;
   if ((state.moves ?? 0) < 1 && !isFreeReinforceAvailable(state)) return false;
-  if (countOccupiedTiles(grid) >= REINFORCE_TILE_TARGET) return false;
+  const tileCap = Math.max(1, state.reinforceTileCap || REINFORCE_TILE_TARGET);
+  if (countOccupiedTiles(grid) >= tileCap) return false;
   for (let c = 0; c < COLS; c++) {
     if (findRearSpawnSlot(grid, c, 1, 1)) return true;
   }
@@ -2004,25 +2033,48 @@ export function callReinforcements(state, grid = state.player, opts = {}) {
     return false;
   };
 
-  if (guaranteeElite && workReserves.elites > 0 && countOccupiedTiles(workGrid) + 2 <= ROWS * COLS) {
+  const tileCap = Math.max(1, state.reinforceTileCap || REINFORCE_TILE_TARGET);
+  const startOccupied = countOccupiedTiles(workGrid);
+
+  if (
+    guaranteeElite &&
+    workReserves.elites > 0 &&
+    countActiveByTier(workGrid, "elite") < MAX_ACTIVE_ELITES &&
+    countOccupiedTiles(workGrid) + 2 <= Math.max(tileCap, ROWS * COLS)
+  ) {
     if (tryPlaceTier("elite")) {
       workReserves.elites -= 1;
     }
   }
 
-  while (spawnedUids.length < REINFORCE_MAX_UNITS && countOccupiedTiles(workGrid) < REINFORCE_TILE_TARGET) {
+  while (spawnedUids.length < REINFORCE_MAX_UNITS && countOccupiedTiles(workGrid) < tileCap) {
+    const tilesLeft = tileCap - countOccupiedTiles(workGrid);
+    const specialtySpawned = counts.elite + counts.champion;
     const roll = nextRng(state);
     let placed = false;
 
-    if (roll < 0.05 && workReserves.champions > 0 && !hasActiveChampion(workGrid)) {
+    if (
+      roll < 0.08 &&
+      tilesLeft >= 4 &&
+      specialtySpawned < MAX_SPECIALTY_PER_CALL &&
+      workReserves.champions > 0 &&
+      countActiveByTier(workGrid, "champion") < MAX_ACTIVE_CHAMPIONS
+    ) {
       placed = tryPlaceTier("champion");
       if (placed) workReserves.champions -= 1;
     }
-    if (!placed && roll < 0.20 && workReserves.elites > 0) {
+    if (
+      !placed &&
+      roll < 0.24 &&
+      tilesLeft >= 2 &&
+      specialtySpawned < MAX_SPECIALTY_PER_CALL &&
+      workReserves.elites > 0 &&
+      countActiveByTier(workGrid, "elite") < MAX_ACTIVE_ELITES
+    ) {
       placed = tryPlaceTier("elite");
       if (placed) workReserves.elites -= 1;
     }
-    if (!placed) {
+    if (!placed && tilesLeft >= 1) {
       placed = tryPlaceTier("core");
     }
     if (!placed) break;
@@ -2046,17 +2098,19 @@ export function callReinforcements(state, grid = state.player, opts = {}) {
     for (let c = 0; c < COLS; c++) grid[r][c] = visualGrid[r][c];
   }
 
-  const total = spawnedUids.length;
+  const endOccupied = countOccupiedTiles(workGrid);
+  const tilesAdded = Math.max(0, endOccupied - startOccupied);
   const details = [];
-  if (counts.core) details.push(`${counts.core} Core`);
-  if (counts.elite) details.push(`${counts.elite} Elite`);
   if (counts.champion) details.push(`${counts.champion} Champion`);
+  if (counts.elite) details.push(`${counts.elite} Elite`);
+  if (counts.core) details.push(`${counts.core} Core`);
 
   steps.push({
     type: "reinforce",
     spawnedUids,
+    tilesAdded,
     snapshot: cloneState(state),
-    text: `Reinforcements arrived! +${total} unit${total === 1 ? "" : "s"} (${details.join(", ")}).`
+    text: `Reinforcements arrived! +${tilesAdded} tile${tilesAdded === 1 ? "" : "s"} (${details.join(", ")}) → ${endOccupied}/${tileCap} tiles.`
   });
 
   for (let r = 0; r < ROWS; r++) {
