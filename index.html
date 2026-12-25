@@ -17,8 +17,8 @@
     </div>
 
     <div class="mode-switch">
-      <button id="btn-mode-play" class="btn btn-primary">Play</button>
-      <button id="btn-mode-edit" class="btn">Puzzle Editor</button>
+      <button id="btn-mode-play" class="btn btn-primary" aria-pressed="true">Play</button>
+      <button id="btn-mode-edit" class="btn" aria-pressed="false">Puzzle Editor</button>
     </div>
 
     <div class="topbar-actions">
@@ -84,7 +84,7 @@
         </div>
 
         <div class="action-stack">
-          <button id="btn-dismiss-mode" class="btn btn-toggle">Dismiss Mode: OFF</button>
+          <button id="btn-dismiss-mode" class="btn btn-toggle" aria-pressed="false">Dismiss Mode: OFF</button>
           <button id="btn-reinforce" class="btn btn-reinforce hidden">Call Reinforcements (1 Move)</button>
           <div id="reserves-display" class="reserves-pill hidden" aria-live="polite">Reserves: ∞ Core · 4 Elites · 2 Champs</div>
           <div class="btn-row">
@@ -191,32 +191,32 @@
       <div class="board-header">
         <div class="header-left">
           <span class="zone-label enemy-label">Enemy Formation</span>
-          <div id="enemy-hp-wrap" class="hero-hp-wrap enemy-hp hidden" aria-label="Enemy Hero HP">
+          <div id="enemy-hp-wrap" class="hero-hp-wrap enemy-hp hidden" role="progressbar" aria-label="Enemy Hero HP" aria-valuemin="0" aria-valuemax="50" aria-valuenow="50">
             <div class="hero-hp-bar"><div id="enemy-hp-fill" class="hero-hp-fill" style="width:100%"></div></div>
             <span id="enemy-hp-text" class="hero-hp-text">50/50</span>
           </div>
-          <div id="enemy-mp-wrap" class="hero-mp-wrap enemy-mp hidden" aria-label="Enemy Hero MP">
+          <div id="enemy-mp-wrap" class="hero-mp-wrap enemy-mp hidden" role="progressbar" aria-label="Enemy Hero MP" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
             <div class="hero-mp-bar"><div id="enemy-mp-fill" class="hero-mp-fill" style="width:0%"></div></div>
             <span id="enemy-mp-text" class="hero-mp-text">0/100 MP</span>
           </div>
         </div>
-        <span id="status-toast" class="status-toast"></span>
+        <span id="status-toast" class="status-toast" role="status" aria-live="polite"></span>
       </div>
-      <div id="enemy-grid" class="grid enemy-grid"></div>
+      <div id="enemy-grid" class="grid enemy-grid" role="grid" aria-label="Enemy battlefield"></div>
 
       <div class="battle-line">
         <span>⚔️ BATTLE LINE ⚔️</span>
       </div>
 
-      <div id="player-grid" class="grid player-grid"></div>
+      <div id="player-grid" class="grid player-grid" role="grid" aria-label="Player battlefield"></div>
       <div class="board-header">
         <div class="header-left">
           <span class="zone-label player-label">Your Army</span>
-          <div id="player-hp-wrap" class="hero-hp-wrap player-hp hidden" aria-label="Player Hero HP">
+          <div id="player-hp-wrap" class="hero-hp-wrap player-hp hidden" role="progressbar" aria-label="Player Hero HP" aria-valuemin="0" aria-valuemax="50" aria-valuenow="50">
             <div class="hero-hp-bar"><div id="player-hp-fill" class="hero-hp-fill" style="width:100%"></div></div>
             <span id="player-hp-text" class="hero-hp-text">50/50</span>
           </div>
-          <div id="player-mp-wrap" class="hero-mp-wrap hidden" aria-label="Player Hero MP">
+          <div id="player-mp-wrap" class="hero-mp-wrap hidden" role="progressbar" aria-label="Player Hero MP" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
             <div class="hero-mp-bar"><div id="player-mp-fill" class="hero-mp-fill" style="width:0%"></div></div>
             <span id="player-mp-text" class="hero-mp-text">0/100 MP</span>
           </div>

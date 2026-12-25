@@ -65,8 +65,8 @@
   --shadow-hard: 0 3px 0 var(--border-ui);
   --shadow-btn: 0 2px 0 var(--border-ui);
 
-  /* Accounts for topbar, headers, battle line, and footers so bottom pill never clips */
-  --tile-size: clamp(36px, calc((100dvh - 265px) / 12), 104px);
+  /* Accounts for topbar, headers, battle line, side panels, and footers so board never clips vertically or horizontally */
+  --tile-size: clamp(34px, min(calc((100dvh - 265px) / 12), calc((100vw - 640px) / 8)), 104px);
 }
 
 /* ==========================================================================
@@ -313,6 +313,18 @@ body {
 }
 .btn:hover:not(:disabled) { background: var(--btn-bg-hover); }
 .btn:active:not(:disabled) { transform: translateY(2px); box-shadow: none; }
+.btn:focus-visible,
+.input:focus-visible,
+.style-select:focus-visible,
+.btn-link:focus-visible {
+  outline: 2px solid var(--accent-cobalt);
+  outline-offset: 2px;
+}
+.cell:focus-visible {
+  outline: 2.5px solid var(--accent-gold);
+  outline-offset: -2px;
+  z-index: 6;
+}
 .btn-primary { background: var(--accent-cobalt); color: #fff; }
 .btn-primary:hover:not(:disabled) { background: #235891; }
 .btn-accent { background: var(--accent-gold); color: #241d17; }
@@ -1049,6 +1061,9 @@ body[data-style="pixel"] .unit.has-art.is-fused {
 .hidden { display: none !important; }
 
 @media (max-width: 1100px) {
+  :root {
+    --tile-size: clamp(28px, min(calc((100dvh - 265px) / 12), calc((100vw - 56px) / 8)), 76px);
+  }
   .workspace { grid-template-columns: 1fr; }
   .panel-left, .panel-right { max-width: 620px; width: 100%; margin: 0 auto; }
 }
@@ -1092,6 +1107,11 @@ body[data-style="pixel"] .unit.has-art.is-fused {
   bottom: auto;
   top: 3px;
   left: 5px;
+}
+.unit.is-fused .tier-pip {
+  bottom: auto;
+  top: 14px;
+  left: 4px;
 }
 .palette-grid .btn { font-size: 0.76rem; padding: 0.38rem 0.3rem; }
 

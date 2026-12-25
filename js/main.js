@@ -567,11 +567,60 @@ function buildPuzzle(title, moves, pList, eList, opts = {}) {
   });
 }
 
+const MAX_COMBAT_LOG_ITEMS = 80;
+const LONG_PRESS_MOVE_TOLERANCE_PX = 10;
+const LONG_PRESS_SUPPRESS_MS = 650;
+
+function slugifyLevelTitle(title, fallbackIdx = 0) {
+  const cleaned = String(title || "")
+    .replace(/^\s*\d+\.\s*/, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return cleaned || `level-${fallbackIdx + 1}`;
+}
+
+const STARTER_SLUGS = (() => {
+  const seen = new Map();
+  return STARTER_PUZZLES.map((p, idx) => {
+    const base = p.id || slugifyLevelTitle(p.title, idx);
+    const count = seen.get(base) || 0;
+    seen.set(base, count + 1);
+    return count === 0 ? base : `${base}-${count + 1}`;
+  });
+})();
+const STARTER_SLUG_SET = new Set(STARTER_SLUGS);
+
+function saveCompletedLevels() {
+  try {
+    localStorage.setItem(COMPLETED_STORAGE_KEY, JSON.stringify([...completedLevels].sort()));
+  } catch {}
+}
+
 let completedLevels = new Set();
 try {
   const saved = JSON.parse(localStorage.getItem(COMPLETED_STORAGE_KEY) || "[]");
-  if (Array.isArray(saved)) saved.forEach((n) => { if (Number.isInteger(n)) completedLevels.add(n); });
+  if (Array.isArray(saved)) {
+    let migratedFromIndices = false;
+    saved.forEach((entry) => {
+      if (typeof entry === "string" && entry.trim()) {
+        completedLevels.add(entry.trim());
+      } else if (Number.isInteger(entry) && entry >= 0 && entry < STARTER_SLUGS.length) {
+        completedLevels.add(STARTER_SLUGS[entry]);
+        migratedFromIndices = true;
+      }
+    });
+    if (migratedFromIndices) saveCompletedLevels();
+  }
 } catch {}
+
+function countCompletedStarterLevels() {
+  let n = 0;
+  for (const slug of completedLevels) {
+    if (STARTER_SLUG_SET.has(slug)) n++;
+  }
+  return n;
+}
 
 function refreshProgressUI() {
   const sel = $("puzzle-select");
@@ -579,24 +628,35 @@ function refreshProgressUI() {
     for (let i = 0; i < STARTER_PUZZLES.length; i++) {
       const opt = sel.children[i];
       if (!opt) continue;
-      opt.textContent = completedLevels.has(i)
+      opt.textContent = completedLevels.has(STARTER_SLUGS[i])
         ? `✓ ${STARTER_PUZZLES[i].title}`
         : STARTER_PUZZLES[i].title;
     }
   }
   const pill = $("progress-pill");
-  if (pill) pill.textContent = `${completedLevels.size}/${STARTER_PUZZLES.length} Cleared`;
+  if (pill) pill.textContent = `${countCompletedStarterLevels()}/${STARTER_PUZZLES.length} Cleared`;
 }
 
 function markLevelCompleted(idx) {
   if (idx === null || idx < 0 || idx >= STARTER_PUZZLES.length) return;
-  if (!completedLevels.has(idx)) {
-    completedLevels.add(idx);
-    try {
-      localStorage.setItem(COMPLETED_STORAGE_KEY, JSON.stringify([...completedLevels].sort((a, b) => a - b)));
-    } catch {}
+  const slug = STARTER_SLUGS[idx];
+  if (!completedLevels.has(slug)) {
+    completedLevels.add(slug);
+    saveCompletedLevels();
     refreshProgressUI();
   }
+}
+
+let activeLongPress = null;
+let lastLongPressAt = 0;
+let lastPlayerHoverCol = null;
+let lastEnemyHoverCol = null;
+
+function cancelLongPress() {
+  if (activeLongPress?.timer) {
+    clearTimeout(activeLongPress.timer);
+  }
+  activeLongPress = null;
 }
 
 let mode = "play";
@@ -662,6 +722,7 @@ function accelerateCombat() {
  */
 function flushAnimations() {
   if (activeAnimKind === "combat") return false;
+  cancelLongPress();
   animRunId++;
   for (const entry of [...activeAnimTimers]) {
     clearTimeout(entry.timerId);
@@ -691,9 +752,14 @@ function flushAnimations() {
 }
 
 function logEvent(text) {
+  const logEl = $("combat-log");
+  if (!logEl) return;
   const li = document.createElement("li");
   li.textContent = text;
-  $("combat-log").prepend(li);
+  logEl.prepend(li);
+  while (logEl.children.length > MAX_COMBAT_LOG_ITEMS) {
+    logEl.lastElementChild?.remove();
+  }
 }
 
 function setToast(text) {
@@ -760,6 +826,7 @@ function spawnCallout(gridEl, r, c, text, variant = "gold") {
 }
 
 function render(snapshot = state) {
+  cancelLongPress();
   const isBattle = snapshot.mode === "battle";
   renderGrid($("enemy-grid"), snapshot.enemy, true, snapshot.mode);
   renderGrid($("player-grid"), snapshot.player, false, snapshot.mode);
@@ -781,14 +848,20 @@ function render(snapshot = state) {
     const eHp = Math.max(0, snapshot.enemyHp ?? eMax);
     $("player-hp-text").textContent = `${pHp}/${pMax}`;
     $("player-hp-fill").style.width = `${Math.round((pHp / pMax) * 100)}%`;
+    $("player-hp-wrap")?.setAttribute?.("aria-valuemax", String(pMax));
+    $("player-hp-wrap")?.setAttribute?.("aria-valuenow", String(pHp));
     $("enemy-hp-text").textContent = `${eHp}/${eMax}`;
     $("enemy-hp-fill").style.width = `${Math.round((eHp / eMax) * 100)}%`;
+    $("enemy-hp-wrap")?.setAttribute?.("aria-valuemax", String(eMax));
+    $("enemy-hp-wrap")?.setAttribute?.("aria-valuenow", String(eHp));
 
     const mpMax = Math.max(1, snapshot.playerMaxMp || 100);
     const mp = Math.max(0, Math.min(mpMax, snapshot.playerMp ?? 0));
     if ($("player-mp-text")) $("player-mp-text").textContent = `${mp}/${mpMax} MP`;
     if ($("player-mp-fill")) $("player-mp-fill").style.width = `${Math.round((mp / mpMax) * 100)}%`;
     $("player-mp-wrap")?.classList.toggle("is-full", mp >= mpMax && !snapshot.outcome);
+    $("player-mp-wrap")?.setAttribute?.("aria-valuemax", String(mpMax));
+    $("player-mp-wrap")?.setAttribute?.("aria-valuenow", String(mp));
 
     if (snapshot.aiEnabled) {
       const eMpMax = Math.max(1, snapshot.enemyMaxMp || 100);
@@ -796,6 +869,8 @@ function render(snapshot = state) {
       if ($("enemy-mp-text")) $("enemy-mp-text").textContent = `${eMp}/${eMpMax} MP`;
       if ($("enemy-mp-fill")) $("enemy-mp-fill").style.width = `${Math.round((eMp / eMpMax) * 100)}%`;
       $("enemy-mp-wrap")?.classList.toggle("is-full", eMp >= eMpMax && !snapshot.outcome);
+      $("enemy-mp-wrap")?.setAttribute?.("aria-valuemax", String(eMpMax));
+      $("enemy-mp-wrap")?.setAttribute?.("aria-valuenow", String(eMp));
     }
   }
 
@@ -959,6 +1034,8 @@ function renderGrid(container, grid, isEnemy, levelMode = "puzzle") {
       cell.className = `cell ${(r + c) % 2 === 1 ? "alt" : ""}`;
       cell.dataset.r = r;
       cell.dataset.c = c;
+      cell.setAttribute("role", "gridcell");
+      cell.tabIndex = (r === 0 && c === 0) ? 0 : -1;
 
       const u = grid[r][c];
       if (u) cell.title = getUnitTooltip(u, isEnemy, levelMode);
@@ -1078,53 +1155,127 @@ function renderGrid(container, grid, isEnemy, levelMode = "puzzle") {
         cell.appendChild(div);
       }
 
-      let pressTimer = null;
-      let longPressFired = false;
-
-      cell.addEventListener("pointerdown", (e) => {
-        if (e.button === 2) return;
-        longPressFired = false;
-        pressTimer = setTimeout(() => {
-          longPressFired = true;
-          if (navigator.vibrate) navigator.vibrate(25);
-          onCellRightClick(r, c, isEnemy);
-        }, LONG_PRESS_MS);
-      });
-
-      const cancelPress = () => {
-        if (pressTimer) {
-          clearTimeout(pressTimer);
-          pressTimer = null;
-        }
-      };
-
-      cell.addEventListener("pointerup", cancelPress);
-      cell.addEventListener("pointerleave", cancelPress);
-      cell.addEventListener("pointercancel", cancelPress);
-
-      if (!isEnemy) {
-        cell.addEventListener("pointerenter", () => updateDropPreview(c));
-      } else {
-        cell.addEventListener("pointerenter", () => updateSpellAim(c));
-      }
-
-      cell.addEventListener("click", () => {
-        if (longPressFired) {
-          longPressFired = false;
-          return;
-        }
-        onCellClick(r, c, isEnemy);
-      });
-
-      cell.addEventListener("contextmenu", (e) => {
-        e.preventDefault();
-        cancelPress();
-        onCellRightClick(r, c, isEnemy);
-      });
-
       container.appendChild(cell);
     }
   }
+}
+
+function getCellCoords(e, gridEl) {
+  const cell = e.target?.closest?.(".cell");
+  if (!cell || !gridEl.contains(cell)) return null;
+  const r = Number(cell.dataset.r);
+  const c = Number(cell.dataset.c);
+  if (!Number.isInteger(r) || !Number.isInteger(c)) return null;
+  return { cell, r, c };
+}
+
+function attachGridEvents(gridEl, isEnemy) {
+  if (!gridEl) return;
+
+  gridEl.addEventListener("pointerdown", (e) => {
+    if (e.button === 2) return;
+    // Arm long-press strictly for touch/pen so desktop left-click holds never trigger accidental dismiss
+    if (e.pointerType !== "touch" && e.pointerType !== "pen") return;
+    const hit = getCellCoords(e, gridEl);
+    if (!hit) return;
+    cancelLongPress();
+    const { r, c } = hit;
+    const entry = {
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      startY: e.clientY,
+      timer: setTimeout(() => {
+        if (activeLongPress !== entry) return;
+        activeLongPress = null;
+        lastLongPressAt = Date.now();
+        if (navigator.vibrate) navigator.vibrate(25);
+        onCellRightClick(r, c, isEnemy);
+      }, LONG_PRESS_MS)
+    };
+    activeLongPress = entry;
+  });
+
+  gridEl.addEventListener("pointermove", (e) => {
+    if (activeLongPress && e.pointerId === activeLongPress.pointerId) {
+      const dx = e.clientX - activeLongPress.startX;
+      const dy = e.clientY - activeLongPress.startY;
+      if (Math.hypot(dx, dy) > LONG_PRESS_MOVE_TOLERANCE_PX) {
+        cancelLongPress();
+      }
+    }
+    if (e.pointerType !== "mouse") return;
+    const hit = getCellCoords(e, gridEl);
+    if (!hit) return;
+    if (!isEnemy) {
+      if (lastPlayerHoverCol !== hit.c) {
+        lastPlayerHoverCol = hit.c;
+        updateDropPreview(hit.c);
+      }
+    } else if (lastEnemyHoverCol !== hit.c) {
+      lastEnemyHoverCol = hit.c;
+      updateSpellAim(hit.c);
+    }
+  });
+
+  gridEl.addEventListener("pointerup", cancelLongPress);
+  gridEl.addEventListener("pointercancel", cancelLongPress);
+  gridEl.addEventListener("pointerleave", () => {
+    cancelLongPress();
+    if (!isEnemy) {
+      lastPlayerHoverCol = null;
+      clearDropPreview();
+    } else {
+      lastEnemyHoverCol = null;
+      clearSpellAim();
+    }
+  });
+
+  gridEl.addEventListener("click", (e) => {
+    const hit = getCellCoords(e, gridEl);
+    if (!hit) return;
+    if (Date.now() - lastLongPressAt < LONG_PRESS_SUPPRESS_MS) return;
+    onCellClick(hit.r, hit.c, isEnemy);
+  });
+
+  gridEl.addEventListener("contextmenu", (e) => {
+    const hit = getCellCoords(e, gridEl);
+    if (!hit) return;
+    e.preventDefault();
+    cancelLongPress();
+    // Suppress Android's native contextmenu firing right after touch long-press
+    if (Date.now() - lastLongPressAt < LONG_PRESS_SUPPRESS_MS) return;
+    onCellRightClick(hit.r, hit.c, isEnemy);
+  });
+
+  gridEl.addEventListener("keydown", (e) => {
+    const hit = getCellCoords(e, gridEl);
+    if (!hit) return;
+    const { cell, r, c } = hit;
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      onCellClick(r, c, isEnemy);
+      return;
+    }
+    if (e.key === "Delete" || e.key === "Backspace") {
+      e.preventDefault();
+      onCellRightClick(r, c, isEnemy);
+      return;
+    }
+    let nr = r;
+    let nc = c;
+    if (e.key === "ArrowUp") nr = Math.max(0, r - 1);
+    else if (e.key === "ArrowDown") nr = Math.min(ROWS - 1, r + 1);
+    else if (e.key === "ArrowLeft") nc = Math.max(0, c - 1);
+    else if (e.key === "ArrowRight") nc = Math.min(COLS - 1, c + 1);
+    else return;
+    e.preventDefault();
+    const nextCell = getCellEl(gridEl, nr, nc);
+    if (nextCell) {
+      cell.tabIndex = -1;
+      nextCell.tabIndex = 0;
+      nextCell.focus();
+    }
+  });
 }
 
 function clearDropPreview() {
@@ -2268,6 +2419,7 @@ async function onCellRightClick(r, c, isEnemy) {
   if (activeAnimKind === "combat") return;
   if (activeAnimKind === "board") flushAnimations();
   if (mode === "edit") {
+    activeStarterIndex = null;
     const targetGrid = isEnemy ? state.enemy : state.player;
     const target = targetGrid[r][c];
     if (target?.uid) removeUnitByUid(targetGrid, target.uid);
@@ -2442,8 +2594,8 @@ function init() {
     await playSteps(steps, preSnapshot, "combat");
   });
 
-  $("player-grid")?.addEventListener("pointerleave", clearDropPreview);
-  $("enemy-grid")?.addEventListener("pointerleave", clearSpellAim);
+  attachGridEvents($("player-grid"), false);
+  attachGridEvents($("enemy-grid"), true);
   document.addEventListener?.("keydown", (e) => {
     if (e.key === "Escape" && isAimingSpell) cancelSpellAim();
   });
@@ -2595,6 +2747,7 @@ function init() {
   });
 
   $("edit-mode")?.addEventListener("change", () => {
+    activeStarterIndex = null;
     if ($("edit-mode").value === "battle") {
       if (Number($("edit-enemy-timer")?.value) === 0) $("edit-enemy-timer").value = "2";
       if (Number($("edit-moves").value) < 3) $("edit-moves").value = "3";
@@ -2608,6 +2761,7 @@ function init() {
     dismissMode = !dismissMode;
     $("btn-dismiss-mode").textContent = `Dismiss Mode: ${dismissMode ? "ON" : "OFF"}`;
     $("btn-dismiss-mode").classList.toggle("active", dismissMode);
+    $("btn-dismiss-mode").setAttribute?.("aria-pressed", String(dismissMode));
   });
 
   $("btn-reinforce")?.addEventListener("click", async () => {
@@ -2698,6 +2852,7 @@ function init() {
   });
 
   $("btn-clear-board").addEventListener("click", () => {
+    activeStarterIndex = null;
     state.player = createEmptyGrid();
     state.enemy = createEmptyGrid();
     render();
@@ -2709,12 +2864,33 @@ function init() {
     const code = encodePuzzle(mode === "edit" ? buildEditorDraft() : currentPuzzle);
     const url = `${location.origin}${location.pathname}#p=${code}`;
     try {
-      if (!navigator.clipboard?.writeText) throw new Error("Clipboard API unavailable");
-      await navigator.clipboard.writeText(url);
+      window.history?.replaceState?.(null, "", `#p=${code}`);
+    } catch {}
+    let copied = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+        copied = true;
+      }
+    } catch {}
+    if (!copied && typeof document !== "undefined" && typeof document.execCommand === "function") {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = url;
+        ta.setAttribute("readonly", "");
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        copied = document.execCommand("copy");
+        ta.remove();
+      } catch {}
+    }
+    if (copied) {
       setToast("Share link copied to clipboard!");
       logEvent("Copied shareable puzzle URL.");
-    } catch {
-      setToast("Clipboard blocked — copy the link from Import/URL bar.");
+    } else {
+      setToast("Link updated in address bar — copy URL to share.");
       logEvent(`Share URL: ${url}`);
     }
   });
@@ -2747,10 +2923,7 @@ function init() {
   });
 
   window.addEventListener("hashchange", () => {
-    preloadSpellVfx();
-  if (typeof window !== "undefined") window.playSpellAnimation = playSpellAnimation;
-
-  if (location.hash.startsWith("#p=")) {
+    if (location.hash.startsWith("#p=")) {
       try {
         loadPuzzle(decodePuzzle(location.hash), null);
         setMode("play");
@@ -2769,10 +2942,14 @@ function init() {
 }
 
 function syncEditorFromState() {
+  const unbuffedPlayerHp = state.basePlayerMaxHp
+    ?? (state.artifact === "leaf_plate" && state.artifactHpApplied
+      ? Math.max(5, (state.playerMaxHp || 65) - 15)
+      : (state.playerMaxHp || 50));
   if ($("edit-title")) $("edit-title").value = state.title || "My Custom Puzzle";
   if ($("edit-mode")) $("edit-mode").value = state.mode === "battle" ? "battle" : "puzzle";
   if ($("edit-moves")) $("edit-moves").value = state.movesPerTurn || state.moves || 2;
-  if ($("edit-player-hp")) $("edit-player-hp").value = state.basePlayerMaxHp || state.playerMaxHp || 50;
+  if ($("edit-player-hp")) $("edit-player-hp").value = unbuffedPlayerHp;
   if ($("edit-enemy-hp-hero")) $("edit-enemy-hp-hero").value = state.baseEnemyMaxHp || state.enemyMaxHp || 50;
   if ($("edit-res-elites")) $("edit-res-elites").value = state.reserves?.elites ?? 4;
   if ($("edit-res-champs")) $("edit-res-champs").value = state.reserves?.champions ?? 2;
@@ -2783,6 +2960,7 @@ function syncEditorFromState() {
 }
 
 function cancelActiveAnimations() {
+  cancelLongPress();
   if (activeAnimKind === "board") {
     flushAnimations();
     return;
@@ -2814,6 +2992,8 @@ function setMode(next) {
   $("test-banner").classList.toggle("hidden", !(mode === "play" && isTestingDraft));
   $("btn-mode-play").classList.toggle("btn-primary", mode === "play");
   $("btn-mode-edit").classList.toggle("btn-primary", mode === "edit");
+  $("btn-mode-play").setAttribute?.("aria-pressed", String(mode === "play"));
+  $("btn-mode-edit").setAttribute?.("aria-pressed", String(mode === "edit"));
   if (mode === "edit") syncEditorFromState();
   render();
 }
