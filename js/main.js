@@ -917,6 +917,77 @@ function spawnCallout(gridEl, r, c, text, variant = "gold") {
   setTimeout(() => tag.remove(), Math.round(950 * speedFactor()));
 }
 
+const SPELL_ICON_FILES = {
+  smite: "spell_solar_smite.webp",
+  shatter: "spell_wallbreaker.webp",
+  chrono: "spell_time_warp.webp",
+  mend: "spell_divine_mend.webp",
+  rally: "spell_war_horn.webp",
+};
+
+const HUD_PACK_STYLES = new Set(["wood", "tactical", "storybook", "pixel", "chiaroscuro"]);
+
+function getHudArtSrc(style, fileName) {
+  const pack = HUD_PACK_STYLES.has(style) ? style : "chiaroscuro";
+  return `assets/art/${pack}/hud/${fileName}`;
+}
+
+function setImgWithFallback(imgEl, src, fallbackSrc) {
+  if (!imgEl) return;
+  if (imgEl.dataset.artSrc === src) return;
+  imgEl.dataset.artSrc = src;
+  imgEl.onerror = () => {
+    if (fallbackSrc && imgEl.dataset.artSrc !== fallbackSrc) {
+      imgEl.dataset.artSrc = fallbackSrc;
+      imgEl.src = fallbackSrc;
+    }
+  };
+  imgEl.src = src;
+}
+
+function syncHudArt(snapshot = state) {
+  const isBattle = snapshot.mode === "battle";
+  const southImg = $("hero-south-portrait");
+  setImgWithFallback(
+    southImg,
+    getHudArtSrc(artStyle, "hero_south.webp"),
+    "assets/art/chiaroscuro/hud/hero_south.webp"
+  );
+
+  const enemyWrap = $("enemy-portrait-wrap");
+  if (enemyWrap) {
+    enemyWrap.classList.toggle("hidden", !isBattle);
+    const eMp = Math.max(0, snapshot.enemyMp ?? 0);
+    const eMpMax = Math.max(1, snapshot.enemyMaxMp || 100);
+    enemyWrap.classList.toggle("is-mp-ready", isBattle && Boolean(snapshot.aiEnabled) && eMp >= eMpMax && !snapshot.outcome);
+    const northImg = $("hero-north-portrait");
+    setImgWithFallback(
+      northImg,
+      getHudArtSrc(artStyle, "hero_north.webp"),
+      "assets/art/chiaroscuro/hud/hero_north.webp"
+    );
+  }
+
+  const spellId = HERO_SPELLS[snapshot.heroSpellId] ? snapshot.heroSpellId : "smite";
+  const spellFile = SPELL_ICON_FILES[spellId] || "spell_solar_smite.webp";
+  setImgWithFallback(
+    $("spell-btn-icon"),
+    getHudArtSrc(artStyle, spellFile),
+    `assets/art/chiaroscuro/hud/${spellFile}`
+  );
+
+  const artIcon = $("artifact-icon");
+  if (artIcon) {
+    const artId = snapshot.artifact || "none";
+    const showArt = isBattle && artId !== "none" && Boolean(ARTIFACTS[artId]);
+    artIcon.classList.toggle("hidden", !showArt);
+    if (showArt) {
+      artIcon.alt = ARTIFACTS[artId]?.name || "";
+      setImgWithFallback(artIcon, `assets/art/hud/artifact_${artId}.webp`, "");
+    }
+  }
+}
+
 function render(snapshot = state) {
   cancelLongPress();
   const isBattle = snapshot.mode === "battle";
@@ -1026,14 +1097,19 @@ function render(snapshot = state) {
         castBtn.disabled = !ready;
         castBtn.classList.toggle("is-ready", ready && !isAimingSpell);
         castBtn.classList.toggle("is-aiming", isAimingSpell);
-        castBtn.textContent = isAimingSpell
+        const labelEl = $("spell-btn-label");
+        const nextLabel = isAimingSpell
           ? "🎯 Click Enemy Column (Cancel)"
           : ready
-            ? `⚡ Cast ${spell.name} (READY!)`
-            : `⚡ ${spell.name} (${mp}/${mpMax} MP)`;
+            ? `Cast ${spell.name} (READY!)`
+            : `${spell.name} (${mp}/${mpMax} MP)`;
+        if (labelEl) labelEl.textContent = nextLabel;
+        else castBtn.textContent = nextLabel;
       }
     }
   }
+
+  syncHudArt(snapshot);
 
   const loadoutSection = $("loadout-section");
   if (loadoutSection) {
@@ -2091,14 +2167,23 @@ async function playSteps(steps, preSnapshot, kind = "board") {
       const banner = $("spell-banner");
       if (banner) {
         banner.innerHTML = "";
+        const iconFile = SPELL_ICON_FILES[step.spellId] || "spell_solar_smite.webp";
+        const icon = document.createElement("img");
+        icon.className = "spell-banner-icon";
+        icon.src = getHudArtSrc(artStyle, iconFile);
+        icon.alt = "";
+        const txt = document.createElement("div");
+        txt.className = "spell-banner-text";
         const h = document.createElement("div");
         h.className = "spell-banner-title";
         h.textContent = spellTitle;
         const sub = document.createElement("div");
         sub.className = "spell-banner-sub";
         sub.textContent = spellSub;
-        banner.appendChild(h);
-        banner.appendChild(sub);
+        txt.appendChild(h);
+        txt.appendChild(sub);
+        banner.appendChild(icon);
+        banner.appendChild(txt);
         banner.classList.remove("hidden", "banner-player");
         banner.classList.add("banner-enemy");
       }
@@ -2189,14 +2274,23 @@ async function playSteps(steps, preSnapshot, kind = "board") {
       const banner = $("spell-banner");
       if (banner) {
         banner.innerHTML = "";
+        const iconFile = SPELL_ICON_FILES[step.spellId] || "spell_solar_smite.webp";
+        const icon = document.createElement("img");
+        icon.className = "spell-banner-icon";
+        icon.src = getHudArtSrc(artStyle, iconFile);
+        icon.alt = "";
+        const txt = document.createElement("div");
+        txt.className = "spell-banner-text";
         const h = document.createElement("div");
         h.className = "spell-banner-title";
         h.textContent = spellTitle;
         const sub = document.createElement("div");
         sub.className = "spell-banner-sub";
         sub.textContent = spellSub;
-        banner.appendChild(h);
-        banner.appendChild(sub);
+        txt.appendChild(h);
+        txt.appendChild(sub);
+        banner.appendChild(icon);
+        banner.appendChild(txt);
         banner.classList.remove("hidden", "banner-enemy");
         banner.classList.add("banner-player");
       }

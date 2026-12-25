@@ -52,13 +52,18 @@
     <aside class="panel panel-left hud-rail" aria-label="Command HUD">
       <div id="play-controls" class="hud-stack">
         <div id="hero-xp-card" class="hero-xp-card">
-          <div class="hero-xp-top">
-            <button id="hero-level-badge" class="hero-level-badge" type="button" title="Click to inspect Hero Level army bonuses">⭐ Lv. 1</button>
-            <span id="hero-cap-text" class="hero-cap-text">Cap: 20/48</span>
-            <span id="hero-xp-text" class="hero-xp-text">0/100 XP</span>
+          <div class="hero-portrait-frame" title="South Vanguard Commander">
+            <img id="hero-south-portrait" class="hero-portrait-img" src="assets/art/chiaroscuro/hud/hero_south.webp" alt="South Vanguard Commander" />
           </div>
-          <div id="hero-xp-bar" class="hero-xp-bar" role="progressbar" aria-label="Hero XP Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
-            <div id="hero-xp-fill" class="hero-xp-fill" style="width:0%"></div>
+          <div class="hero-xp-info">
+            <div class="hero-xp-top">
+              <button id="hero-level-badge" class="hero-level-badge" type="button" title="Click to inspect Hero Level army bonuses">⭐ Lv. 1</button>
+              <span id="hero-cap-text" class="hero-cap-text">Cap: 20/48</span>
+              <span id="hero-xp-text" class="hero-xp-text">0/100 XP</span>
+            </div>
+            <div id="hero-xp-bar" class="hero-xp-bar" role="progressbar" aria-label="Hero XP Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+              <div id="hero-xp-fill" class="hero-xp-fill" style="width:0%"></div>
+            </div>
           </div>
         </div>
 
@@ -112,13 +117,21 @@
             <label class="field-label" for="hero-spell-select">⚡ Hero Spell (100 MP)</label>
             <select id="hero-spell-select" class="input input-compact"></select>
             <p id="hero-spell-desc" class="meta-text artifact-desc"></p>
-            <button id="btn-cast-spell" class="btn btn-spell" disabled>⚡ Solar Smite (0/100 MP)</button>
+            <button id="btn-cast-spell" class="btn btn-spell" disabled>
+              <img id="spell-btn-icon" class="hud-medallion-icon" src="assets/art/chiaroscuro/hud/spell_solar_smite.webp" alt="" />
+              <span id="spell-btn-label" class="spell-btn-label">Solar Smite (0/100 MP)</span>
+            </button>
           </div>
 
           <div id="artifact-section" class="hud-gear-card hidden">
             <label class="field-label" for="artifact-select">🏺 Battle Artifact</label>
-            <select id="artifact-select" class="input input-compact"></select>
-            <p id="artifact-desc" class="meta-text artifact-desc"></p>
+            <div class="artifact-header-row">
+              <img id="artifact-icon" class="hud-medallion-icon hud-artifact-icon hidden" src="assets/art/hud/artifact_kings_crown.webp" alt="" />
+              <div class="artifact-select-col">
+                <select id="artifact-select" class="input input-compact"></select>
+                <p id="artifact-desc" class="meta-text artifact-desc"></p>
+              </div>
+            </div>
           </div>
 
           <details id="loadout-section" class="hud-gear-card loadout-drawer hidden">
@@ -230,6 +243,9 @@
       <div id="spell-banner" class="spell-cast-banner hidden" role="status" aria-live="assertive"></div>
       <div class="board-header">
         <div class="header-left">
+          <div id="enemy-portrait-wrap" class="enemy-portrait-frame hidden" title="Enemy Commander">
+            <img id="hero-north-portrait" class="hero-portrait-img" src="assets/art/chiaroscuro/hud/hero_north.webp" alt="Enemy Commander" />
+          </div>
           <span class="zone-label enemy-label">Enemy Formation</span>
           <div id="enemy-hp-wrap" class="hero-hp-wrap enemy-hp hidden" role="progressbar" aria-label="Enemy Hero HP" aria-valuemin="0" aria-valuemax="50" aria-valuenow="50">
             <div class="hero-hp-bar"><div id="enemy-hp-fill" class="hero-hp-fill" style="width:100%"></div></div>
