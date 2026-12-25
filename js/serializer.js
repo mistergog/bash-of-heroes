@@ -13,7 +13,7 @@ export function encodePuzzle(puzzle) {
   if (isBattle) {
     payload.mode = "battle";
     payload.php = puzzle.basePlayerMaxHp ?? puzzle.playerMaxHp ?? puzzle.playerHp ?? 50;
-    payload.ehp = puzzle.enemyMaxHp ?? puzzle.enemyHp ?? 50;
+    payload.ehp = puzzle.baseEnemyMaxHp ?? puzzle.enemyMaxHp ?? puzzle.enemyHp ?? 50;
     if (puzzle.rngSeed != null) payload.seed = puzzle.rngSeed >>> 0;
     if (puzzle.reserves) {
       payload.res = [
@@ -28,12 +28,18 @@ export function encodePuzzle(puzzle) {
       payload.sp = puzzle.heroSpellId;
     }
     if (puzzle.aiEnabled) {
-      payload.ai = puzzle.aiDifficulty === "casual" ? 1 : 2;
+      payload.ai = puzzle.aiDifficulty === "casual" ? 1 : puzzle.aiDifficulty === "diabolical" ? 3 : 2;
       if (puzzle.enemyReserves) {
         payload.eres = [
           Math.max(0, Number(puzzle.enemyReserves.elites ?? 4)),
           Math.max(0, Number(puzzle.enemyReserves.champions ?? 2))
         ];
+      }
+      if (puzzle.enemyArtifact && puzzle.enemyArtifact !== "none") {
+        payload.eart = puzzle.enemyArtifact;
+      }
+      if (puzzle.enemySpellId && puzzle.enemySpellId !== "smite") {
+        payload.esp = puzzle.enemySpellId;
       }
     }
   }
@@ -96,7 +102,7 @@ export function decodePuzzle(hashStr) {
   const isBattle = data.mode === "battle";
   const moves = data.m || (isBattle ? 3 : 2);
   const aiEnabled = Boolean(data.ai);
-  const aiDifficulty = data.ai === 1 ? "casual" : "tactician";
+  const aiDifficulty = data.ai === 1 ? "casual" : data.ai === 3 ? "diabolical" : "tactician";
   return normalizeState({
     title: data.t || "Shared Puzzle",
     mode: isBattle ? "battle" : "puzzle",
@@ -114,6 +120,8 @@ export function decodePuzzle(hashStr) {
     aiDifficulty,
     artifact: data.art || "none",
     heroSpellId: data.sp || "smite",
+    enemyArtifact: data.eart || "none",
+    enemySpellId: data.esp || "smite",
     player,
     enemy
   });

@@ -45,7 +45,7 @@
         <div class="panel-section">
           <div class="label-row">
             <label class="field-label" for="puzzle-select">Level</label>
-            <span id="progress-pill" class="progress-pill">0/32 Cleared</span>
+            <span id="progress-pill" class="progress-pill">0/39 Cleared</span>
           </div>
           <select id="puzzle-select" class="input"></select>
           <p id="puzzle-meta" class="meta-text"></p>
@@ -146,6 +146,7 @@
                 <option value="none">Static Enemy Timers</option>
                 <option value="casual">Skirmish AI: Casual</option>
                 <option value="tactician">Skirmish AI: Tactician</option>
+                <option value="diabolical">Skirmish AI: Diabolical</option>
               </select>
             </div>
           </div>
@@ -188,6 +189,10 @@
           <div id="enemy-hp-wrap" class="hero-hp-wrap enemy-hp hidden" aria-label="Enemy Hero HP">
             <div class="hero-hp-bar"><div id="enemy-hp-fill" class="hero-hp-fill" style="width:100%"></div></div>
             <span id="enemy-hp-text" class="hero-hp-text">50/50</span>
+          </div>
+          <div id="enemy-mp-wrap" class="hero-mp-wrap enemy-mp hidden" aria-label="Enemy Hero MP">
+            <div class="hero-mp-bar"><div id="enemy-mp-fill" class="hero-mp-fill" style="width:0%"></div></div>
+            <span id="enemy-mp-text" class="hero-mp-text">0/100 MP</span>
           </div>
         </div>
         <span id="status-toast" class="status-toast"></span>
@@ -234,7 +239,7 @@
           <li><strong>Free Delete &amp; Chains:</strong> Dismissing into a formation refunds +1 Move. 2+ formations in one action grant +1 Chain Move.</li>
           <li><strong>Battle Mode, Hero Spells &amp; Artifacts:</strong> Formations charge across turns (<code>⏳</code>) and fire on <strong>End Turn</strong>. Multi-turn formations (<code>2T–3T</code>) start at <strong>65% power</strong> and ramp up to <strong>100%</strong> as they charge—hitting them early can shatter them before full strength! Keep idle Elites &amp; Champions protected behind Walls or Core stacks: if struck while uncharged, they <strong>shatter immediately</strong> (soaking only 4 DMG). Earn <strong>Hero MP (0–100)</strong> by building formations (+8/+12/+18), linking/fusing (+10), or taking Hero HP damage (+2/HP). At 100 MP, cast your equipped <strong>Hero Spell</strong> for 0 Moves (Solar Smite, Wallbreaker, Time Warp, Divine Mend, or War Horn). Equip a Battle Artifact on Turn 1 for a passive edge (King's Crown, Doubling Cape, Boots of Haste, Vampiric Fang, Leaf Plate, or Crown of Elrath).</li>
           <li><strong>Call Reinforcements (1 Move):</strong> In Battle Mode, refill open rear slots (up to 18 tiles / 8 units) from an infinite Core pool and a finite Elite &amp; Champion reserve pool (default 4 Elites, 2 Champs). Spawns are seeded and never auto-trigger accidental formations.</li>
-          <li><strong>Skirmish Mode (vs Active AI):</strong> In Skirmish levels (31–32) or AI-enabled Battle drafts, the AI plays by the exact same rules—building walls to block threats, charging/fusing formations, dismissing blockers, and calling reinforcements from its own reserves. Defeat the Enemy Hero (0 HP) to win!</li>
+          <li><strong>Skirmish Mode (vs Active AI):</strong> In Skirmish levels (31–32, 38–39) or AI-enabled Battle drafts, the AI plays by the exact same rules—countering your lanes, hunting exposed idle bosses, merging walls, fusing attacks, and casting its own 100 MP Hero Spells with equipped Artifacts on Tactician &amp; <strong>Diabolical</strong> (multi-move combo search). Defeat the Enemy Hero (0 HP) to win!</li>
         </ul>
         <div class="traits-legend">
           <strong>Unit Traits:</strong>

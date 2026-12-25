@@ -1279,6 +1279,10 @@ body[data-style="pixel"] .unit.has-art.is-fused {
   transition: width 0.25s ease-out;
 }
 
+.hero-mp-wrap.enemy-mp .hero-mp-fill {
+  background: linear-gradient(90deg, #9b2c86, #e6496b);
+}
+
 .hero-mp-text {
   font-size: 0.68rem;
   font-weight: 800;

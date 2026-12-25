@@ -46,21 +46,33 @@ export function normalizeState(raw) {
   s.basePlayerMaxHp = s.basePlayerMaxHp ?? s.playerMaxHp;
   s.enemyHp = s.enemyHp ?? 50;
   s.enemyMaxHp = s.enemyMaxHp ?? s.enemyHp;
+  s.baseEnemyMaxHp = s.baseEnemyMaxHp ?? s.enemyMaxHp;
   s.playerMaxMp = s.playerMaxMp ?? 100;
   s.playerMp = Math.max(0, Math.min(s.playerMaxMp, s.playerMp ?? 0));
   s.heroSpellId = (s.heroSpellId && HERO_SPELLS[s.heroSpellId]) ? s.heroSpellId : "smite";
+  s.enemyMaxMp = s.enemyMaxMp ?? 100;
+  s.enemyMp = Math.max(0, Math.min(s.enemyMaxMp, s.enemyMp ?? 0));
+  s.enemySpellId = (s.enemySpellId && HERO_SPELLS[s.enemySpellId]) ? s.enemySpellId : "smite";
   s.outcome = s.outcome || null;
   s.artifact = (s.artifact && ARTIFACTS[s.artifact]) ? s.artifact : "none";
+  s.enemyArtifact = (s.enemyArtifact && ARTIFACTS[s.enemyArtifact]) ? s.enemyArtifact : "none";
   s.freeReinforceUsed = Boolean(s.freeReinforceUsed);
+  s.enemyFreeReinforceUsed = Boolean(s.enemyFreeReinforceUsed);
   s.artifactHpApplied = Boolean(s.artifactHpApplied);
+  s.enemyArtifactHpApplied = Boolean(s.enemyArtifactHpApplied);
   s.aiEnabled = Boolean(s.aiEnabled);
-  s.aiDifficulty = s.aiDifficulty === "casual" ? "casual" : "tactician";
+  s.aiDifficulty = (s.aiDifficulty === "casual" || s.aiDifficulty === "diabolical") ? s.aiDifficulty : "tactician";
   s.enemyMovesPerTurn = s.enemyMovesPerTurn || 3;
   s.aiNextFormationId = s.aiNextFormationId || 5000;
   if (s.mode === "battle" && s.artifact === "leaf_plate" && !s.artifactHpApplied) {
     s.playerMaxHp = s.basePlayerMaxHp + 15;
     s.playerHp = Math.min(s.playerMaxHp, s.playerHp + 15);
     s.artifactHpApplied = true;
+  }
+  if (s.mode === "battle" && s.aiEnabled && s.enemyArtifact === "leaf_plate" && !s.enemyArtifactHpApplied) {
+    s.enemyMaxHp = s.baseEnemyMaxHp + 15;
+    s.enemyHp = Math.min(s.enemyMaxHp, s.enemyHp + 15);
+    s.enemyArtifactHpApplied = true;
   }
   s.rngSeed = (s.rngSeed != null ? (Number(s.rngSeed) >>> 0) : ((Math.floor(Math.random() * 0xffffffff) >>> 0) || 1)) || 1;
   const rawRes = s.reserves || {};
@@ -195,6 +207,16 @@ export function addPlayerMp(state, baseAmount) {
   const before = state.playerMp ?? 0;
   state.playerMp = Math.min(maxMp, before + gain);
   return state.playerMp - before;
+}
+
+export function addEnemyMp(state, baseAmount) {
+  if (!state || state.mode !== "battle" || !state.aiEnabled || baseAmount <= 0) return 0;
+  const mult = state.enemyArtifact === "crown_of_elrath" ? 1.5 : 1;
+  const gain = Math.round(baseAmount * mult);
+  const maxMp = state.enemyMaxMp ?? 100;
+  const before = state.enemyMp ?? 0;
+  state.enemyMp = Math.min(maxMp, before + gain);
+  return state.enemyMp - before;
 }
 
 function countColorFormations(grid, color) {
@@ -1146,6 +1168,7 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
           totalHeroDmg += remainingDmg;
           totalDmgDealt += remainingDmg;
           state.enemyHp = Math.max(0, (state.enemyHp ?? 50) - remainingDmg);
+          if (state.aiEnabled) addEnemyMp(state, remainingDmg * 2);
           if (!laneFirstHit) laneFirstHit = { r: 0, c: lane, isHero: true };
         }
         impactCells.push(laneFirstHit || { r: ROWS - 1, c: lane, isHero: false });
@@ -1321,7 +1344,7 @@ function resolveAiVolleys(state, steps) {
       }
     }
   }
-  const aiShadow = { mode: "battle", player: aiGrid, artifact: "none" };
+  const aiShadow = { mode: "battle", player: aiGrid, artifact: state.enemyArtifact || "none" };
   recalcDamage(aiShadow);
   state.enemy = flipGridRows(aiGrid);
 
@@ -1438,6 +1461,16 @@ function resolveAiVolleys(state, steps) {
         totalMpGained += res.mpGained;
         if (res.shatteredIdles?.length) shatteredIdles.push(...res.shatteredIdles);
       });
+
+      // AI Vampiric Fang artifact synergy
+      if (state.enemyArtifact === "vampiric_fang" && atk > 0) {
+        const vampAmt = Math.max(2, Math.round(atk * 0.15));
+        const before = state.enemyHp ?? 50;
+        const maxHp = state.enemyMaxHp ?? before;
+        state.enemyHp = Math.min(maxHp, before + vampAmt);
+        const gained = state.enemyHp - before;
+        if (gained > 0) perkNotes.push(`AI Vampiric +${gained} HP`);
+      }
 
       const colLabel = lanes.length === 2 ? `Cols ${c + 1}-${c + 2}` : `Col ${c + 1}`;
       if (shatteredIdles.length) perkNotes.push(`SHATTERED idle ${shatteredIdles.map((s) => s.name).join(", ")}!`);
@@ -1558,6 +1591,7 @@ export function endTurn(state, { runAiTurn = null } = {}) {
     if (typeof runAiTurn === "function") {
       const aiSteps = runAiTurn(state);
       if (Array.isArray(aiSteps) && aiSteps.length) steps.push(...aiSteps);
+      if (state.outcome) return steps;
     }
   } else {
     const readyEnemies = [];
@@ -1662,6 +1696,7 @@ export function endTurn(state, { runAiTurn = null } = {}) {
   state.turn = (state.turn || 1) + 1;
   state.moves = state.movesPerTurn || 3;
   state.freeReinforceUsed = false;
+  state.enemyFreeReinforceUsed = false;
   steps.push({
     type: "turn",
     regenCells: [],
@@ -1950,6 +1985,7 @@ export function castHeroSpell(state, targetCol = null) {
     if (rem > 0) {
       heroDmg = rem;
       state.enemyHp = Math.max(0, (state.enemyHp ?? 50) - heroDmg);
+      if (state.aiEnabled) addEnemyMp(state, heroDmg * 2);
     }
     const heroNote = heroDmg > 0 ? ` (${heroDmg} to Enemy Hero)` : "";
     steps.push({
@@ -2091,6 +2127,205 @@ export function castHeroSpell(state, targetCol = null) {
       text: (state.enemyHp ?? 50) <= 0
         ? "VICTORY! Enemy Hero defeated by Hero Spell!"
         : "VICTORY! All enemies cleared by Hero Spell!"
+    });
+  }
+
+  return steps;
+}
+
+export function canCastEnemyHeroSpell(state) {
+  return Boolean(
+    state &&
+    state.mode === "battle" &&
+    state.aiEnabled &&
+    !state.outcome &&
+    (state.enemyMp ?? 0) >= (state.enemyMaxMp ?? 100)
+  );
+}
+
+/**
+ * Symmetric AI Hero Spell casting at 100 enemyMp (costs 0 AI moves).
+ */
+export function castEnemyHeroSpell(state, targetCol = null) {
+  const steps = [];
+  if (!canCastEnemyHeroSpell(state)) return steps;
+  const spellId = HERO_SPELLS[state.enemySpellId] ? state.enemySpellId : "smite";
+  const spell = HERO_SPELLS[spellId];
+  if (spell.targeted && (targetCol == null || targetCol < 0 || targetCol >= COLS)) return steps;
+
+  state.enemyMp = 0;
+
+  if (spellId === "smite") {
+    const res = applyEnemyColumnAttack(state, targetCol, 15, null);
+    const heroNote = res.heroDmg > 0 ? ` (${res.heroDmg} to Your Hero)` : "";
+    const shNote = res.shatteredIdles?.length
+      ? ` [SHATTERED idle ${res.shatteredIdles.map((s) => s.name).join(", ")}!]`
+      : "";
+    steps.push({
+      type: "enemy_hero_spell",
+      spellId,
+      col: targetCol,
+      heroDmg: res.heroDmg,
+      shatteredIdles: res.shatteredIdles || [],
+      snapshot: cloneState(state),
+      text: `⚡ AI casts Solar Smite down Col ${targetCol + 1} for 15 DMG${heroNote}!${shNote}`
+    });
+  } else if (spellId === "shatter") {
+    const shatteredCells = [];
+    const behindCoords = [];
+    for (let pr = 0; pr < ROWS; pr++) {
+      for (let pc = 0; pc < COLS; pc++) {
+        const w = state.player[pr][pc];
+        if (w && w.state === "wall") {
+          shatteredCells.push({ r: pr, c: pc });
+          state.player[pr][pc] = null;
+          if (pr + 1 < ROWS) behindCoords.push({ r: pr + 1, c: pc });
+        }
+      }
+    }
+    const impactCells = [];
+    const hitKeys = new Set();
+    for (const pos of behindCoords) {
+      const target = state.player[pos.r][pos.c];
+      if (!target || target.state === "wall") continue;
+      const key = target.state === "attack" ? `fid_${target.formationId}` : target.uid;
+      if (key && hitKeys.has(key)) continue;
+      if (key) hitKeys.add(key);
+      if (target.state === "attack") {
+        const fid = target.formationId;
+        const cur = target.dmg || 1;
+        if (4 >= cur) {
+          for (let rr = 0; rr < ROWS; rr++) for (let cc = 0; cc < COLS; cc++) if (state.player[rr][cc]?.formationId === fid) state.player[rr][cc] = null;
+        } else {
+          for (let rr = 0; rr < ROWS; rr++) for (let cc = 0; cc < COLS; cc++) {
+            const t = state.player[rr][cc];
+            if (t && t.formationId === fid) {
+              t.dmgPenalty = (t.dmgPenalty || 0) + 4;
+              t.dmg = Math.max(1, t.dmg - 4);
+              if (t.fullDmg != null) t.fullDmg = Math.max(1, t.fullDmg - 4);
+            }
+          }
+        }
+      } else if (target.tier === "elite" || target.tier === "champion") {
+        removeUnitByUid(state.player, target.uid);
+      } else {
+        const nh = (target.hp ?? 4) - 4;
+        if (nh <= 0) removeUnitByUid(state.player, target.uid);
+        else target.hp = nh;
+      }
+      impactCells.push({ r: pos.r, c: pos.c });
+    }
+    compactPlayerGrid(state.player);
+    recalcDamage(state);
+    steps.push({
+      type: "enemy_hero_spell",
+      spellId,
+      shatteredCells,
+      impactCells,
+      snapshot: cloneState(state),
+      text: shatteredCells.length
+        ? `⚡ AI casts Wallbreaker, shattering ${shatteredCells.length} of your wall${shatteredCells.length === 1 ? "" : "s"}!`
+        : "⚡ AI casts Wallbreaker!"
+    });
+  } else if (spellId === "chrono") {
+    const delayedCells = [];
+    const delayedFids = new Set();
+    for (let pr = 0; pr < ROWS; pr++) {
+      for (let pc = 0; pc < COLS; pc++) {
+        const u = state.player[pr][pc];
+        if (!u || u.state !== "attack") continue;
+        u.turnsLeft = (u.turnsLeft ?? 1) + 2;
+        if (u.isHead && u.isAnchor && !delayedFids.has(u.formationId)) {
+          delayedFids.add(u.formationId);
+          delayedCells.push({ r: pr, c: pc });
+        }
+      }
+    }
+    recalcDamage(state);
+
+    const aiGrid = flipGridRows(state.enemy);
+    const spedCells = [];
+    const spedFids = new Set();
+    for (let ar = 0; ar < ROWS; ar++) {
+      for (let ac = 0; ac < COLS; ac++) {
+        const u = aiGrid[ar][ac];
+        if (!u || u.state !== "attack") continue;
+        if ((u.turnsLeft ?? 1) > 1) {
+          u.turnsLeft = Math.max(1, u.turnsLeft - 1);
+          if (u.isHead && u.isAnchor && !spedFids.has(u.formationId)) {
+            spedFids.add(u.formationId);
+            spedCells.push({ r: ROWS - ar - (u.h || 1), c: ac });
+          }
+        }
+      }
+    }
+    recalcDamage({ mode: "battle", player: aiGrid, artifact: state.enemyArtifact || "none" });
+    state.enemy = flipGridRows(aiGrid);
+    steps.push({
+      type: "enemy_hero_spell",
+      spellId,
+      delayedCells,
+      spedCells,
+      snapshot: cloneState(state),
+      text: `⚡ AI casts Time Warp! +2⏳ to ${delayedCells.length} of your formation${delayedCells.length === 1 ? "" : "s"} & -1⏳ to AI charges!`
+    });
+  } else if (spellId === "mend") {
+    const before = state.enemyHp ?? 50;
+    const maxHp = state.enemyMaxHp ?? before;
+    state.enemyHp = Math.min(maxHp, before + 15);
+    const healed = state.enemyHp - before;
+    const fortifiedWallCells = [];
+    for (let er = 0; er < ROWS; er++) {
+      for (let ec = 0; ec < COLS; ec++) {
+        const w = state.enemy[er][ec];
+        if (w && w.state === "wall") {
+          w.hp = (w.hp || WALL_BASE_HP) + 6;
+          w.maxHp = Math.max(w.maxHp ?? w.hp, w.hp);
+          w.wallTier = computeWallTier(w.hp, w.wallBaseHp || WALL_BASE_HP);
+          fortifiedWallCells.push({ r: er, c: ec });
+        }
+      }
+    }
+    steps.push({
+      type: "enemy_hero_spell",
+      spellId,
+      healed,
+      fortifiedWallCells,
+      snapshot: cloneState(state),
+      text: `⚡ AI casts Divine Mend (+${healed} Enemy HP${fortifiedWallCells.length ? ` & +6 HP to ${fortifiedWallCells.length} AI wall${fortifiedWallCells.length === 1 ? "" : "s"}` : ""})!`
+    });
+  } else if (spellId === "rally") {
+    const aiShadow = {
+      mode: "battle",
+      player: flipGridRows(state.enemy),
+      enemy: state.player,
+      moves: 1,
+      movesPerTurn: 3,
+      reserves: cloneState(state.enemyReserves || { elites: 4, champions: 2 }),
+      rngSeed: state.rngSeed,
+      artifact: state.enemyArtifact || "none",
+      outcome: null
+    };
+    const rSteps = callReinforcements(aiShadow, aiShadow.player, { free: true, guaranteeElite: true });
+    state.enemy = flipGridRows(aiShadow.player);
+    state.enemyReserves = cloneState(aiShadow.reserves);
+    state.rngSeed = aiShadow.rngSeed;
+    const rStep = rSteps.find((s) => s.type === "reinforce");
+    steps.push({
+      type: "enemy_hero_spell",
+      spellId,
+      spawnedUids: rStep?.spawnedUids || [],
+      snapshot: cloneState(state),
+      text: `⚡ AI sounds War Horn! Free AI reinforcements (+${rStep?.spawnedUids?.length || 0} units) arrive!`
+    });
+  }
+
+  if ((state.playerHp ?? 50) <= 0) {
+    state.outcome = "defeat";
+    steps.push({
+      type: "defeat",
+      snapshot: cloneState(state),
+      text: "DEFEAT! Your Hero fell to the AI's Hero Spell!"
     });
   }
 

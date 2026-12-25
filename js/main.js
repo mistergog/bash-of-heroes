@@ -51,8 +51,11 @@ function getArtSrc(style, unit, isEnemy = false) {
 
 function buildSkirmishLevel(title, seed, opts = {}) {
   const seedHolder = { rngSeed: seed >>> 0 };
-  const player = createSkirmishGrid(seedHolder, { targetTiles: 14, elites: 1, champions: 0 });
-  const enemyFront = createSkirmishGrid(seedHolder, { targetTiles: 14, elites: 1, champions: 0 });
+  const targetTiles = opts.targetTiles ?? 14;
+  const startElites = opts.startElites ?? 1;
+  const startChamps = opts.startChamps ?? 0;
+  const player = createSkirmishGrid(seedHolder, { targetTiles, elites: startElites, champions: startChamps });
+  const enemyFront = createSkirmishGrid(seedHolder, { targetTiles, elites: startElites, champions: startChamps });
   const enemy = flipGridRows(enemyFront);
   return normalizeState({
     title,
@@ -69,6 +72,8 @@ function buildSkirmishLevel(title, seed, opts = {}) {
     enemyReserves: opts.enemyReserves || { elites: 4, champions: 2 },
     artifact: opts.artifact || "none",
     heroSpellId: opts.heroSpellId || "smite",
+    enemyArtifact: opts.enemyArtifact || "none",
+    enemySpellId: opts.enemySpellId || "smite",
     player,
     enemy
   });
@@ -432,7 +437,103 @@ const STARTER_PUZZLES = [
   buildSkirmishLevel("32. Skirmish: Tactician's Clash (vs AI)", 4242, {
     aiDifficulty: "tactician",
     playerHp: 50,
-    enemyHp: 60
+    enemyHp: 60,
+    enemySpellId: "smite"
+  }),
+  buildPuzzle(
+    "33. Dual Purpose",
+    1,
+    [
+      [0,1,"B"],[1,1,"G"],
+      [0,2,"G"],[1,2,"R"],[2,2,"G"],[3,2,"G"],
+      [0,3,"B"],[1,3,"G"],
+      [0,5,"G"],
+      [0,6,"B"],[1,6,"G"],
+      [0,7,"G"]
+    ],
+    [
+      [5,2,15],
+      [5,5,15]
+    ]
+  ),
+  buildPuzzle(
+    "34. Twin-Winged Blitz",
+    1,
+    [
+      [0,2,"G"],
+      [0,3,"R"],[1,3,"R"],[2,3,"G"],
+      [0,4,"R"],[1,4,"R"],[2,4,"G"],
+      [0,5,"GE"],[2,5,"B"],[3,5,"G"],[4,5,"G"],
+      [0,6,"G"],
+      [0,7,"G"]
+    ],
+    [
+      [5,2,15],
+      [4,5,{ typeId: "EE", hp: 19 }]
+    ]
+  ),
+  buildPuzzle(
+    "35. Royal Decree",
+    1,
+    [
+      [0,3,"RC"],
+      [2,3,"R"],[3,3,"B"],[4,3,"R"],[5,3,"R"],
+      [2,4,"R"],[3,4,"R"]
+    ],
+    [
+      [5,1,4],
+      [4,3,{ typeId: "EC", hp: 64 }],
+      [5,6,4]
+    ]
+  ),
+  buildPuzzle(
+    "36. Triple Crown",
+    1,
+    [
+      [0,2,"R"],[1,2,"G"],[2,2,"R"],[3,2,"B"],
+      [0,3,"BC"],[2,3,"B"],[3,3,"R"],[4,3,"B"],[5,3,"B"],
+      [2,4,"B"],[3,4,"B"]
+    ],
+    [
+      [5,3,{ hp: 30, isWall: true }],
+      [5,4,{ hp: 30, isWall: true }],
+      [3,3,{ typeId: "EC", hp: 51 }]
+    ]
+  ),
+  buildPuzzle(
+    "37. Citadel of Stone (Battle Mode)",
+    3,
+    [
+      [0,0,"B"],[1,0,"G"],
+      [0,1,"G"],[1,1,"R"],
+      [0,2,"R"],[1,2,"B"],
+      [0,3,"R"],[1,3,"B"],
+      [0,4,"G"],[1,4,"R"],[2,4,"B"],
+      [0,5,"BE"],[2,5,"B"],
+      [0,6,"RE"],[2,6,"R"],
+      [0,7,"R"]
+    ],
+    [
+      [4,3,{ typeId: "EC", hp: 45, atk: 22, timer: 2 }]
+    ],
+    { mode: "battle", movesPerTurn: 3, playerHp: 20, enemyHp: 45 }
+  ),
+  buildSkirmishLevel("38. Skirmish: Diabolical Warlord (vs AI)", 7777, {
+    aiDifficulty: "diabolical",
+    playerHp: 50,
+    enemyHp: 60,
+    enemyArtifact: "swift_boots",
+    enemySpellId: "smite"
+  }),
+  buildSkirmishLevel("39. Skirmish: Grandmaster's Crucible (vs AI)", 9001, {
+    aiDifficulty: "diabolical",
+    playerHp: 60,
+    enemyHp: 75,
+    targetTiles: 16,
+    startElites: 1,
+    startChamps: 1,
+    enemyArtifact: "crown_of_elrath",
+    enemySpellId: "shatter"
   })
 ];
 
@@ -666,6 +767,7 @@ function render(snapshot = state) {
   if ($("turn-display")) $("turn-display").textContent = snapshot.turn || 1;
 
   $("enemy-hp-wrap")?.classList.toggle("hidden", !isBattle);
+  $("enemy-mp-wrap")?.classList.toggle("hidden", !(isBattle && snapshot.aiEnabled));
   $("player-hp-wrap")?.classList.toggle("hidden", !isBattle);
   $("player-mp-wrap")?.classList.toggle("hidden", !isBattle);
   if (isBattle) {
@@ -683,6 +785,14 @@ function render(snapshot = state) {
     if ($("player-mp-text")) $("player-mp-text").textContent = `${mp}/${mpMax} MP`;
     if ($("player-mp-fill")) $("player-mp-fill").style.width = `${Math.round((mp / mpMax) * 100)}%`;
     $("player-mp-wrap")?.classList.toggle("is-full", mp >= mpMax && !snapshot.outcome);
+
+    if (snapshot.aiEnabled) {
+      const eMpMax = Math.max(1, snapshot.enemyMaxMp || 100);
+      const eMp = Math.max(0, Math.min(eMpMax, snapshot.enemyMp ?? 0));
+      if ($("enemy-mp-text")) $("enemy-mp-text").textContent = `${eMp}/${eMpMax} MP`;
+      if ($("enemy-mp-fill")) $("enemy-mp-fill").style.width = `${Math.round((eMp / eMpMax) * 100)}%`;
+      $("enemy-mp-wrap")?.classList.toggle("is-full", eMp >= eMpMax && !snapshot.outcome);
+    }
   }
 
   const launchBtn = $("btn-launch");
@@ -1630,6 +1740,60 @@ async function playSteps(steps, preSnapshot, kind = "board") {
       continue;
     }
 
+    if (step.type === "enemy_hero_spell") {
+      sfx.playSpellCast();
+      const eGrid = $("enemy-grid");
+      const pGrid = $("player-grid");
+      if (!prefersReducedMotion()) {
+        if (step.spellId === "smite" && step.col != null) {
+          const topC = getStageCellCenter(pGrid, 0, step.col);
+          const botC = getStageCellCenter(pGrid, ROWS - 1, step.col);
+          if (topC && botC) {
+            addVfxNode(svgEl("line", {
+              x1: topC.x, y1: topC.y - topC.size * 0.5,
+              x2: botC.x, y2: botC.y + botC.size * 0.5,
+              class: "vfx-smite-beam", stroke: "#ff5c5c"
+            }, 380), 400);
+          }
+        } else if (step.spellId === "shatter") {
+          (step.shatteredCells || []).forEach((pos) => {
+            const pt = getStageCellCenter(pGrid, pos.r, pos.c);
+            if (pt) {
+              addVfxNode(svgEl("circle", {
+                cx: pt.x, cy: pt.y, r: pt.size * 0.48,
+                class: "vfx-fuse-ring", stroke: "#ff5c5c"
+              }, 260), 280);
+            }
+            spawnCallout(pGrid, pos.r, pos.c, "SHATTER!", "dmg");
+          });
+        } else if (step.spellId === "chrono") {
+          (step.delayedCells || []).forEach((pos) => {
+            spawnCallout(pGrid, pos.r, pos.c, "+2⏳", "dmg");
+          });
+        }
+      }
+      render(step.snapshot);
+      if (step.spellId === "smite") {
+        if (step.shatteredIdles?.length) {
+          sfx.playShatter();
+          step.shatteredIdles.forEach((sh) => spawnCallout(pGrid, sh.r, sh.c, "SHATTERED!", "dmg"));
+        }
+        if (step.heroDmg > 0) spawnCallout(pGrid, ROWS - 1, step.col, `HERO -${step.heroDmg}`, "dmg");
+      } else if (step.spellId === "mend") {
+        if (step.healed > 0) {
+          triggerClassPulse($("enemy-hp-wrap"), "vfx-heal-shimmer", 420);
+          spawnCallout(eGrid, ROWS - 1, 3, `+${step.healed} HP`, "gold");
+        }
+      } else if (step.spellId === "rally") {
+        spawnCallout(eGrid, ROWS - 1, 3, "AI WAR HORN!", "dmg");
+      }
+      setToast(step.text);
+      logEvent(step.text);
+      await delay(380, myRunId);
+      prev = step.snapshot;
+      continue;
+    }
+
     if (step.type === "hero_spell") {
       sfx.playSpellCast();
       const eGrid = $("enemy-grid");
@@ -2025,8 +2189,8 @@ function buildEditorDraft() {
   const artifact = $("edit-artifact")?.value || "none";
   const heroSpellId = $("edit-spell")?.value || "smite";
   const aiSetting = $("edit-ai")?.value || "none";
-  const aiEnabled = editMode === "battle" && (aiSetting === "casual" || aiSetting === "tactician");
-  const aiDifficulty = aiSetting === "casual" ? "casual" : "tactician";
+  const aiEnabled = editMode === "battle" && (aiSetting === "casual" || aiSetting === "tactician" || aiSetting === "diabolical");
+  const aiDifficulty = aiSetting === "casual" ? "casual" : aiSetting === "diabolical" ? "diabolical" : "tactician";
   const draft = cloneState(state);
   if (aiEnabled && countEnemies(draft.enemy) === 0) {
     const seedHolder = { rngSeed: (draft.rngSeed || 2025) >>> 0 };
@@ -2471,8 +2635,23 @@ function loadPuzzle(puzzle, starterIdx = null) {
   isAimingSpell = false;
   clearSpellAim();
   if (starterIdx !== null && $("puzzle-select")) $("puzzle-select").value = String(starterIdx);
+  const diffLabel = currentPuzzle.aiDifficulty === "casual"
+    ? "Casual"
+    : currentPuzzle.aiDifficulty === "diabolical"
+      ? "Diabolical"
+      : "Tactician";
+  const aiGear = [];
+  if (currentPuzzle.aiEnabled) {
+    if (currentPuzzle.enemyArtifact && currentPuzzle.enemyArtifact !== "none") {
+      aiGear.push(ARTIFACTS[currentPuzzle.enemyArtifact]?.name);
+    }
+    if (currentPuzzle.aiDifficulty !== "casual" && HERO_SPELLS[currentPuzzle.enemySpellId]) {
+      aiGear.push(HERO_SPELLS[currentPuzzle.enemySpellId].name);
+    }
+  }
+  const gearSuffix = aiGear.length ? ` · AI: ${aiGear.join(" + ")}` : "";
   const modeTag = currentPuzzle.aiEnabled
-    ? `Skirmish vs AI (${currentPuzzle.aiDifficulty === "casual" ? "Casual" : "Tactician"})`
+    ? `Skirmish vs AI (${diffLabel}${gearSuffix})`
     : currentPuzzle.mode === "battle"
       ? "Multi-Turn Battle"
       : "1-Turn Puzzle";
