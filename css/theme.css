@@ -4320,6 +4320,240 @@ body[data-style="pixel"] .wr-spell-icon {
   border-color: rgba(255, 255, 255, 0.22);
 }
 
+/* 4-Round Commander Gauntlet Modal */
+.gauntlet-dialog {
+  width: min(860px, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-panel);
+  color: var(--text-main);
+  border: 2px solid #c99a3c;
+  border-radius: 14px;
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.65);
+  overflow: hidden;
+}
+.gauntlet-body {
+  padding: 0.9rem 1.05rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+  overflow-y: auto;
+}
+.gauntlet-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+.gauntlet-stepper {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+.g-step {
+  padding: 0.4rem 0.5rem;
+  border-radius: 8px;
+  background: var(--bg-panel-alt);
+  border: 1.5px solid var(--border-ui);
+  font-size: 0.72rem;
+  text-align: center;
+  color: var(--text-muted);
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+}
+.g-step strong { color: var(--text-main); font-size: 0.76rem; }
+.g-step.is-done { border-color: var(--accent-emerald); color: #8ff0a8; }
+.g-step.is-current { border-color: #eab340; box-shadow: 0 0 12px rgba(234, 179, 64, 0.28); }
+.gauntlet-run-status {
+  padding: 0.48rem 0.7rem;
+  border-radius: 8px;
+  background: var(--bg-panel-alt);
+  border: 1px solid var(--border-ui);
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--text-main);
+}
+.gauntlet-resume-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.65rem 0.8rem;
+  border-radius: 10px;
+  background: linear-gradient(90deg, rgba(234, 179, 64, 0.16), rgba(46, 148, 86, 0.12));
+  border: 1.5px solid rgba(234, 179, 64, 0.55);
+}
+.gauntlet-resume-btns { display: flex; gap: 0.4rem; flex-shrink: 0; }
+.gauntlet-reward-heading { margin: 0; font-size: 1.05rem; }
+.gauntlet-rewards-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.7rem;
+}
+.g-reward-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+  padding: 0.85rem;
+  border-radius: 11px;
+  background: var(--bg-panel-alt);
+  border: 2px solid var(--border-ui);
+  color: var(--text-main);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+}
+.g-reward-card:hover {
+  transform: translateY(-3px);
+  border-color: #eab340;
+  box-shadow: 0 8px 24px rgba(234, 179, 64, 0.25);
+}
+.g-reward-badge {
+  align-self: flex-start;
+  font-size: 0.66rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  padding: 0.16rem 0.45rem;
+  border-radius: 999px;
+  background: rgba(234, 179, 64, 0.18);
+  color: #f4cc6a;
+  border: 1px solid rgba(234, 179, 64, 0.45);
+}
+.g-reward-title { font-size: 0.94rem; font-weight: 900; }
+.g-reward-desc { font-size: 0.78rem; line-height: 1.4; color: var(--text-muted); flex: 1 1 auto; }
+.g-reward-cta { font-size: 0.76rem; font-weight: 800; color: #f4cc6a; margin-top: 0.25rem; }
+
+@media (max-width: 720px) {
+  .gauntlet-rewards-grid { grid-template-columns: 1fr; }
+  .gauntlet-stepper { grid-template-columns: repeat(2, 1fr); }
+}
+
+/* Live Hover Tactical Unit Inspector (docked in Left Wing, zero board obstruction) */
+.unit-inspector {
+  margin: auto 0;
+  padding: 0.62rem 0.7rem;
+  border-radius: 10px;
+  background: rgba(18, 17, 22, 0.93);
+  color: #f3ece0;
+  border: 1.5px solid rgba(214, 173, 92, 0.55);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  pointer-events: none;
+  transition: opacity 0.12s ease, transform 0.12s ease;
+  opacity: 1;
+  transform: translateY(0);
+}
+.unit-inspector.is-empty {
+  opacity: 0;
+  transform: translateY(4px);
+  visibility: hidden;
+}
+.unit-inspector.is-enemy-unit {
+  border-color: rgba(216, 76, 76, 0.65);
+}
+.ui-head {
+  display: flex;
+  align-items: center;
+  gap: 0.52rem;
+}
+.ui-thumb-wrap {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 54px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+.ui-thumb-img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.ui-thumb-svg {
+  width: 30px;
+  height: 30px;
+  color: #ffe399;
+}
+.ui-title-block { min-width: 0; flex: 1 1 auto; }
+.ui-name {
+  font-size: 0.82rem;
+  font-weight: 900;
+  line-height: 1.2;
+  color: #fff3d1;
+}
+.ui-sub {
+  font-size: 0.68rem;
+  color: #b7afa2;
+  margin-top: 0.1rem;
+}
+.ui-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.28rem;
+}
+.ui-pill {
+  font-size: 0.67rem;
+  font-weight: 800;
+  padding: 0.12rem 0.38rem;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #f8e8c8;
+}
+.ui-pill.is-dmg { color: #ffd978; border-color: rgba(234, 179, 64, 0.5); }
+.ui-pill.is-hp { color: #8ef0a8; border-color: rgba(86, 198, 118, 0.45); }
+.ui-pill.is-timer { color: #9cd4ff; border-color: rgba(96, 176, 245, 0.45); }
+.ui-trait {
+  font-size: 0.72rem;
+  line-height: 1.35;
+  color: #dcd4c7;
+}
+.ui-trait strong { color: #f6d57a; }
+.ui-forecast {
+  padding: 0.34rem 0.48rem;
+  border-radius: 6px;
+  background: rgba(234, 179, 64, 0.14);
+  border: 1px solid rgba(234, 179, 64, 0.42);
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.32;
+  color: #ffe7a6;
+}
+.unit-inspector.is-enemy-unit .ui-forecast {
+  background: rgba(216, 68, 68, 0.16);
+  border-color: rgba(216, 68, 68, 0.5);
+  color: #ffb8b5;
+}
+@media (max-width: 1120px) {
+  .unit-inspector { display: none; }
+}
+
+/* Lane Sightline Impact Preview (hovering charging formations or aiming Solar Smite) */
+.cell.sightline-lane-player {
+  box-shadow: inset 0 0 0 2px rgba(242, 190, 68, 0.55), inset 0 0 12px rgba(242, 190, 68, 0.22);
+}
+.cell.sightline-target-player {
+  box-shadow: inset 0 0 0 3px #ffd966, inset 0 0 16px rgba(255, 200, 64, 0.48);
+}
+.cell.sightline-lane-enemy {
+  box-shadow: inset 0 0 0 2px rgba(232, 74, 74, 0.58), inset 0 0 12px rgba(232, 74, 74, 0.24);
+}
+.cell.sightline-target-enemy {
+  box-shadow: inset 0 0 0 3px #ff6e6e, inset 0 0 16px rgba(255, 86, 86, 0.52);
+}
+.cell.sightline-splash {
+  box-shadow: inset 0 0 0 2.5px rgba(255, 146, 56, 0.85), inset 0 0 12px rgba(255, 130, 44, 0.35);
+}
+
 @media (prefers-reduced-motion: reduce) {
   .outcome-backdrop, .outcome-card { animation: none !important; }
   .vfx-layer { display: none !important; }

@@ -50,6 +50,7 @@
         <button id="btn-toggle-log" class="btn btn-hud-toggle" title="Toggle Battle Log" aria-pressed="false" aria-controls="info-drawer">📜 Log</button>
         <button id="btn-toggle-rules" class="btn btn-hud-toggle" title="Toggle Tactical Rules &amp; Unit Traits" aria-pressed="false" aria-controls="info-drawer">📖 Rules</button>
       </div>
+      <button id="btn-gauntlet" class="btn" title="4-Round Roguelike Commander Gauntlet">🏆 Gauntlet</button>
       <button id="btn-start-pvp" class="btn" title="Start a 2-player Async PvP (Play-by-Link) match">⚔️ PvP</button>
       <button id="btn-import" class="btn">Import</button>
       <button id="btn-share" class="btn btn-accent">Share</button>
@@ -189,6 +190,23 @@
             </div>
             <p id="puzzle-meta" class="coh-stage-caption"></p>
           </div>
+
+          <!-- MIDDLE-LEFT: Live Hover Tactical Unit Inspector & Lane Impact Forecast -->
+          <aside id="unit-inspector" class="unit-inspector is-empty" aria-live="polite" aria-label="Unit tactical details">
+            <div class="ui-head">
+              <div id="ui-thumb-wrap" class="ui-thumb-wrap">
+                <img id="ui-thumb-img" class="ui-thumb-img hidden" src="" alt="" />
+                <span id="ui-thumb-svg" class="ui-thumb-svg hidden" aria-hidden="true"></span>
+              </div>
+              <div class="ui-title-block">
+                <div id="ui-name" class="ui-name"></div>
+                <div id="ui-sub" class="ui-sub"></div>
+              </div>
+            </div>
+            <div id="ui-stats" class="ui-stats"></div>
+            <div id="ui-trait" class="ui-trait"></div>
+            <div id="ui-forecast" class="ui-forecast hidden"></div>
+          </aside>
 
           <!-- BOTTOM-LEFT CORNER: Iconic Floating South Hero Bust + Overlapping LV/HP/Spell Gauge -->
           <div id="corner-bottom-left" class="hud-corner corner-bottom-left">
@@ -549,12 +567,57 @@
       <div id="outcome-stats" class="outcome-stats"></div>
 
       <div class="outcome-actions">
+        <button id="btn-outcome-gauntlet-reward" class="btn btn-outcome-primary hidden" type="button">🏆 Claim Reward &amp; Next Round →</button>
         <button id="btn-outcome-next" class="btn btn-outcome-primary hidden" type="button">Next Stage →</button>
         <button id="btn-outcome-retry" class="btn btn-outcome-retry" type="button">↻ Play Again</button>
         <button id="btn-outcome-undo" class="btn hidden" type="button">↩ Undo</button>
         <button id="btn-outcome-pvp-link" class="btn btn-accent hidden" type="button">🔗 Send Final Link</button>
         <button id="btn-outcome-inspect" class="btn btn-outcome-ghost" type="button">👁 Inspect Board</button>
       </div>
+    </div>
+  </div>
+
+  <!-- 4-ROUND ROGUELIKE COMMANDER GAUNTLET MODAL -->
+  <div id="gauntlet-modal" class="war-room-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="gauntlet-title">
+    <div class="gauntlet-dialog">
+      <header class="war-room-header">
+        <div class="war-room-title-wrap">
+          <h2 id="gauntlet-title">🏆 Commander Gauntlet (4 Rounds)</h2>
+          <span id="gauntlet-wins-pill" class="war-room-status-pill">0 Gauntlet Wins</span>
+        </div>
+        <button id="btn-close-gauntlet" class="btn btn-audio-icon" type="button" title="Close (Esc)" aria-label="Close Gauntlet">✕</button>
+      </header>
+      <div class="gauntlet-body">
+        <div id="gauntlet-stepper" class="gauntlet-stepper hidden"></div>
+        <div id="gauntlet-run-status" class="gauntlet-run-status hidden"></div>
+
+        <!-- View A: Start / Resume Run -->
+        <section id="gauntlet-start-view" class="gauntlet-section">
+          <div id="gauntlet-resume-banner" class="gauntlet-resume-banner hidden">
+            <div>
+              <strong id="gauntlet-resume-title">Active Gauntlet Run</strong>
+              <div id="gauntlet-resume-sub" class="war-room-hint"></div>
+            </div>
+            <div class="gauntlet-resume-btns">
+              <button id="btn-gauntlet-resume" class="btn btn-outcome-primary" type="button">Resume Run →</button>
+              <button id="btn-gauntlet-abandon" class="btn" type="button">Abandon</button>
+            </div>
+          </div>
+          <p class="war-room-hint">Choose your Commander to battle 4 escalating rivals (Casual → Tactician → Diabolical → Grandmaster Boss). Hero HP, Artifacts, Spells &amp; Variant upgrades carry across rounds!</p>
+          <div id="gauntlet-commanders" class="wr-commander-grid"></div>
+        </section>
+
+        <!-- View B: Between-Round 3-Choice Reward Draft -->
+        <section id="gauntlet-reward-view" class="gauntlet-section hidden">
+          <h3 id="gauntlet-reward-heading" class="gauntlet-reward-heading">Victory! Choose 1 Spoil of War</h3>
+          <p id="gauntlet-reward-sub" class="war-room-hint">Your Hero recovered +20 HP at war camp. Select one upgrade before marching into the next round:</p>
+          <div id="gauntlet-rewards-grid" class="gauntlet-rewards-grid"></div>
+        </section>
+      </div>
+      <footer class="war-room-footer">
+        <span id="gauntlet-footer-note" class="war-room-wall-summary">Clear Round 4 for +300 Bonus Hero XP &amp; a Gauntlet Trophy!</span>
+        <button id="btn-gauntlet-close-footer" class="btn" type="button">Close</button>
+      </footer>
     </div>
   </div>
 

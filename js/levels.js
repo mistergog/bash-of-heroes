@@ -595,14 +595,16 @@ export const STARTER_PUZZLES = [
       [0,7,"AG"], [1,7,"AB"]
     ],
     [
-      [5,1,{ hp: 16, atk: 8, timer: 2 }],
+      [5,1,{ hp: 18, atk: 10, timer: 2 }],
       [5,2,{ hp: 18, isWall: true }],
-      [4,2,{ hp: 16, atk: 7, timer: 3 }],
+      [4,2,{ hp: 18, atk: 9, timer: 3 }],
       [5,4,{ hp: 24, isWall: true }],
       [5,5,{ hp: 24, isWall: true }],
-      [3,4,{ typeId: "EC", hp: 44, atk: 12, timer: 4 }]
+      [3,4,{ typeId: "EC", hp: 48, atk: 16, timer: 3 }],
+      [5,6,{ hp: 18, isWall: true }],
+      [3,6,{ typeId: "EE", hp: 28, atk: 12, timer: 3 }]
     ],
-    { mode: "battle", movesPerTurn: 3, playerHp: 45, enemyHp: 50, playerFaction: "arcane", playerCommander: "zarek", heroSpellId: "chrono" }
+    { mode: "battle", movesPerTurn: 3, playerHp: 50, enemyHp: 60, playerFaction: "arcane", playerCommander: "zarek", heroSpellId: "chrono" }
   ),
 
   // ==========================================================================

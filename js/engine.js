@@ -533,7 +533,7 @@ function triggerWallHitTrait(state, ownerSide, hitCount) {
     ? getCommander(state.enemyCommander, state.enemyFaction)
     : getCommander(state.playerCommander, state.playerFaction);
   if (cmd.wallTrait !== "arcane_conduit") return { mpGained: 0, label: "" };
-  const baseMp = hitCount * 5;
+  const baseMp = hitCount * 4;
   const mpGained = ownerSide === "enemy"
     ? addEnemyMp(state, baseMp)
     : addPlayerMp(state, baseMp);
@@ -863,7 +863,7 @@ export function recalcDamage(state) {
         const mult = u.fusionCount || 1;
         const penalty = u.dmgPenalty || 0;
         const bonus = u.bonusDmg || 0;
-        const bloodFury = (isBattle && (def.trait === "blood_fury" || def.trait === "blood_charge") && (state.playerHp ?? 50) <= (state.playerMaxHp ?? 50) * 0.6) ? 4 : 0;
+        const bloodFury = (isBattle && (def.trait === "blood_fury" || def.trait === "blood_charge") && (state.playerHp ?? 50) <= (state.playerMaxHp ?? 50) * 0.65) ? 5 : 0;
         let raw = def.baseDmg * mult + extra * linkBonus + bonus + bloodFury;
         if (isBattle && state.artifact === "doubling_cape" && mult > 1) {
           raw = Math.round(raw * 1.25);
@@ -1372,7 +1372,7 @@ export function resolveBoard(state, actionType, { captureSnapshots = true } = {}
       text: "Free Delete! Move refunded (+1 Move)."
     });
   }
-  if (formationsCreated >= 2) {
+  if (actionType !== "combat_cascade" && formationsCreated >= 2) {
     state.moves += 1;
     steps.push({
       type: "chain",
@@ -1382,6 +1382,28 @@ export function resolveBoard(state, actionType, { captureSnapshots = true } = {}
   }
 
   return steps;
+}
+
+/**
+ * Runs a silent post-combat gravity & formation cascade on the symmetric enemy grid
+ * (AI Skirmish or Async PvP) whenever volleys or spells clear enemy frontliners.
+ */
+function resolveEnemyCascade(state) {
+  if (!state || !isSymmetricDuel(state)) return;
+  const aiGrid = flipGridRows(state.enemy);
+  const proxy = {
+    mode: "battle",
+    player: aiGrid,
+    artifact: state.enemyArtifact || "none",
+    playerFaction: state.enemyFaction || "north",
+    playerCommander: state.enemyCommander,
+    nextFormationId: state.aiNextFormationId || 5000,
+    customUnits: state.customUnits,
+    moves: 0
+  };
+  resolveBoard(proxy, "combat_cascade", { captureSnapshots: false });
+  state.aiNextFormationId = proxy.nextFormationId;
+  state.enemy = flipGridRows(proxy.player);
 }
 
 /**
@@ -2169,14 +2191,14 @@ function resolveAiVolleys(state, steps) {
     const isShieldbreaker = isShieldbreakerTrait(trait);
     const isArcaneSnipe = trait === "arcane_snipe" || trait === "hex_delay" || trait === "spell_mirror";
     const isSoulDevour = trait === "soul_devour";
-    const aiBloodFury = ((trait === "blood_fury" || trait === "blood_charge") && (state.enemyHp ?? 50) <= (state.enemyMaxHp ?? 50) * 0.6) ? 4 : 0;
+    const aiBloodFury = ((trait === "blood_fury" || trait === "blood_charge") && (state.enemyHp ?? 50) <= (state.enemyMaxHp ?? 50) * 0.65) ? 5 : 0;
     const liveDmg = aiGrid[r]?.[c]?.formationId === u.formationId ? aiGrid[r][c].dmg : u.dmg;
     const atk = (liveDmg || u.dmg || def.baseDmg) + aiBloodFury;
     const lanes = u.w === 2 ? [c, c + 1] : [c];
     const enemyAnchorR = ROWS - r - (u.h || 1);
 
     const perkNotes = [];
-    if (aiBloodFury > 0) perkNotes.push("AI Blood-Fury +4 DMG");
+    if (aiBloodFury > 0) perkNotes.push("AI Blood-Fury +5 DMG");
     if (trait === "divine_grace" || trait === "cairn_weaver" || trait === "tidal_surge") {
       const healAmt = trait === "cairn_weaver" ? 5 : 10;
       const before = state.enemyHp ?? 50;
@@ -2587,10 +2609,11 @@ export function endTurn(state, { runAiTurn = null } = {}) {
   const volleySteps = resolveVolley(state, { onlyReady: true });
   steps.push(...volleySteps);
 
-  // Compact fired player formations BEFORE Enemy Phase so AI Firebreath/Wallbreaker see true frontlines
+  // Compact & cascade fired player formations BEFORE Enemy Phase so newly formed walls shield the frontline
   if (volleySteps.length > 0) {
-    compactPlayerGrid(state.player);
-    recalcDamage(state);
+    const postVolleyCascade = resolveBoard(state, "combat_cascade");
+    if (postVolleyCascade.length) steps.push(...postVolleyCascade);
+    if (isSymmetricDuel(state)) resolveEnemyCascade(state);
   }
 
   // Check Victory right after player volleys (in Skirmish AI / PvP mode, win by defeating Enemy Hero!)
@@ -2618,9 +2641,7 @@ export function endTurn(state, { runAiTurn = null } = {}) {
     const ended = resolveAiVolleys(state, steps);
     if (ended) return steps;
 
-    const aiClean = flipGridRows(state.enemy);
-    compactPlayerGrid(aiClean);
-    state.enemy = flipGridRows(aiClean);
+    resolveEnemyCascade(state);
   } else {
     const readyEnemies = [];
     let tickedEnemies = 0;
@@ -2718,14 +2739,11 @@ export function endTurn(state, { runAiTurn = null } = {}) {
     }
   }
 
-  // 3. Compact gaps, cascade any degraded same-tier wall fusions, apply Commander Cairn Regrowth, advance turn
-  compactPlayerGrid(state.player);
-  let fuseGuard = 0;
-  while (checkWallFusion(state, steps) && fuseGuard++ < 48) {
-    // Cascades if enemy damage dropped a front wall to match a stacked wall behind it
-  }
+  // 3. Compact gaps, cascade any newly aligned formations/walls/fusions, apply Commander Cairn Regrowth, advance turn
+  const postEnemyCascade = resolveBoard(state, "combat_cascade");
+  if (postEnemyCascade.length) steps.push(...postEnemyCascade);
 
-  // Commander Wall Trait: Warchief Cormac's Cairn Regrowth (+2 HP to damaged walls each turn in Battle Mode)
+  // Commander Wall Trait: Warchief Cormac's Cairn Regrowth (+3 HP to damaged walls each turn in Battle Mode)
   const regenCells = [];
   if (state.mode === "battle" && getCommander(state.playerCommander, state.playerFaction).wallTrait === "regrowth") {
     for (let wr = 0; wr < ROWS; wr++) {
@@ -2734,7 +2752,7 @@ export function endTurn(state, { runAiTurn = null } = {}) {
         if (!w || w.state !== "wall") continue;
         const maxCap = Math.max(w.maxHp || 0, w.wallBaseHp || WALL_BASE_HP);
         if (w.hp < maxCap) {
-          w.hp = Math.min(maxCap, w.hp + 2);
+          w.hp = Math.min(maxCap, w.hp + 3);
           w.wallTier = computeWallTier(w.hp, w.wallBaseHp || WALL_BASE_HP);
           regenCells.push({ r: wr, c: wc });
         }
@@ -2748,7 +2766,7 @@ export function endTurn(state, { runAiTurn = null } = {}) {
         if (!w || w.state !== "wall") continue;
         const maxCap = Math.max(w.maxHp || 0, w.wallBaseHp || WALL_BASE_HP);
         if (w.hp < maxCap) {
-          w.hp = Math.min(maxCap, w.hp + 2);
+          w.hp = Math.min(maxCap, w.hp + 3);
           w.wallTier = computeWallTier(w.hp, w.wallBaseHp || WALL_BASE_HP);
         }
       }
@@ -2760,7 +2778,7 @@ export function endTurn(state, { runAiTurn = null } = {}) {
   state.moves = state.movesPerTurn || 3;
   state.freeReinforceUsed = false;
   state.enemyFreeReinforceUsed = false;
-  const regenNote = regenCells.length > 0 ? ` [Cairn Regrowth: +2 HP to ${regenCells.length} wall${regenCells.length === 1 ? "" : "s"}]` : "";
+  const regenNote = regenCells.length > 0 ? ` [Cairn Regrowth: +3 HP to ${regenCells.length} wall${regenCells.length === 1 ? "" : "s"}]` : "";
   steps.push({
     type: "turn",
     regenCells,
@@ -3131,10 +3149,7 @@ export function castHeroSpell(state, targetCol = null) {
 
   const syncAiEnemyGrid = () => {
     if (!isSymmetricDuel(state)) return;
-    const aiClean = flipGridRows(state.enemy);
-    compactPlayerGrid(aiClean);
-    recalcDamage({ mode: "battle", player: aiClean, artifact: state.enemyArtifact || "none" });
-    state.enemy = flipGridRows(aiClean);
+    resolveEnemyCascade(state);
   };
 
   if (spellId === "rally") {
@@ -3358,6 +3373,8 @@ export function castEnemyHeroSpell(state, targetCol = null) {
       snapshot: cloneState(state),
       text: `⚡ AI casts Solar Smite down Col ${targetCol + 1} for 15 DMG${heroNote}!`
     });
+    const postSmiteCascade = resolveBoard(state, "combat_cascade");
+    if (postSmiteCascade.length) steps.push(...postSmiteCascade);
   } else if (spellId === "shatter") {
     const shatteredCells = [];
     const behindCoords = [];
@@ -3399,8 +3416,6 @@ export function castEnemyHeroSpell(state, targetCol = null) {
       }
       impactCells.push({ r: pos.r, c: pos.c });
     }
-    compactPlayerGrid(state.player);
-    recalcDamage(state);
     steps.push({
       type: "enemy_hero_spell",
       spellId,
@@ -3411,6 +3426,8 @@ export function castEnemyHeroSpell(state, targetCol = null) {
         ? `⚡ AI casts Wallbreaker, shattering ${shatteredCells.length} of your wall${shatteredCells.length === 1 ? "" : "s"}!`
         : "⚡ AI casts Wallbreaker!"
     });
+    const postSpellCascade = resolveBoard(state, "combat_cascade");
+    if (postSpellCascade.length) steps.push(...postSpellCascade);
   } else if (spellId === "chrono") {
     const delayedCells = [];
     const delayedFids = new Set();
@@ -3695,17 +3712,11 @@ export function endPvpTurn(state, extraRecap = []) {
   const volleySteps = resolveVolley(state, { onlyReady: true });
   steps.push(...volleySteps);
 
-  // 3. Compact both grids cleanly after combat
+  // 3. Compact & cascade both grids cleanly after combat
   if (volleySteps.length > 0) {
-    compactPlayerGrid(state.player);
-    let fuseGuard = 0;
-    while (checkWallFusion(state, steps) && fuseGuard++ < 48) {}
-    recalcDamage(state);
-
-    const enemyClean = flipGridRows(state.enemy);
-    compactPlayerGrid(enemyClean);
-    recalcDamage({ mode: "battle", player: enemyClean, artifact: state.enemyArtifact || "none", customUnits: state.customUnits });
-    state.enemy = flipGridRows(enemyClean);
+    const postPvpCascade = resolveBoard(state, "combat_cascade");
+    if (postPvpCascade.length) steps.push(...postPvpCascade);
+    resolveEnemyCascade(state);
   }
 
   // Build concise Opponent Turn Recap (up to 6 highlights)
@@ -3743,7 +3754,7 @@ export function endPvpTurn(state, extraRecap = []) {
     nextState.turn = (state.turn || 1) + 1;
   }
 
-  // Apply Commander Cairn Regrowth (+2 HP to damaged walls) for the newly active player
+  // Apply Commander Cairn Regrowth (+3 HP to damaged walls) for the newly active player
   if (getCommander(nextState.playerCommander, nextState.playerFaction).wallTrait === "regrowth") {
     let regened = 0;
     for (let wr = 0; wr < ROWS; wr++) {
@@ -3752,14 +3763,14 @@ export function endPvpTurn(state, extraRecap = []) {
         if (!w || w.state !== "wall") continue;
         const maxCap = Math.max(w.maxHp || 0, w.wallBaseHp || WALL_BASE_HP);
         if (w.hp < maxCap) {
-          w.hp = Math.min(maxCap, w.hp + 2);
+          w.hp = Math.min(maxCap, w.hp + 3);
           w.wallTier = computeWallTier(w.hp, w.wallBaseHp || WALL_BASE_HP);
           regened++;
         }
       }
     }
     if (regened > 0) {
-      trimmedSummary.push(`Cairn Regrowth: +2 HP to ${regened} wall${regened === 1 ? "" : "s"}.`);
+      trimmedSummary.push(`Cairn Regrowth: +3 HP to ${regened} wall${regened === 1 ? "" : "s"}.`);
     }
   }
 

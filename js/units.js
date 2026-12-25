@@ -250,7 +250,7 @@ export const UNIT_TYPES = freezeRegistry({
     id: "CR", faction: "clans", color: "R", tier: "core", w: 1, h: 1,
     name: "Red-Branch Axeman", baseDmg: 11, charge: 2, wallHp: WALL_BASE_HP,
     trait: "blood_fury", traitLabel: "Blood-Fury",
-    traitDesc: "Fast 2T charge; deals +4 bonus DMG while Your Hero is at or below 60% HP.",
+    traitDesc: "Fast 2T charge; deals +5 bonus DMG while Your Hero is at or below 65% HP.",
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19L17 7"/><path d="M13 4c3 0 6 2 6 5-2 1-4 1-6 0l0-5z"/><path d="M7 13l4 4"/></svg>`
   },
   CB: {
@@ -282,7 +282,7 @@ export const UNIT_TYPES = freezeRegistry({
     id: "CRE2", faction: "clans", color: "R", tier: "elite", w: 1, h: 2,
     name: "Red-Branch Charioteer", baseDmg: 19, charge: 2, wallHp: WALL_BASE_HP,
     trait: "blood_charge", traitLabel: "Blood Charge",
-    traitDesc: "Fast 2T Elite; +4 Blood-Fury DMG at ≤60% Hero HP + 3 splash DMG to both adjacent enemy columns.",
+    traitDesc: "Fast 2T Elite; +5 Blood-Fury DMG at ≤65% Hero HP + 3 splash DMG to both adjacent enemy columns.",
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="17" r="3"/><circle cx="17" cy="17" r="3"/><path d="M4 13h16l-2-6H8l-4 6z"/><path d="M12 7V3l4 2"/></svg>`
   },
   CBE: {
@@ -582,7 +582,7 @@ export const COMMANDERS = freezeRegistry({
     wallName: "Ogham Cairn",
     wallTrait: "regrowth",
     wallTraitLabel: "Cairn Regrowth",
-    wallTraitDesc: "In Battle Mode, damaged Ogham Cairn walls regenerate +2 HP at the start of each turn.",
+    wallTraitDesc: "In Battle Mode, damaged Ogham Cairn walls regenerate +3 HP at the start of each turn.",
     bio: "Scarred Celtic-Norse veteran of the Highland Clans. Breaks foes through regenerating cairn walls, blood-fury berserkers, and mythic highland beasts."
   },
   zarek: {
@@ -594,7 +594,7 @@ export const COMMANDERS = freezeRegistry({
     wallName: "Runic Aegis",
     wallTrait: "arcane_conduit",
     wallTraitLabel: "Arcane Conduit",
-    wallTraitDesc: "In Battle Mode, whenever an enemy attack damages a Runic Aegis wall, Zarek channels +5 MP.",
+    wallTraitDesc: "In Battle Mode, whenever an enemy attack damages a Runic Aegis wall, Zarek channels +4 MP.",
     bio: "Calculating astral strategist of the Arcane Conclave. Converts incoming wall impacts into rapid Hero Spells while Chrono-Weavers and Djinn accelerate devastating Champions."
   }
 });

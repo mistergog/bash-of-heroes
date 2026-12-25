@@ -10,8 +10,14 @@ import {
   getBackMostIdleUid, findUnitAnchorByUid, findDropRow,
   countEnemies, countOccupiedTiles, resolveVolley, endTurn, callReinforcements, canCallReinforcements,
   isFreeReinforceAvailable, getReinforceSummary, canCastHeroSpell, castHeroSpell,
-  flipGridRows, createSkirmishGrid, createPvpMatch, endPvpTurn, flipPerspective
+  flipGridRows, createSkirmishGrid, createPvpMatch, endPvpTurn, flipPerspective,
+  isTrueIndirectTrait, isShieldbreakerTrait
 } from "./engine.js";
+import {
+  GAUNTLET_TOTAL_ROUNDS, createGauntletRun, buildGauntletRoundState,
+  recordGauntletRoundVictory, applyGauntletReward,
+  loadGauntletRun, saveGauntletRun, loadGauntletWins, incrementGauntletWins
+} from "./gauntlet.js";
 import {
   getHeroProgressInfo, getLevelXpReward, computeRetroactiveXp,
   loadHeroXp, saveHeroXp, XP_STORAGE_KEY
@@ -248,6 +254,30 @@ function refreshHeroXpUI() {
 }
 
 function handleLevelVictory(starterIdx, levelState) {
+  // Handle 4-Round Commander Gauntlet progression & Trophy XP
+  if (levelState?.gauntletRound > 0 && activeGauntletRun && activeGauntletRun.status === "active") {
+    const before = getHeroProgressInfo(heroXp);
+    const updated = recordGauntletRoundVictory(activeGauntletRun, levelState.playerHp ?? 1);
+    activeGauntletRun = updated;
+    const isGrandWin = updated.status === "victory";
+    const gain = isGrandWin ? 300 : 75;
+    heroXp += gain;
+    saveHeroXp(heroXp);
+    const after = getHeroProgressInfo(heroXp);
+    refreshHeroXpUI();
+    if (isGrandWin) {
+      const wins = incrementGauntletWins();
+      saveGauntletRun(null);
+      lastVictoryXpNote = `GAUNTLET CHAMPION! +${gain} XP · Trophy #${wins}${after.level > before.level ? ` · LV ${after.level}!` : ""}`;
+      logEvent(`🏆 GAUNTLET CHAMPION! All 4 Rounds cleared (+${gain} XP, Total Gauntlet Wins: ${wins})!`);
+    } else {
+      saveGauntletRun(updated);
+      lastVictoryXpNote = `Round ${levelState.gauntletRound}/${GAUNTLET_TOTAL_ROUNDS} Cleared · +${gain} XP · Pick your Spoil of War!`;
+      logEvent(`🏆 Gauntlet Round ${levelState.gauntletRound} cleared! +${gain} XP. Hero recovers +20 HP at war camp.`);
+    }
+    return;
+  }
+
   // Prevent trivial 1-HP custom/editor drafts from farming Hero XP
   if (starterIdx === null || starterIdx < 0 || starterIdx >= STARTER_PUZZLES.length) {
     lastVictoryXpNote = "";
@@ -599,9 +629,12 @@ let pvpPendingNextState = null;
 let pvpTurnHighlights = [];
 let outcomeOverlayDismissed = false;
 let lastOutcomeSubtitle = "";
+let activeGauntletRun = loadGauntletRun();
+let gauntletModalOpen = false;
+let lastInspectKey = null;
 
 function isWarRoomEditable(snapshot = state) {
-  return snapshot?.mode === "battle" && !snapshot.outcome && (snapshot.turn || 1) === 1 && history.length === 0;
+  return snapshot?.mode === "battle" && !snapshot.outcome && !snapshot.gauntletRound && (snapshot.turn || 1) === 1 && history.length === 0;
 }
 
 function renderWarRoomModal(snapshot = state) {
@@ -1658,6 +1691,11 @@ function attachGridEvents(gridEl, isEnemy) {
     if (e.pointerType !== "mouse") return;
     const hit = getCellCoords(e, gridEl);
     if (!hit) return;
+    const inspectKey = `${isEnemy ? "e" : "p"}_${hit.r}_${hit.c}`;
+    if (lastInspectKey !== inspectKey) {
+      lastInspectKey = inspectKey;
+      updateUnitInspector(hit.r, hit.c, isEnemy);
+    }
     if (!isEnemy) {
       if (lastPlayerHoverCol !== hit.c) {
         lastPlayerHoverCol = hit.c;
@@ -1673,6 +1711,8 @@ function attachGridEvents(gridEl, isEnemy) {
   gridEl.addEventListener("pointercancel", cancelLongPress);
   gridEl.addEventListener("pointerleave", () => {
     cancelLongPress();
+    lastInspectKey = null;
+    clearUnitInspector();
     if (!isEnemy) {
       lastPlayerHoverCol = null;
       clearDropPreview();
@@ -3269,7 +3309,8 @@ function init() {
   attachGridEvents($("enemy-grid"), true);
   document.addEventListener?.("keydown", (e) => {
     if (e.key === "Escape") {
-      if (!$("outcome-overlay")?.classList.contains("hidden")) {
+      if (gauntletModalOpen) closeGauntletModal();
+      else if (!$("outcome-overlay")?.classList.contains("hidden")) {
         outcomeOverlayDismissed = true;
         $("outcome-overlay")?.classList.add("hidden");
       } else if (pvpHandoffOpen) closePvpHandoffModal();
@@ -3626,6 +3667,11 @@ function init() {
     logEvent(msg);
   });
 
+  $("btn-outcome-gauntlet-reward")?.addEventListener("click", () => {
+    outcomeOverlayDismissed = true;
+    $("outcome-overlay")?.classList.add("hidden");
+    openGauntletModal();
+  });
   $("btn-outcome-next")?.addEventListener("click", () => {
     $("btn-next-level")?.click();
   });
@@ -3677,6 +3723,28 @@ function init() {
   });
 
   $("btn-clear-log").addEventListener("click", () => ($("combat-log").innerHTML = ""));
+
+  $("btn-gauntlet")?.addEventListener("click", () => {
+    openGauntletModal();
+  });
+  $("btn-close-gauntlet")?.addEventListener("click", closeGauntletModal);
+  $("btn-gauntlet-close-footer")?.addEventListener("click", closeGauntletModal);
+  $("gauntlet-modal")?.addEventListener("click", (e) => {
+    if (e.target === $("gauntlet-modal")) closeGauntletModal();
+  });
+  $("btn-gauntlet-resume")?.addEventListener("click", () => {
+    if (!activeGauntletRun) return;
+    if (activeGauntletRun.status === "reward") {
+      renderGauntletModal();
+    } else {
+      launchGauntletRound(activeGauntletRun);
+    }
+  });
+  $("btn-gauntlet-abandon")?.addEventListener("click", () => {
+    activeGauntletRun = null;
+    saveGauntletRun(null);
+    renderGauntletModal();
+  });
 
   $("btn-start-pvp")?.addEventListener("click", () => {
     const pvpMatch = createPvpMatch();
@@ -4092,7 +4160,15 @@ function renderOutcomeOverlay(snapshot, hasNext) {
     }
   }
 
-  $("btn-outcome-next")?.classList.toggle("hidden", !(isVictory && hasNext));
+  const showGauntletReward = isVictory && snapshot.gauntletRound > 0 && activeGauntletRun?.status === "reward";
+  const gBtn = $("btn-outcome-gauntlet-reward");
+  if (gBtn) {
+    gBtn.classList.toggle("hidden", !showGauntletReward);
+    if (showGauntletReward) {
+      gBtn.textContent = `🏆 Claim Reward & Round ${(snapshot.gauntletRound || 1) + 1} →`;
+    }
+  }
+  $("btn-outcome-next")?.classList.toggle("hidden", !(isVictory && hasNext && !showGauntletReward));
   if ($("btn-outcome-retry")) {
     $("btn-outcome-retry").textContent = isVictory ? "↻ Play Again" : "↻ Retry Stage";
   }
@@ -4100,10 +4176,415 @@ function renderOutcomeOverlay(snapshot, hasNext) {
   $("btn-outcome-pvp-link")?.classList.toggle("hidden", !snapshot.pvpEnabled);
 }
 
+// ============================================================================
+// 4-Round Roguelike Commander Gauntlet Modal
+// ============================================================================
+function openGauntletModal() {
+  if (activeAnimKind === "combat") return;
+  if (activeAnimKind === "board") flushAnimations();
+  gauntletModalOpen = true;
+  $("gauntlet-modal")?.classList.remove("hidden");
+  renderGauntletModal();
+  sfx.playSelect();
+}
+
+function closeGauntletModal() {
+  gauntletModalOpen = false;
+  $("gauntlet-modal")?.classList.add("hidden");
+}
+
+function launchGauntletRound(run) {
+  if (!run) return;
+  activeGauntletRun = run;
+  saveGauntletRun(run);
+  closeGauntletModal();
+  setMode("play");
+  const roundState = buildGauntletRoundState(run);
+  loadPuzzle(roundState, null);
+  setToast(`🏆 Gauntlet Round ${run.round}/${GAUNTLET_TOTAL_ROUNDS} vs ${getCommander(roundState.enemyCommander, roundState.enemyFaction).name}!`);
+}
+
+function renderGauntletModal() {
+  const modal = $("gauntlet-modal");
+  if (!modal || !gauntletModalOpen) return;
+  const wins = loadGauntletWins();
+  if ($("gauntlet-wins-pill")) {
+    $("gauntlet-wins-pill").textContent = `${wins} Gauntlet ${wins === 1 ? "Win" : "Wins"}`;
+  }
+
+  const run = activeGauntletRun;
+  const isReward = Boolean(run && run.status === "reward" && run.pendingRewards?.length);
+  const isResumable = Boolean(run && (run.status === "active" || run.status === "reward"));
+
+  $("gauntlet-start-view")?.classList.toggle("hidden", isReward);
+  $("gauntlet-reward-view")?.classList.toggle("hidden", !isReward);
+
+  const stepper = $("gauntlet-stepper");
+  const statusEl = $("gauntlet-run-status");
+  if (stepper) {
+    stepper.classList.toggle("hidden", !isResumable);
+    if (isResumable) {
+      stepper.innerHTML = "";
+      const labels = ["Casual", "Tactician", "Diabolical", "Grandmaster"];
+      for (let i = 1; i <= GAUNTLET_TOTAL_ROUNDS; i++) {
+        const oppId = run.bracket?.[i - 1] || "malakor";
+        const oppName = COMMANDERS[oppId]?.name?.split(" ").slice(-1)[0] || oppId;
+        const done = i < run.round || (isReward && i === run.round);
+        const cur = (!isReward && i === run.round) || (isReward && i === run.round + 1);
+        const div = document.createElement("div");
+        div.className = `g-step${done ? " is-done" : ""}${cur ? " is-current" : ""}`;
+        const st = document.createElement("strong");
+        st.textContent = `${done ? "✓ " : ""}Round ${i}`;
+        const sp = document.createElement("span");
+        sp.textContent = `vs ${oppName} (${labels[i - 1]})`;
+        div.appendChild(st);
+        div.appendChild(sp);
+        stepper.appendChild(div);
+      }
+    }
+  }
+  if (statusEl) {
+    statusEl.classList.toggle("hidden", !isResumable);
+    if (isResumable) {
+      const cmd = COMMANDERS[run.playerCommander] || COMMANDERS.velerie;
+      const art = ARTIFACTS[run.artifact || "none"]?.name || "None";
+      const sp = HERO_SPELLS[run.heroSpellId || "smite"]?.name || "Solar Smite";
+      statusEl.textContent = `${cmd.name} · HP ${run.playerHp}/${run.playerMaxHp} · Spell: ${sp} · Relic: ${art} · Pool: ${run.reserves?.elites ?? 7}E / ${run.reserves?.champions ?? 3}C`;
+    }
+  }
+
+  if (isReward) {
+    if ($("gauntlet-reward-heading")) {
+      $("gauntlet-reward-heading").textContent = `Round ${run.round} Victory! Choose 1 Spoil of War`;
+    }
+    const grid = $("gauntlet-rewards-grid");
+    if (grid) {
+      grid.innerHTML = "";
+      for (const rew of run.pendingRewards) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "g-reward-card";
+        const badge = document.createElement("span");
+        badge.className = "g-reward-badge";
+        badge.textContent = rew.badge;
+        const title = document.createElement("div");
+        title.className = "g-reward-title";
+        title.textContent = rew.title;
+        const desc = document.createElement("div");
+        desc.className = "g-reward-desc";
+        desc.textContent = rew.desc;
+        const cta = document.createElement("div");
+        cta.className = "g-reward-cta";
+        cta.textContent = `Claim & Enter Round ${run.round + 1} →`;
+        btn.appendChild(badge);
+        btn.appendChild(title);
+        btn.appendChild(desc);
+        btn.appendChild(cta);
+        btn.addEventListener("click", () => {
+          sfx.playBonus();
+          const nextRun = applyGauntletReward(run, rew.id);
+          launchGauntletRound(nextRun);
+        });
+        grid.appendChild(btn);
+      }
+    }
+    return;
+  }
+
+  // View A: Resume Banner + 4 Commander Draft Cards
+  const resumeBanner = $("gauntlet-resume-banner");
+  if (resumeBanner) {
+    resumeBanner.classList.toggle("hidden", !isResumable);
+    if (isResumable) {
+      const cmd = COMMANDERS[run.playerCommander] || COMMANDERS.velerie;
+      if ($("gauntlet-resume-title")) $("gauntlet-resume-title").textContent = `Active Run: ${cmd.name} — Round ${run.round}/${GAUNTLET_TOTAL_ROUNDS}`;
+      if ($("gauntlet-resume-sub")) $("gauntlet-resume-sub").textContent = `HP ${run.playerHp}/${run.playerMaxHp} · Click Resume to continue your march.`;
+    }
+  }
+  const cmdGrid = $("gauntlet-commanders");
+  if (cmdGrid) {
+    cmdGrid.innerHTML = "";
+    for (const cmd of Object.values(COMMANDERS)) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "wr-cmd-card";
+      const top = document.createElement("div");
+      top.className = "wr-cmd-top";
+      const img = document.createElement("img");
+      img.className = "wr-cmd-portrait";
+      img.alt = cmd.name;
+      img.src = getHudAssetPath(cmd.portraitSouth || "hero_south.webp", artStyle);
+      const meta = document.createElement("div");
+      meta.className = "wr-cmd-meta";
+      const nm = document.createElement("div");
+      nm.className = "wr-cmd-name";
+      nm.textContent = cmd.name;
+      const sub = document.createElement("div");
+      sub.className = "wr-cmd-sub";
+      sub.textContent = `${FACTIONS[cmd.faction]?.name || cmd.faction} · ${HERO_SPELLS[cmd.defaultSpellId]?.name || "Solar Smite"}`;
+      meta.appendChild(nm);
+      meta.appendChild(sub);
+      top.appendChild(img);
+      top.appendChild(meta);
+      const trait = document.createElement("div");
+      trait.className = "wr-cmd-trait";
+      trait.textContent = `🛡 ${cmd.wallTraitLabel}: ${cmd.wallTraitDesc}`;
+      btn.appendChild(top);
+      btn.appendChild(trait);
+      btn.addEventListener("click", () => {
+        sfx.playBonus();
+        const fresh = createGauntletRun(cmd.id);
+        launchGauntletRound(fresh);
+      });
+      cmdGrid.appendChild(btn);
+    }
+  }
+}
+
+// ============================================================================
+// Live Hover Tactical Unit Inspector & Lane Sightline Impact Preview
+// ============================================================================
+function clearSightlinePreview() {
+  [$("player-grid"), $("enemy-grid")].forEach((g) => {
+    if (!g) return;
+    g.querySelectorAll?.(".sightline-lane-player, .sightline-target-player, .sightline-lane-enemy, .sightline-target-enemy, .sightline-splash").forEach((el) => {
+      el.classList.remove("sightline-lane-player", "sightline-target-player", "sightline-lane-enemy", "sightline-target-enemy", "sightline-splash");
+    });
+  });
+}
+
+function clearUnitInspector() {
+  clearSightlinePreview();
+  const panel = $("unit-inspector");
+  if (panel) {
+    panel.classList.add("is-empty");
+    panel.classList.remove("is-enemy-unit");
+  }
+}
+
+function computeLaneForecast(snapshot, anchorR, anchorC, unit, isEnemy) {
+  const def = getUnitDef(unit.typeId, snapshot.customUnits) || UNIT_TYPES[unit.typeId] || UNIT_TYPES[unit.color] || UNIT_TYPES.E;
+  const trait = def?.trait;
+  const isTrueInd = isTrueIndirectTrait(trait);
+  const isCoreArch = trait === "indirect";
+  const isSb = isShieldbreakerTrait(trait);
+  const w = unit.w || 1;
+  const lanes = w === 2 ? [anchorC, anchorC + 1] : [anchorC];
+  const atk = unit.state === "attack" ? (unit.dmg || def.baseDmg || 9) : (unit.atk ?? def.defaultAtk ?? 6);
+  const targetGrid = isEnemy ? snapshot.player : snapshot.enemy;
+  const targetGridEl = isEnemy ? $("player-grid") : $("enemy-grid");
+  const laneCls = isEnemy ? "sightline-lane-enemy" : "sightline-lane-player";
+  const hitCls = isEnemy ? "sightline-target-enemy" : "sightline-target-player";
+
+  const hitNotes = [];
+  let totalHeroDmg = 0;
+
+  // Highlight lane cells & compute per-lane primary impacts
+  lanes.forEach((col, idx) => {
+    let rem = lanes.length === 2 ? (idx === 0 ? Math.ceil(atk / 2) : Math.floor(atk / 2)) : atk;
+    for (let rr = 0; rr < ROWS; rr++) {
+      getCellEl(targetGridEl, rr, col)?.classList.add(laneCls);
+    }
+    const rowOrder = isEnemy ? [0, 1, 2, 3, 4, 5] : [5, 4, 3, 2, 1, 0];
+    let arcedWall = false;
+    const hitKeys = new Set();
+    for (const rr of rowOrder) {
+      if (rem <= 0) break;
+      const cell = targetGrid[rr][col];
+      if (!cell) continue;
+      const isWall = cell.isWall || cell.state === "wall";
+      if (isWall && isTrueInd) {
+        arcedWall = true;
+        continue;
+      }
+      if (isWall && isCoreArch) {
+        // Check if non-wall unit stands behind wall
+        const hasBehind = rowOrder.some((br) => (isEnemy ? br > rr : br < rr) && targetGrid[br][col] && !(targetGrid[br][col].isWall || targetGrid[br][col].state === "wall"));
+        if (hasBehind) {
+          arcedWall = true;
+          rem = Math.max(1, Math.round(rem * 0.5));
+          continue;
+        }
+      }
+      const key = cell.state === "attack" ? `f_${cell.formationId}` : (cell.uid || `${rr}_${col}`);
+      if (hitKeys.has(key)) continue;
+      hitKeys.add(key);
+      getCellEl(targetGridEl, rr, col)?.classList.add(hitCls);
+      if (isWall) {
+        const eff = isSb ? Math.round(rem * 1.5) : rem;
+        const dealt = Math.min(cell.hp, eff);
+        hitNotes.push(`Col ${col + 1} Wall -${dealt}${dealt >= cell.hp ? " (Breaks!)" : ""}`);
+        rem = isSb ? Math.max(0, rem - Math.ceil(dealt / 1.5)) : Math.max(0, rem - dealt);
+      } else if (cell.state === "attack") {
+        const dealt = Math.min(cell.dmg || 1, rem);
+        hitNotes.push(`Col ${col + 1} Charge -${dealt}${dealt >= (cell.dmg || 1) ? " (Breaks!)" : ""}`);
+        rem = Math.max(0, rem - dealt);
+      } else {
+        const hp = cell.hp ?? IDLE_UNIT_HP[cell.tier] ?? 4;
+        const dealt = Math.min(hp, rem);
+        hitNotes.push(`Col ${col + 1} ${getUnitDef(cell.typeId, snapshot.customUnits)?.name?.split(" ").slice(-1)[0] || "Unit"} -${dealt}`);
+        rem = Math.max(0, rem - dealt);
+      }
+    }
+    if (rem > 0 && !(isCoreArch && arcedWall)) {
+      totalHeroDmg += rem;
+    }
+  });
+
+  // Highlight front-row splash or adjacent-lane splash targets
+  const isFrontSplash = trait === "firebreath" || trait === "earthshaker" || trait === "starfall" || trait === "venom_coil" || trait === "solar_flare";
+  if (isFrontSplash) {
+    const spAmt = (trait === "earthshaker" || trait === "solar_flare") ? 5 : 4;
+    const rowOrder = isEnemy ? [0, 1, 2, 3, 4, 5] : [5, 4, 3, 2, 1, 0];
+    const frontRow = rowOrder.find((rr) => targetGrid[rr].some(Boolean));
+    if (frontRow != null) {
+      for (let cc = 0; cc < COLS; cc++) {
+        if (targetGrid[frontRow][cc]) getCellEl(targetGridEl, frontRow, cc)?.classList.add("sightline-splash");
+      }
+      hitNotes.push(`+${spAmt} Front-Row Splash`);
+    }
+  }
+  const isAdjSplash = trait === "hellfire" || trait === "rune_blast" || trait === "blood_charge";
+  if (isAdjSplash) {
+    const spAmt = trait === "rune_blast" ? 4 : 3;
+    const rowOrder = isEnemy ? [0, 1, 2, 3, 4, 5] : [5, 4, 3, 2, 1, 0];
+    for (const adjCol of [anchorC - 1, anchorC + 1]) {
+      if (adjCol < 0 || adjCol >= COLS) continue;
+      const hitRow = rowOrder.find((rr) => targetGrid[rr][adjCol]);
+      if (hitRow != null) getCellEl(targetGridEl, hitRow, adjCol)?.classList.add("sightline-splash");
+    }
+    hitNotes.push(`+${spAmt} Adj-Lane Splash`);
+  }
+
+  if (totalHeroDmg > 0 && snapshot.mode === "battle") {
+    hitNotes.push(`${totalHeroDmg} DMG → ${isEnemy ? "Your Hero" : "Enemy Hero"}`);
+  }
+  return hitNotes.length ? hitNotes.slice(0, 3).join(" · ") : `Targets ${lanes.map((c) => `Col ${c + 1}`).join(" & ")}`;
+}
+
+function updateUnitInspector(r, c, isEnemy) {
+  clearSightlinePreview();
+  const panel = $("unit-inspector");
+  if (!panel || activeAnimKind === "combat") return;
+  const grid = isEnemy ? state.enemy : state.player;
+  const raw = grid?.[r]?.[c];
+  if (!raw) {
+    clearUnitInspector();
+    return;
+  }
+
+  // Resolve anchor coordinates for multi-tile units
+  let ar = r, ac = c;
+  if (raw.dr) ar = Math.max(0, r - raw.dr);
+  if (raw.dc) ac = Math.max(0, c - raw.dc);
+  const unit = grid[ar]?.[ac] || raw;
+  const def = getUnitDef(unit.typeId, state.customUnits) || UNIT_TYPES[unit.typeId] || UNIT_TYPES[unit.color] || UNIT_TYPES.E;
+
+  panel.classList.remove("is-empty");
+  panel.classList.toggle("is-enemy-unit", Boolean(isEnemy));
+
+  const thumbImg = $("ui-thumb-img");
+  const thumbSvg = $("ui-thumb-svg");
+  const artSrc = getArtSrc(artStyle, unit, isEnemy);
+  if (artSrc && thumbImg) {
+    thumbImg.src = artSrc;
+    thumbImg.classList.remove("hidden");
+    thumbSvg?.classList.add("hidden");
+  } else if (thumbSvg) {
+    thumbImg?.classList.add("hidden");
+    thumbSvg.innerHTML = unit.state === "wall" ? WALL_SVG : (def?.svg || "");
+    thumbSvg.classList.remove("hidden");
+  }
+
+  const suit = COLOR_SHAPES[unit.color] || "";
+  const isWall = unit.state === "wall" || unit.isWall;
+  if ($("ui-name")) {
+    $("ui-name").textContent = isWall
+      ? `🛡 ${isEnemy ? "Enemy" : "Friendly"} Wall${unit.wallTier ? ` (Tier ${wallTierLabel(unit.wallTier)})` : ""}`
+      : `${suit ? `${suit} ` : ""}${def.name}`;
+  }
+  if ($("ui-sub")) {
+    const tierTxt = isWall ? "Defensive Fortification"
+      : def.tier === "champion" || def.tier === "enemy_champion" ? "★★ Champion (2×2)"
+      : def.tier === "elite" || def.tier === "enemy_elite" ? "★ Elite (1×2)"
+      : def.tier === "enemy" ? "Garrison Raider (1×1)" : "Core Unit (1×1)";
+    const stateTxt = unit.state === "attack" ? " · Charging Attack" : unit.state === "idle" ? " · Idle" : "";
+    $("ui-sub").textContent = `${tierTxt}${stateTxt}`;
+  }
+
+  const statsEl = $("ui-stats");
+  if (statsEl) {
+    statsEl.innerHTML = "";
+    const addPill = (text, cls = "") => {
+      const sp = document.createElement("span");
+      sp.className = `ui-pill${cls ? ` ${cls}` : ""}`;
+      sp.textContent = text;
+      statsEl.appendChild(sp);
+    };
+    if (isWall) {
+      addPill(`${unit.hp}/${unit.maxHp || unit.hp} HP`, "is-hp");
+    } else if (unit.state === "attack") {
+      const isRamp = state.mode === "battle" && unit.fullDmg && unit.dmg < unit.fullDmg;
+      addPill(isRamp ? `${unit.dmg}→${unit.fullDmg} DMG` : `${unit.dmg} DMG`, "is-dmg");
+      if (state.mode === "battle") addPill(`⏳ ${unit.turnsLeft ?? 0}T`, "is-timer");
+      if ((unit.fusionCount || 1) > 1) addPill(`Fusion ${unit.fusionCount}×`);
+    } else if (unit.state === "idle") {
+      addPill(`${def.baseDmg} DMG`, "is-dmg");
+      addPill(`⏳ ${def.charge}T`, "is-timer");
+      if (state.mode === "battle" || unit.hp != null) addPill(`${unit.hp ?? IDLE_UNIT_HP[unit.tier] ?? 4} HP`, "is-hp");
+    } else {
+      addPill(`${unit.hp} HP`, "is-hp");
+      if (unit.atk != null) addPill(`${unit.atk} ATK`, "is-dmg");
+      if (unit.timer != null) addPill(`⏳ ${unit.timer}T`, "is-timer");
+    }
+  }
+
+  const traitEl = $("ui-trait");
+  if (traitEl) {
+    traitEl.innerHTML = "";
+    if (isWall) {
+      traitEl.textContent = "Absorbs incoming column damage. Stacking same-tier walls merges their HP into higher tiers (I→II→III).";
+    } else if (def.traitLabel) {
+      const strong = document.createElement("strong");
+      strong.textContent = `${def.traitLabel}: `;
+      traitEl.appendChild(strong);
+      traitEl.appendChild(document.createTextNode(def.traitDesc || ""));
+    } else {
+      traitEl.textContent = "Static enemy unit. Strikes down its column when its timer reaches 0.";
+    }
+  }
+
+  const forecastEl = $("ui-forecast");
+  if (forecastEl) {
+    const canForecast = (unit.state === "attack") || (!isWall && isEnemy && !unit.state && (unit.atk ?? def.defaultAtk ?? 0) > 0);
+    if (canForecast) {
+      // For 1x3 Core Attack Formations, compute from the head cell
+      let headR = ar, headC = ac;
+      if (unit.state === "attack" && !unit.isHead && unit.formationId != null) {
+        for (let rr = 0; rr < ROWS; rr++) {
+          const cand = grid[rr][ac];
+          if (cand && cand.formationId === unit.formationId && cand.isHead && cand.isAnchor) {
+            headR = rr;
+            break;
+          }
+        }
+      }
+      const headUnit = grid[headR]?.[headC] || unit;
+      const summary = computeLaneForecast(state, headR, headC, headUnit, isEnemy);
+      forecastEl.textContent = `🎯 ${summary}`;
+      forecastEl.classList.remove("hidden");
+    } else {
+      forecastEl.classList.add("hidden");
+    }
+  }
+}
+
 function loadPuzzle(puzzle, starterIdx = null) {
   cancelActiveAnimations();
   closeWarRoomModal();
   closePvpHandoffModal();
+  clearUnitInspector();
+  lastInspectKey = null;
   activeStarterIndex = starterIdx;
   lastVictoryXpNote = "";
   outcomeOverlayDismissed = false;
@@ -4111,7 +4592,7 @@ function loadPuzzle(puzzle, starterIdx = null) {
   pvpPendingNextState = null;
   pvpTurnHighlights = [];
   currentPuzzle = normalizeState(puzzle);
-  if (currentPuzzle.mode === "battle" && !currentPuzzle.pvpEnabled) {
+  if (currentPuzzle.mode === "battle" && !currentPuzzle.pvpEnabled && !currentPuzzle.gauntletRound) {
     applyHeroLevelCaps(currentPuzzle, getHeroProgressInfo(heroXp).caps);
   }
   state = cloneState(currentPuzzle);
