@@ -1,11 +1,11 @@
 // Pure deterministic Tactical & Diabolical Beam-Search AI for Skirmish Mode (zero DOM)
 import { UNIT_TYPES } from "./units.js";
 import {
-  COLS, ROWS, cloneState, flipGridRows, nextRng,
+  COLS, ROWS, IDLE_UNIT_HP, REINFORCE_TILE_TARGET, cloneState, flipGridRows, nextRng,
   resolveBoard, placePlayerUnit, removeUnitByUid,
   getBackMostIdleUid, findUnitAnchorByUid, findDropRow,
   countOccupiedTiles, canCallReinforcements, callReinforcements,
-  addEnemyMp, canCastEnemyHeroSpell, castEnemyHeroSpell
+  canCastEnemyHeroSpell, castEnemyHeroSpell
 } from "./engine.js";
 
 const MAX_AI_ACTIONS_PER_TURN = 8;
@@ -60,7 +60,11 @@ export function analyzePlayerBoard(playerGrid) {
         if (!frontBlocked && (u.tier === "elite" || u.tier === "champion")) {
           exposedIdleBoss[c] = true;
         }
-        colTotalHp[c] += 4;
+        if (u.isAnchor) {
+          const idleHp = u.hp ?? IDLE_UNIT_HP[u.tier] ?? 4;
+          const lanes = (u.w || 1) === 2 ? [c, c + 1] : [c];
+          for (const l of lanes) colTotalHp[l] += idleHp / lanes.length;
+        }
         frontBlocked = true;
       }
     }
@@ -217,7 +221,7 @@ function evaluateBoard(aiGrid, profile, state, { bonusMoves = 0, casual = false 
 
           // Predatory lane targeting
           if (profile.exposedIdleBoss[lane] && (isIndirect || pWall === 0)) {
-            score += tl <= 1 ? 46 : 24; // Hunt exposed idle Elites & Champions!
+            score += tl <= 1 ? 14 : 8; // Chip uncharged Elites/Champions before they activate
           }
           if (profile.rampingCharge[lane] > 0 && (isIndirect || pWall === 0)) {
             score += 20; // Disrupt ramping player boss before 100%!
@@ -327,7 +331,7 @@ function generateCandidates(aiShadow, { allowExcavationDismiss = false, allowJam
   // 2. Strategic dismisses (Free-Delete triggers always; blocker excavations on Diabolical
   //    or when the AI board is crowded/jammed so the AI never stalls for multiple turns!)
   const occupied = countOccupiedTiles(aiGrid);
-  const jammed = allowJamBreak || occupied >= 16;
+  const jammed = allowJamBreak || occupied >= REINFORCE_TILE_TARGET - 4;
   const seenDismissUids = new Set();
   let jamDismissCount = 0;
   for (let c = 0; c < COLS; c++) {
@@ -348,7 +352,7 @@ function generateCandidates(aiShadow, { allowExcavationDismiss = false, allowJam
       const formed = steps.some((s) => s.type === "attack" || s.type === "wall" || s.type === "fusion" || s.type === "wall_fuse");
       const isExcav = (allowExcavationDismiss && aiShadow.moves >= 2 && isStrategicBlocker(aiGrid, r, c))
         || (jammed && u.state === "idle" && isStrategicBlocker(aiGrid, r, c));
-      const isTallJam = (occupied >= 18 && u.state === "idle" && colHeight >= 3 && jamDismissCount < 6);
+      const isTallJam = (occupied >= REINFORCE_TILE_TARGET && u.state === "idle" && colHeight >= 3 && jamDismissCount < 6);
       if (!formed && !isExcav && !isTallJam) {
         continue;
       }
@@ -454,7 +458,7 @@ function planDiabolicalAction(state, aiShadow, profile, visitedBoards = null) {
   const bestGain = bestOverall.score - baseline;
   if (canCallReinforcements(aiShadow, aiShadow.player)) {
     const occupied = countOccupiedTiles(aiShadow.player);
-    if ((occupied <= 10 && bestGain < 35) || (occupied < 15 && bestGain <= 4)) {
+    if ((occupied <= 12 && bestGain < 35) || (occupied < REINFORCE_TILE_TARGET - 4 && bestGain <= 4)) {
       return { kind: "reinforce", score: 25 };
     }
   }
@@ -475,8 +479,8 @@ export function chooseAiAction(state, aiShadow, difficulty = "tactician", visite
   const occupied = countOccupiedTiles(aiShadow.player);
 
   const candidates = generateCandidates(aiShadow, {
-    allowExcavationDismiss: occupied >= 16,
-    allowJamBreak: occupied >= 18,
+    allowExcavationDismiss: occupied >= REINFORCE_TILE_TARGET - 4,
+    allowJamBreak: occupied >= REINFORCE_TILE_TARGET,
     visitedBoards
   }).map((cand) => ({
     ...cand,
@@ -488,8 +492,8 @@ export function chooseAiAction(state, aiShadow, difficulty = "tactician", visite
 
   if (canCallReinforcements(aiShadow, aiShadow.player)) {
     const hasFreeCrown = aiShadow.artifact === "kings_crown" && !aiShadow.freeReinforceUsed;
-    let rScore = hasFreeCrown ? 80 : occupied <= 6 ? 48 : occupied <= 10 ? 30 : occupied <= 13 ? 16 : 4;
-    if (!isCasual && aiShadow.moves >= 2 && occupied <= 11) rScore += 10; // Reinforce early in turn!
+    let rScore = hasFreeCrown ? 80 : occupied <= 8 ? 48 : occupied <= 14 ? 30 : occupied <= 18 ? 16 : 6;
+    if (!isCasual && aiShadow.moves >= 2 && occupied <= 15) rScore += 10; // Reinforce early in turn!
     candidates.push({ kind: "reinforce", score: rScore });
   }
 
@@ -613,12 +617,12 @@ export function runAiTurn(state) {
     const choice = chooseAiAction(state, aiShadow, state.aiDifficulty || "tactician", visitedBoards);
     if (!choice) break;
     const occupied = countOccupiedTiles(aiShadow.player);
-    // Allow jam-breaking excavation dismisses on crowded (>=18 tile) boards so AI never freezes
+    // Allow jam-breaking excavation dismisses on crowded (>= cap) boards so AI never freezes
     let activeChoice = choice;
     if (activeChoice.kind !== "reinforce" && activeChoice.score <= 0) {
       if (canCallReinforcements(aiShadow, aiShadow.player)) {
         activeChoice = { kind: "reinforce", score: 1 };
-      } else if (occupied >= 18) {
+      } else if (occupied >= REINFORCE_TILE_TARGET) {
         if (!(activeChoice.kind === "dismiss" && activeChoice.isJamBreak)) {
           const jamFallback = generateCandidates(aiShadow, {
             allowExcavationDismiss: true,
@@ -694,14 +698,6 @@ export function runAiTurn(state) {
     }
 
     visitedBoards.add(gridSignature(aiShadow.player));
-
-    // Award symmetric Enemy MP for AI formations & fusions!
-    for (const s of actionSteps) {
-      if (s.type === "wall") addEnemyMp(state, 8);
-      else if (s.type === "wall_fuse") addEnemyMp(state, 10);
-      else if (s.type === "fusion") addEnemyMp(state, 10);
-      else if (s.type === "attack") addEnemyMp(state, 10);
-    }
 
     state.enemy = flipGridRows(aiShadow.player);
     state.enemyReserves = cloneState(aiShadow.reserves);

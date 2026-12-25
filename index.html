@@ -126,11 +126,11 @@
             </div>
             <div>
               <label class="field-label" for="edit-res-elites">Elite Reserves</label>
-              <input id="edit-res-elites" class="input full-width" type="number" min="0" max="20" value="4" />
+              <input id="edit-res-elites" class="input full-width" type="number" min="0" max="20" value="6" />
             </div>
             <div>
               <label class="field-label" for="edit-res-champs">Champ Reserves</label>
-              <input id="edit-res-champs" class="input full-width" type="number" min="0" max="10" value="2" />
+              <input id="edit-res-champs" class="input full-width" type="number" min="0" max="10" value="3" />
             </div>
             <div class="edit-full-col">
               <label class="field-label" for="edit-artifact">Default Artifact</label>
@@ -183,6 +183,7 @@
     <!-- CENTER STAGE: Battlefield -->
     <section class="battlefield-stage" id="battlefield-stage">
       <svg id="vfx-layer" class="vfx-layer" aria-hidden="true"></svg>
+      <div id="spell-banner" class="spell-cast-banner hidden" role="status" aria-live="assertive"></div>
       <div class="board-header">
         <div class="header-left">
           <span class="zone-label enemy-label">Enemy Formation</span>
@@ -237,8 +238,8 @@
           <li><strong>Simultaneous Formations &amp; Cascading Wall Fusion:</strong> 3+ horizontal Core units form standardized <strong>12 HP Walls</strong> (sliding to the front), while 3 vertical Core units (or 2/4 Core behind Elites/Champions) lock Attack Formations. Overlapping matches on the same move or dismiss form <strong>simultaneously</strong> (both Wall and Attack/Elite/Champion trigger together for a Chain +1 Move!). Stacking two walls of the <strong>same tier</strong> directly behind each other merges their HP regardless of color—even if damaged—upgrading and cascading automatically when crossing tier thresholds (<code>1–12 HP = I</code>, <code>13–24 = II</code>, <code>25–48 = III</code>), and damaged walls drop back down tiers when knocked below a threshold!</li>
           <li><strong>Links &amp; Fusion:</strong> Extra same-color formations add +3 DMG (+5 for Green Lancers). Stacking matching formations fuses them (keeps lower charge timer).</li>
           <li><strong>Free Delete &amp; Chains:</strong> Dismissing into a formation refunds +1 Move. 2+ formations in one action grant +1 Chain Move.</li>
-          <li><strong>Battle Mode, Hero Spells &amp; Artifacts:</strong> Formations charge across turns (<code>⏳</code>) and fire on <strong>End Turn</strong>. Multi-turn formations (<code>2T–3T</code>) start at <strong>65% power</strong> and ramp up to <strong>100%</strong> as they charge—hitting them early can shatter them before full strength! Keep idle Elites &amp; Champions protected behind Walls or Core stacks: if struck while uncharged, they <strong>shatter immediately</strong> (soaking only 4 DMG). Earn <strong>Hero MP (0–100)</strong> by building formations (+8/+12/+18), linking/fusing (+10), or taking Hero HP damage (+2/HP). At 100 MP, cast your equipped <strong>Hero Spell</strong> for 0 Moves (Solar Smite, Wallbreaker, Time Warp, Divine Mend, or War Horn). Equip a Battle Artifact on Turn 1 for a passive edge (King's Crown, Doubling Cape, Boots of Haste, Vampiric Fang, Leaf Plate, or Crown of Elrath).</li>
-          <li><strong>Call Reinforcements (1 Move):</strong> In Battle Mode, refill open rear slots strictly up to the <strong>18-tile Army Cap</strong> (zero overshoot) from an infinite Core pool and finite Elite &amp; Champion reserves (default 4 Elites, 2 Champs; max 2 Elites &amp; 1 Champion active on board, and at most 1 Elite or Champion added per call). The button &amp; Army panel show your exact open tile headroom and live pool counts. Spawns are seeded and never auto-trigger accidental formations.</li>
+          <li><strong>Battle Mode, Hero Spells &amp; Artifacts:</strong> Formations charge across turns (<code>⏳</code>) and fire on <strong>End Turn</strong>. Multi-turn formations (<code>2T–3T</code>) start at <strong>65% power</strong> and ramp up to <strong>100%</strong> as they charge—hitting them early can weaken or destroy them before full strength! Idle units show their live HP badge in Battle Mode (<strong>Core 4 HP</strong>, <strong>Elite 12 HP</strong>, <strong>Champion 24 HP</strong>) so you can plan exact blocks. Earn <strong>Hero MP (0–100)</strong> strictly from combat damage: <strong>+1 MP per 1 DMG dealt</strong> and <strong>+2 MP per 1 Hero HP taken</strong> (2× comeback weighting). At 100 MP, cast your equipped <strong>Hero Spell</strong> for 0 Moves (Solar Smite, Wallbreaker, Time Warp, Divine Mend, or War Horn). Equip a Battle Artifact on Turn 1 for a passive edge (King's Crown, Doubling Cape, Boots of Haste, Vampiric Fang, Leaf Plate, or Crown of Elrath).</li>
+          <li><strong>Call Reinforcements (1 Move):</strong> In Battle Mode, refill open rear slots strictly up to the <strong>24-tile Army Cap</strong> (zero overshoot) from an infinite Core pool and finite Elite &amp; Champion reserves (default 6 Elites, 3 Champs; max 3 Elites &amp; 1 Champion active on board, and at most 1 Elite or Champion added per call). The button &amp; Army panel show your exact open tile headroom and live pool counts. Spawns are seeded and never auto-trigger accidental formations.</li>
           <li><strong>Skirmish Mode (vs Active AI):</strong> In Skirmish levels (31–32, 38–39) or AI-enabled Battle drafts, the AI plays by the exact same rules—countering your lanes, hunting exposed idle bosses, merging walls, fusing attacks, and casting its own 100 MP Hero Spells with equipped Artifacts on Tactician &amp; <strong>Diabolical</strong> (multi-move combo search). Defeat the Enemy Hero (0 HP) to win!</li>
         </ul>
         <div class="traits-legend">

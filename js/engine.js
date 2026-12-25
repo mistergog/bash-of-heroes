@@ -3,13 +3,13 @@ import { UNIT_TYPES, WALL_BASE_HP, ARTIFACTS, HERO_SPELLS } from "./units.js";
 export const COLS = 8;
 export const ROWS = 6;
 
-const IDLE_UNIT_HP = { core: 4, elite: 8, champion: 14 };
-export const REINFORCE_TILE_TARGET = 18;
-export const REINFORCE_MAX_UNITS = 8;
-export const MAX_ACTIVE_ELITES = 2;
+export const IDLE_UNIT_HP = { core: 4, elite: 12, champion: 24 };
+export const REINFORCE_TILE_TARGET = 24;
+export const REINFORCE_MAX_UNITS = 12;
+export const MAX_ACTIVE_ELITES = 3;
 export const MAX_ACTIVE_CHAMPIONS = 1;
 export const MAX_SPECIALTY_PER_CALL = 1;
-export const DEFAULT_RESERVES = { elites: 4, champions: 2 };
+export const DEFAULT_RESERVES = { elites: 6, champions: 3 };
 
 const CORE_IDS = ["R", "B", "G"];
 const ELITE_IDS = ["RE", "BE", "GE"];
@@ -347,15 +347,7 @@ function applyEnemyDamage(enemyGrid, r, c, dmg, { battleMode = false } = {}) {
     return { dealt, killed: false, target, shatteredIdle: false };
   }
 
-  // Skirmish AI Idle Elite / Champion: Idle Boss Vulnerability applies symmetrically!
-  if (battleMode && target.state === "idle" && (target.tier === "elite" || target.tier === "champion")) {
-    const soak = Math.min(4, dmg);
-    if (target.uid) removeUnitByUid(enemyGrid, target.uid);
-    else enemyGrid[r][c] = null;
-    return { dealt: soak, killed: true, target, shatteredIdle: true };
-  }
-
-  // Skirmish AI Core Idle unit (4 HP meat shield) or Wall or static Enemy
+  // Skirmish AI Idle unit (Core 4 HP, Elite 12 HP, Champion 24 HP) or Wall or static Enemy
   const curHp = target.hp ?? (target.state === "idle" ? (IDLE_UNIT_HP[target.tier] ?? 4) : 9);
   const dealt = Math.min(curHp, dmg);
   const newHp = curHp - dealt;
@@ -589,7 +581,6 @@ function checkWallFusion(state, steps) {
       state.player[r + 1][c] = null;
 
       compactPlayerGrid(state.player);
-      addPlayerMp(state, 10);
       const roman = ["I", "II", "III", "IV", "V"];
       const tierLabel = roman[Math.min(roman.length - 1, (front.wallTier || 1) - 1)];
       const upgraded = front.wallTier > frontTier;
@@ -675,7 +666,6 @@ function checkFusion(state, steps) {
 
       compactPlayerGrid(state.player);
       recalcDamage(state);
-      addPlayerMp(state, 10);
       steps.push({
         type: "fusion",
         col: c,
@@ -953,13 +943,12 @@ export function resolveBoard(state, actionType) {
         }
       }
 
-      // 7. Compact, recalculate damage, award MP, and emit animation steps
+      // 7. Compact, recalculate damage, and emit animation steps
       compactPlayerGrid(state.player);
       recalcDamage(state);
 
       for (const ev of pendingEvents) {
         if (ev.type === "wall") {
-          addPlayerMp(state, 8);
           steps.push({
             type: "wall",
             color: ev.color,
@@ -967,9 +956,6 @@ export function resolveBoard(state, actionType) {
             text: ev.text
           });
         } else {
-          const baseMp = ev.tier === "champion" ? 18 : ev.tier === "elite" ? 12 : 8;
-          addPlayerMp(state, baseMp);
-          if (countColorFormations(state.player, ev.color) >= 2) addPlayerMp(state, 10);
           steps.push({
             type: "attack",
             color: ev.color,
@@ -1144,6 +1130,7 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
       }
 
       let firebreathRow = -1;
+      let splashDmgDealt = 0;
       if (trait === "firebreath") {
         const frontRow = findFrontmostOccupiedEnemyRow(state.enemy);
         if (frontRow !== -1) {
@@ -1155,7 +1142,8 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
             if (!target) continue;
             if (target.uid && splashedUids.has(target.uid)) continue;
             if (target.uid) splashedUids.add(target.uid);
-            applyEnemyDamage(state.enemy, frontRow, ec, 4, { battleMode: state.mode === "battle" });
+            const sRes = applyEnemyDamage(state.enemy, frontRow, ec, 4, { battleMode: state.mode === "battle" });
+            splashDmgDealt += sRes.dealt || 0;
             hitCount++;
           }
           if (hitCount > 0) traitNotes.push(`Firebreath 4 splash to Row ${ROWS - frontRow}`);
@@ -1164,7 +1152,7 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
 
       const lanes = u.w === 2 ? [c, c + 1] : [c];
       let totalHeroDmg = 0;
-      let totalDmgDealt = 0;
+      let totalDmgDealt = splashDmgDealt;
       let snipedCount = 0;
       let brokeWallBonus = false;
       let arcedWall = false;
@@ -1250,6 +1238,12 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
         impactCells.push(laneFirstHit || { r: ROWS - 1, c: lane, isHero: false });
       });
 
+      // Hero MP from damage dealt (+1 MP per DMG dealt; taking Hero HP damage grants +2 MP/HP)
+      if (state.mode === "battle" && totalDmgDealt > 0) {
+        const mpEarned = addPlayerMp(state, totalDmgDealt);
+        if (mpEarned > 0) traitNotes.push(`+${mpEarned} MP`);
+      }
+
       // Vampiric Fang artifact: heal Hero for 15% of DMG dealt (min 2 HP) in Battle Mode
       if (state.mode === "battle" && state.artifact === "vampiric_fang" && totalDmgDealt > 0) {
         const vampAmt = Math.max(2, Math.round(totalDmgDealt * 0.15));
@@ -1306,10 +1300,12 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
 function applyEnemyColumnAttack(state, col, atk, attackerPos = null, opts = {}) {
   const { isIndirect = false, isShieldbreaker = false, isArcaneSnipe = false } = opts;
   let rem = atk;
+  let totalDmgDealt = 0;
   let thornsDealt = 0;
   let wardReduced = 0;
   let mpGained = 0;
   const shatteredIdles = [];
+  const impactCells = [];
 
   for (let pr = 0; pr < ROWS && rem > 0; pr++) {
     const target = state.player[pr][col];
@@ -1317,20 +1313,24 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null, opts = {}) 
 
     if (target.state === "wall") {
       if (isIndirect) continue;
+      impactCells.push({ r: pr, c: col });
 
       if (isShieldbreaker) {
         const boosted = Math.floor(rem * 1.5);
         if (boosted >= target.hp) {
           const cost = Math.ceil(target.hp / 1.5);
+          totalDmgDealt += target.hp;
           state.player[pr][col] = null;
           rem = Math.max(0, rem - cost);
         } else {
+          totalDmgDealt += boosted;
           target.hp -= boosted;
           target.wallTier = computeWallTier(target.hp, target.wallBaseHp || WALL_BASE_HP);
           rem = 0;
         }
       } else {
         const dealt = Math.min(target.hp, rem);
+        totalDmgDealt += dealt;
         target.hp -= dealt;
         rem = Math.max(0, rem - dealt);
         if (target.hp <= 0) state.player[pr][col] = null;
@@ -1340,9 +1340,11 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null, opts = {}) 
     }
 
     if (target.state === "attack") {
+      impactCells.push({ r: pr, c: col });
       const fid = target.formationId;
       const curDmg = target.dmg || 1;
       const dealt = Math.min(curDmg, rem);
+      totalDmgDealt += dealt;
       rem -= dealt;
 
       if (dealt >= curDmg) {
@@ -1367,25 +1369,11 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null, opts = {}) 
       continue;
     }
 
-    // Idle player unit: in Battle Mode, exposed uncharged Elites & Champions shatter immediately!
-    if (state.mode === "battle" && (target.tier === "elite" || target.tier === "champion")) {
-      const anchor = findUnitAnchorByUid(state.player, target.uid);
-      const def = UNIT_TYPES[target.typeId] || { name: target.tier };
-      const soak = Math.min(4, rem);
-      rem -= soak;
-      removeUnitByUid(state.player, target.uid);
-      shatteredIdles.push({
-        r: anchor ? anchor.r : pr,
-        c: anchor ? anchor.c : col,
-        name: def.name,
-        tier: target.tier
-      });
-      continue;
-    }
-
-    // Core idle unit (or Puzzle Mode)
+    // Idle player unit (Core 4 HP, Elite 12 HP, Champion 24 HP)
+    impactCells.push({ r: pr, c: col });
     const curHp = target.hp ?? IDLE_UNIT_HP[target.tier] ?? 4;
     const dealt = Math.min(curHp, rem);
+    totalDmgDealt += dealt;
     rem -= dealt;
     if (dealt >= curHp) {
       removeUnitByUid(state.player, target.uid);
@@ -1402,10 +1390,11 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null, opts = {}) 
   let heroDmg = 0;
   if (rem > 0) {
     heroDmg = rem;
+    totalDmgDealt += heroDmg;
     state.playerHp = Math.max(0, (state.playerHp ?? 50) - rem);
     mpGained += addPlayerMp(state, heroDmg * 2);
   }
-  return { heroDmg, thornsDealt, wardReduced, mpGained, shatteredIdles };
+  return { heroDmg, totalDmgDealt, thornsDealt, wardReduced, mpGained, shatteredIdles, impactCells };
 }
 
 function resolveAiVolleys(state, steps) {
@@ -1486,6 +1475,7 @@ function resolveAiVolleys(state, steps) {
       }
       if (count > 0) perkNotes.push(`AI Rootwall +5 HP`);
     }
+    let aiSplashDmg = 0;
     if (trait === "firebreath") {
       let frontPRow = -1;
       for (let pr = 0; pr < ROWS; pr++) {
@@ -1503,12 +1493,16 @@ function resolveAiVolleys(state, steps) {
           if (key && hitUids.has(key)) continue;
           if (key) hitUids.add(key);
           if (pTarget.state === "wall") {
-            pTarget.hp -= 4;
+            const dealt = Math.min(pTarget.hp, 4);
+            aiSplashDmg += dealt;
+            pTarget.hp -= dealt;
             if (pTarget.hp <= 0) state.player[frontPRow][pc] = null;
             else pTarget.wallTier = computeWallTier(pTarget.hp, pTarget.wallBaseHp || WALL_BASE_HP);
           } else if (pTarget.state === "attack") {
             const fid = pTarget.formationId;
             const cur = pTarget.dmg || 1;
+            const dealt = Math.min(cur, 4);
+            aiSplashDmg += dealt;
             if (4 >= cur) {
               for (let rr = 0; rr < ROWS; rr++) for (let cc = 0; cc < COLS; cc++) if (state.player[rr][cc]?.formationId === fid) state.player[rr][cc] = null;
             } else {
@@ -1517,12 +1511,17 @@ function resolveAiVolleys(state, steps) {
                 if (t && t.formationId === fid) { t.dmgPenalty = (t.dmgPenalty || 0) + 4; t.dmg = Math.max(1, t.dmg - 4); if (t.fullDmg != null) t.fullDmg = Math.max(1, t.fullDmg - 4); }
               }
             }
-          } else if (pTarget.tier === "elite" || pTarget.tier === "champion") {
-            removeUnitByUid(state.player, pTarget.uid);
           } else {
-            const nh = (pTarget.hp ?? 4) - 4;
+            const curHp = pTarget.hp ?? IDLE_UNIT_HP[pTarget.tier] ?? 4;
+            const dealt = Math.min(curHp, 4);
+            aiSplashDmg += dealt;
+            const nh = curHp - dealt;
             if (nh <= 0) removeUnitByUid(state.player, pTarget.uid);
-            else pTarget.hp = nh;
+            else {
+              for (let rr = 0; rr < ROWS; rr++) for (let cc = 0; cc < COLS; cc++) {
+                if (state.player[rr][cc]?.uid === pTarget.uid) state.player[rr][cc].hp = nh;
+              }
+            }
           }
         }
         perkNotes.push("AI Firebreath 4 splash");
@@ -1538,6 +1537,7 @@ function resolveAiVolleys(state, steps) {
     state.enemy = flipGridRows(aiGrid);
 
     let heroDmg = 0;
+    let totalAiDmgDealt = aiSplashDmg;
     let totalThorns = 0;
     let totalWard = 0;
     let totalMpGained = 0;
@@ -1548,11 +1548,17 @@ function resolveAiVolleys(state, steps) {
         : atk;
       const res = applyEnemyColumnAttack(state, lane, laneAtk, null, { isIndirect, isShieldbreaker, isArcaneSnipe });
       heroDmg += res.heroDmg;
+      totalAiDmgDealt += res.totalDmgDealt || 0;
       totalThorns += res.thornsDealt;
       totalWard += res.wardReduced;
       totalMpGained += res.mpGained;
       if (res.shatteredIdles?.length) shatteredIdles.push(...res.shatteredIdles);
     });
+
+    // AI Hero MP from combat damage dealt (+1 MP per DMG dealt)
+    if (totalAiDmgDealt > 0) {
+      addEnemyMp(state, totalAiDmgDealt);
+    }
 
     // AI Vampiric Fang artifact synergy
     if (state.enemyArtifact === "vampiric_fang" && atk > 0) {
@@ -2359,17 +2365,16 @@ export function castEnemyHeroSpell(state, targetCol = null) {
   if (spellId === "smite") {
     const res = applyEnemyColumnAttack(state, targetCol, 15, null);
     const heroNote = res.heroDmg > 0 ? ` (${res.heroDmg} to Your Hero)` : "";
-    const shNote = res.shatteredIdles?.length
-      ? ` [SHATTERED idle ${res.shatteredIdles.map((s) => s.name).join(", ")}!]`
-      : "";
     steps.push({
       type: "enemy_hero_spell",
       spellId,
       col: targetCol,
+      impactCells: res.impactCells || [],
       heroDmg: res.heroDmg,
+      mpGained: res.mpGained || 0,
       shatteredIdles: res.shatteredIdles || [],
       snapshot: cloneState(state),
-      text: `⚡ AI casts Solar Smite down Col ${targetCol + 1} for 15 DMG${heroNote}!${shNote}`
+      text: `⚡ AI casts Solar Smite down Col ${targetCol + 1} for 15 DMG${heroNote}!`
     });
   } else if (spellId === "shatter") {
     const shatteredCells = [];
@@ -2407,12 +2412,15 @@ export function castEnemyHeroSpell(state, targetCol = null) {
             }
           }
         }
-      } else if (target.tier === "elite" || target.tier === "champion") {
-        removeUnitByUid(state.player, target.uid);
       } else {
-        const nh = (target.hp ?? 4) - 4;
+        const curHp = target.hp ?? IDLE_UNIT_HP[target.tier] ?? 4;
+        const nh = curHp - 4;
         if (nh <= 0) removeUnitByUid(state.player, target.uid);
-        else target.hp = nh;
+        else {
+          for (let rr = 0; rr < ROWS; rr++) for (let cc = 0; cc < COLS; cc++) {
+            if (state.player[rr][cc]?.uid === target.uid) state.player[rr][cc].hp = nh;
+          }
+        }
       }
       impactCells.push({ r: pos.r, c: pos.c });
     }

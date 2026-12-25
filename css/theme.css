@@ -462,15 +462,20 @@ body {
 
 .board-header {
   width: calc(var(--tile-size) * 8 + 33px);
+  height: 28px;
+  min-height: 28px;
   display: flex;
   justify-content: space-between;
   align-items: center;
+  flex-wrap: nowrap;
+  overflow: hidden;
   gap: 0.5rem;
 }
 .header-left {
   display: flex;
   align-items: center;
   gap: 0.55rem;
+  flex-shrink: 0;
   min-width: 0;
 }
 .hero-hp-wrap {
@@ -510,17 +515,28 @@ body {
   background: var(--bg-panel);
   border: var(--border-w) solid var(--border-ui);
   border-radius: 999px;
-  padding: 0.2rem 0.7rem;
-  font-size: 0.82rem;
+  padding: 0.14rem 0.65rem;
+  font-size: 0.8rem;
   font-weight: 800;
   color: var(--text-main);
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .status-toast {
-  font-size: 0.88rem;
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 0.82rem;
   font-weight: 800;
   color: var(--toast-color);
-  min-height: 1.2em;
+  line-height: 1.25;
+  text-align: right;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.status-toast:empty {
+  visibility: hidden;
 }
 
 .grid {
@@ -568,7 +584,7 @@ body[data-style]:not([data-style="classic"]) .status-toast {
   padding: 1px 9px;
 }
 body[data-style]:not([data-style="classic"]) .status-toast:empty {
-  display: none;
+  visibility: hidden;
 }
 
 .cell {
@@ -828,6 +844,60 @@ body[data-style="pixel"] .unit.has-art.is-fused {
   background: var(--accent-crimson);
   color: #fff;
   border-color: #241d17;
+}
+
+.badge-idle-hp {
+  background: rgba(24, 28, 36, 0.9);
+  color: #e2e8f0;
+  border-color: rgba(148, 163, 184, 0.85);
+  font-size: clamp(0.6rem, 0.66vw, 0.74rem);
+  padding: 0 3px;
+}
+.badge-idle-hp.is-damaged {
+  background: #9f1f1f;
+  color: #fff5f5;
+  border-color: #ffd56b;
+}
+
+@keyframes spellBannerPop {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.84); }
+  16% { opacity: 1; transform: translate(-50%, -50%) scale(1.03); }
+  100% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+
+.spell-cast-banner {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 35;
+  pointer-events: none;
+  min-width: min(82%, 340px);
+  max-width: 92%;
+  padding: 0.65rem 1.2rem;
+  border-radius: 12px;
+  text-align: center;
+  border: 2.5px solid #ffd56b;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65), 0 0 22px rgba(255, 92, 92, 0.55);
+  animation: spellBannerPop 0.22s ease-out forwards;
+}
+.spell-cast-banner.banner-enemy {
+  background: linear-gradient(135deg, rgba(96, 16, 26, 0.96), rgba(168, 28, 42, 0.96));
+  color: #fff8e7;
+}
+.spell-banner-title {
+  font-family: Georgia, serif;
+  font-size: 1.08rem;
+  font-weight: 900;
+  letter-spacing: 0.05em;
+  color: #ffe28a;
+  text-shadow: 0 2px 4px rgba(0, 0, 0, 0.65);
+}
+.spell-banner-sub {
+  margin-top: 0.18rem;
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: #ffffff;
 }
 
 .badge.badge-wall-tier {
