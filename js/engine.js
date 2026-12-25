@@ -398,23 +398,23 @@ export function compactPlayerGrid(grid) {
     return a.c - b.c;
   });
 
-  // Clear grid and drop each unit from row 0 down to its highest free slot
+  // Clear grid and slide each unit forward from the rear, stopping behind any
+  // already-placed unit in its column span (never teleporting past a 2x2 Champion).
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) grid[r][c] = null;
   }
 
   for (const { c, cell } of units) {
-    let targetR = 0;
-    while (targetR + cell.h <= ROWS) {
-      let fits = true;
-      for (let dr = 0; dr < cell.h; dr++) {
-        for (let dc = 0; dc < cell.w; dc++) {
-          if (grid[targetR + dr][c + dc]) fits = false;
+    let lastBlockingR = -1;
+    for (let dc = 0; dc < cell.w; dc++) {
+      for (let r = ROWS - 1; r >= 0; r--) {
+        if (grid[r][c + dc]) {
+          if (r > lastBlockingR) lastBlockingR = r;
+          break;
         }
       }
-      if (fits) break;
-      targetR++;
     }
+    const targetR = lastBlockingR + 1;
     if (targetR + cell.h <= ROWS) {
       placePlayerUnit(grid, targetR, c, cell.typeId, {
         uid: cell.uid,
@@ -919,22 +919,22 @@ export function findUnitAnchorByUid(grid, uid) {
 }
 
 /**
- * Finds the highest empty row where a unit of size (w, h) can drop at column `col`.
+ * Finds the landing row for a unit of size (w, h) entering column `col` from the rear
+ * and sliding forward until stopped by any occupied tile in its column span.
  */
 export function findDropRow(grid, col, w, h) {
   const startCol = Math.min(col, COLS - w);
-  let r = 0;
-  while (r + h <= ROWS) {
-    let fits = true;
-    for (let dr = 0; dr < h; dr++) {
-      for (let dc = 0; dc < w; dc++) {
-        if (grid[r + dr][startCol + dc]) fits = false;
+  let lastOcc = -1;
+  for (let dc = 0; dc < w; dc++) {
+    for (let r = ROWS - 1; r >= 0; r--) {
+      if (grid[r][startCol + dc]) {
+        if (r > lastOcc) lastOcc = r;
+        break;
       }
     }
-    if (fits) return { r, c: startCol };
-    r++;
   }
-  return null;
+  const targetR = lastOcc + 1;
+  return targetR + h <= ROWS ? { r: targetR, c: startCol } : null;
 }
 
 export function countEnemies(enemyGrid) {
@@ -1716,20 +1716,17 @@ function hasActiveChampion(grid) {
 
 function findRearSpawnSlot(grid, col, w, h) {
   if (col < 0 || col + w > COLS) return null;
-  for (let r = ROWS - h; r >= 0; r--) {
-    let fits = true;
-    for (let dr = 0; dr < h; dr++) {
-      for (let dc = 0; dc < w; dc++) {
-        if (grid[r + dr][col + dc]) {
-          fits = false;
-          break;
-        }
+  let lastOcc = -1;
+  for (let dc = 0; dc < w; dc++) {
+    for (let r = ROWS - 1; r >= 0; r--) {
+      if (grid[r][col + dc]) {
+        if (r > lastOcc) lastOcc = r;
+        break;
       }
-      if (!fits) break;
     }
-    if (fits) return { r, c: col };
   }
-  return null;
+  if (lastOcc + 1 + h > ROWS) return null;
+  return { r: ROWS - h, c: col };
 }
 
 /**
