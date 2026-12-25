@@ -56,6 +56,21 @@ export function createEmptyGrid() {
   return Array.from({ length: ROWS }, () => Array(COLS).fill(null));
 }
 
+export function cloneGrid(grid) {
+  if (!Array.isArray(grid)) return createEmptyGrid();
+  const out = new Array(ROWS);
+  for (let r = 0; r < ROWS; r++) {
+    const srcRow = grid[r];
+    const row = new Array(COLS);
+    for (let c = 0; c < COLS; c++) {
+      const cell = srcRow?.[c];
+      row[c] = cell ? { ...cell } : null;
+    }
+    out[r] = row;
+  }
+  return out;
+}
+
 export function cloneState(state) {
   return JSON.parse(JSON.stringify(state));
 }
@@ -132,6 +147,37 @@ export function normalizeState(raw) {
       if (!e) continue;
       if (!e.uid) e.uid = nextUid();
       if (!hasOwn(UNIT_TYPES, e.typeId)) e.typeId = "E";
+      // In Skirmish AI mode, every enemy grid cell must be a valid roster army tile (idle/wall/attack)
+      if (s.aiEnabled) {
+        const validAiState = e.state === "idle" || e.state === "wall" || e.state === "attack";
+        const isStaticType = e.typeId === "E" || e.typeId === "EE" || e.typeId === "EC";
+        if (!validAiState || isStaticType) {
+          if (e.isWall && e.isAnchor !== false) {
+            const wallHp = safeNum(e.hp, WALL_BASE_HP, 1, 999);
+            const wallType = s.enemyFaction === "south" ? "R" : "NR";
+            const wDef = UNIT_TYPES[wallType];
+            s.enemy[r][c] = {
+              uid: e.uid,
+              typeId: wDef.id,
+              color: wDef.color,
+              tier: wDef.tier,
+              w: 1,
+              h: 1,
+              dr: 0,
+              dc: 0,
+              isAnchor: true,
+              state: "wall",
+              hp: wallHp,
+              maxHp: wallHp,
+              wallBaseHp: WALL_BASE_HP,
+              wallTier: computeWallTier(wallHp, WALL_BASE_HP)
+            };
+          } else {
+            s.enemy[r][c] = null;
+          }
+          continue;
+        }
+      }
       const def = UNIT_TYPES[e.typeId] || UNIT_TYPES.E;
       if (!e.tier) e.tier = def.tier;
       if (e.w == null) e.w = def.w;
@@ -501,7 +547,7 @@ function getAllUnits(grid) {
 export function compactPlayerGrid(grid) {
   const priority = { wall: 0, attack: 1, idle: 2 };
   const units = getAllUnits(grid).sort((a, b) => {
-    const pDiff = priority[a.cell.state] - priority[b.cell.state];
+    const pDiff = (priority[a.cell.state] ?? 2) - (priority[b.cell.state] ?? 2);
     if (pDiff !== 0) return pDiff;
     if (a.r !== b.r) return a.r - b.r;
     return a.c - b.c;
@@ -636,7 +682,7 @@ export function computeWallTier(hp, baseHp = WALL_BASE_HP) {
   return tier;
 }
 
-function checkWallFusion(state, steps) {
+function checkWallFusion(state, steps, captureSnapshots = true) {
   for (let c = 0; c < COLS; c++) {
     for (let r = 0; r < ROWS - 1; r++) {
       const front = state.player[r][c];
@@ -669,7 +715,7 @@ function checkWallFusion(state, steps) {
         hp: front.hp,
         wallTier: front.wallTier,
         upgraded,
-        snapshot: cloneState(state),
+        snapshot: captureSnapshots ? cloneState(state) : null,
         text: upgraded
           ? `Wall Upgraded to Tier ${tierLabel} (${front.hp} HP) in Col ${c + 1}!`
           : `Walls merged into ${front.hp} HP (Tier ${tierLabel}) in Col ${c + 1}!`
@@ -680,7 +726,7 @@ function checkWallFusion(state, steps) {
   return false;
 }
 
-function checkFusion(state, steps) {
+function checkFusion(state, steps, captureSnapshots = true) {
   for (let c = 0; c < COLS; c++) {
     const colFormations = [];
     for (let r = 0; r < ROWS; r++) {
@@ -752,7 +798,7 @@ function checkFusion(state, steps) {
         rearFormationId: rear.formationId,
         fusionCount: newFusionCount,
         color: front.color,
-        snapshot: cloneState(state),
+        snapshot: captureSnapshots ? cloneState(state) : null,
         text: `FUSION x${newFusionCount}! ${UNIT_TYPES[front.typeId].name} merged in Col ${c + 1}!`
       });
       return true;
@@ -761,13 +807,13 @@ function checkFusion(state, steps) {
   return false;
 }
 
-export function resolveBoard(state, actionType) {
+export function resolveBoard(state, actionType, { captureSnapshots = true } = {}) {
   const steps = [];
   let formationsCreated = 0;
   let nextFormationId = state.nextFormationId || 1;
 
   compactPlayerGrid(state.player);
-  steps.push({ type: "compact", snapshot: cloneState(state), text: "Units slide forward." });
+  steps.push({ type: "compact", snapshot: captureSnapshots ? cloneState(state) : null, text: "Units slide forward." });
 
   let changed = true;
   while (changed) {
@@ -901,6 +947,8 @@ export function resolveBoard(state, actionType) {
           tier: "core",
           color: atk.color,
           col: atk.c,
+          formationId: fid,
+          turnsLeft: def.charge,
           text: `${def.name} Formation locked in Col ${atk.c + 1}!`
         });
       }
@@ -930,6 +978,8 @@ export function resolveBoard(state, actionType) {
           tier: "champion",
           color: ch.color,
           col: ch.c,
+          formationId: fid,
+          turnsLeft: def.charge,
           text: `CHAMPION ${def.name} charging (${def.charge}T) in Cols ${ch.c + 1}-${ch.c + 2}!`
         });
       }
@@ -959,6 +1009,8 @@ export function resolveBoard(state, actionType) {
           tier: "elite",
           color: el.color,
           col: el.c,
+          formationId: fid,
+          turnsLeft: chargeTurns,
           text: `ELITE ${def.name} charging (${chargeTurns}T) in Col ${el.c + 1}!`
         });
       }
@@ -1029,7 +1081,7 @@ export function resolveBoard(state, actionType) {
           steps.push({
             type: "wall",
             color: ev.color,
-            snapshot: cloneState(state),
+            snapshot: captureSnapshots ? cloneState(state) : null,
             text: ev.text
           });
         } else {
@@ -1037,7 +1089,9 @@ export function resolveBoard(state, actionType) {
             type: "attack",
             color: ev.color,
             col: ev.col,
-            snapshot: cloneState(state),
+            formationId: ev.formationId,
+            turnsLeft: ev.turnsLeft,
+            snapshot: captureSnapshots ? cloneState(state) : null,
             text: ev.text
           });
         }
@@ -1046,14 +1100,14 @@ export function resolveBoard(state, actionType) {
     }
 
     // 1b. WALL FUSION (stacking same-color walls reinforces front wall & frees space)
-    if (checkWallFusion(state, steps)) {
+    if (checkWallFusion(state, steps, captureSnapshots)) {
       if (formationsCreated === 0) formationsCreated++;
       changed = true;
       continue;
     }
 
     // 5. ATTACK FUSION
-    if (checkFusion(state, steps)) {
+    if (checkFusion(state, steps, captureSnapshots)) {
       if (formationsCreated === 0) formationsCreated++;
       changed = true;
       continue;
@@ -1067,7 +1121,7 @@ export function resolveBoard(state, actionType) {
     state.moves += 1;
     steps.push({
       type: "bonus",
-      snapshot: cloneState(state),
+      snapshot: captureSnapshots ? cloneState(state) : null,
       text: "Free Delete! Move refunded (+1 Move)."
     });
   }
@@ -1075,7 +1129,7 @@ export function resolveBoard(state, actionType) {
     state.moves += 1;
     steps.push({
       type: "chain",
-      snapshot: cloneState(state),
+      snapshot: captureSnapshots ? cloneState(state) : null,
       text: `Chain x${formationsCreated}! Bonus move (+1 Move).`
     });
   }
@@ -1084,12 +1138,36 @@ export function resolveBoard(state, actionType) {
 }
 
 /**
- * Returns the back-most idle unit's uid in column `col` (or null).
+ * Returns true if `unit` (anchored at anchorR, anchorC with size w x h) has zero
+ * physical barriers strictly behind (south of) any column in its width span.
+ */
+export function isUnitRearClear(grid, anchorR, anchorC, w, h) {
+  for (let dc = 0; dc < w; dc++) {
+    const cc = anchorC + dc;
+    if (cc < 0 || cc >= COLS) return false;
+    for (let rr = anchorR + h; rr < ROWS; rr++) {
+      if (grid[rr][cc]) return false;
+    }
+  }
+  return true;
+}
+
+/**
+ * Returns the back-most grabbable idle unit's uid in column `col` (or null).
+ * All units act as physical barriers: the rear-most unit in `col` must be idle
+ * AND have no units behind ANY column of its footprint (so a 1x1 south of a 2x2
+ * Champion physically blocks the Champion from being pulled out).
  */
 export function getBackMostIdleUid(grid, col) {
+  if (col < 0 || col >= COLS) return null;
   for (let r = ROWS - 1; r >= 0; r--) {
     const u = grid[r][col];
-    if (u && u.state === "idle") return u.uid;
+    if (!u) continue;
+    if (u.state !== "idle") return null;
+    const anchorR = r - (u.dr || 0);
+    const anchorC = col - (u.dc || 0);
+    if (!isUnitRearClear(grid, anchorR, anchorC, u.w || 1, u.h || 1)) return null;
+    return u.uid;
   }
   return null;
 }

@@ -1235,22 +1235,22 @@ body[data-style="pixel"] .unit.has-art.is-wall {
 }
 
 body[data-style]:not([data-style="classic"]) .unit.has-art.is-attack {
-  outline: 2px solid #ffd56b;
-  box-shadow: 0 0 12px rgba(229, 154, 36, 0.85);
+  outline: 2.5px solid #fff4b8;
+  box-shadow: 0 0 0 4px rgba(18, 13, 8, 0.92), 0 0 14px rgba(245, 178, 36, 0.92);
 }
 
 body[data-style="pixel"] .unit.has-art.is-attack {
-  outline: 2px solid #ffdf6b;
-  box-shadow: none;
+  outline: 2.5px solid #fff4b8;
+  box-shadow: 0 0 0 4px #18130d;
 }
 
 body[data-style]:not([data-style="classic"]) .unit.has-art.is-fused {
-  outline: 3px solid #fff3b0;
-  box-shadow: 0 0 16px rgba(229, 154, 36, 1), 0 0 6px #fff3b0;
+  outline: 3px solid #ffffff;
+  box-shadow: 0 0 0 5px #b97510, 0 0 18px rgba(255, 214, 72, 1);
 }
 
 body[data-style="pixel"] .unit.has-art.is-fused {
-  outline: 3px solid #fff3b0;
+  outline: 3px solid #ffffff;
   box-shadow: 0 0 0 5px #e59a24;
 }
 
@@ -1281,13 +1281,148 @@ body[data-style="pixel"] .unit.has-art.is-fused {
 }
 
 .unit.is-attack {
-  outline: 2px solid #ffd56b;
-  box-shadow: 0 0 10px rgba(229, 154, 36, 0.65);
+  outline: 2.5px solid #fff4b8;
+  box-shadow: 0 0 0 4px rgba(18, 13, 8, 0.88), 0 0 12px rgba(245, 178, 36, 0.78);
+  z-index: 4;
+}
+
+/* Visually unify 1x3 Core Attack Formations into a single armored charging column */
+.unit.is-attack.form-head.form-dir-up {
+  border-bottom-left-radius: 2px;
+  border-bottom-right-radius: 2px;
+  height: calc(96% + 2px);
+}
+.unit.is-attack.form-mid {
+  border-radius: 2px;
+  top: -2px;
+  height: calc(100% + 5px);
+  z-index: 3;
+}
+.unit.is-attack.form-tail.form-dir-up {
+  border-top-left-radius: 2px;
+  border-top-right-radius: 2px;
+  top: -2px;
+  height: calc(96% + 2px);
+  z-index: 3;
+}
+.unit.is-attack.form-head.form-dir-down {
+  border-top-left-radius: 2px;
+  border-top-right-radius: 2px;
+  top: -2px;
+  height: calc(96% + 2px);
+}
+.unit.is-attack.form-tail.form-dir-down {
+  border-bottom-left-radius: 2px;
+  border-bottom-right-radius: 2px;
+  height: calc(96% + 2px);
+  z-index: 3;
+}
+.unit.is-attack.form-mid .unit-art,
+.unit.is-attack.form-tail .unit-art,
+.unit.is-attack.form-mid svg,
+.unit.is-attack.form-tail svg {
+  filter: brightness(0.76) contrast(1.08);
+}
+
+/* Imminent (1T left) rhythmic high-contrast border pulse */
+@keyframes imminentChargePulse {
+  0%, 100% { outline-color: #fff4b8; }
+  50% { outline-color: #ffffff; box-shadow: 0 0 0 4px #18130d, 0 0 18px rgba(255, 232, 130, 1); }
+}
+.unit.is-attack.is-imminent {
+  animation: imminentChargePulse 1.25s ease-in-out infinite;
+}
+
+/* Directional Charging Crest on Head & Marching Chevron on 1x3 Rear Tiles */
+.charge-crest {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 0.52rem;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  line-height: 1;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: #18130d;
+  color: #fff6c4;
+  border: 1px solid #ffd56b;
+  pointer-events: none;
+  z-index: 6;
+}
+.unit.form-dir-up .charge-crest { bottom: -5px; }
+.unit.form-dir-down .charge-crest { top: -5px; }
+.unit.form-single.form-dir-up .charge-crest { bottom: -5px; }
+.unit.form-single.form-dir-down .charge-crest { top: -5px; }
+
+.charge-tail-chevron {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: clamp(0.95rem, 1.35vw, 1.25rem);
+  font-weight: 900;
+  color: #fff7cc;
+  text-shadow: 0 0 6px #000, 0 1px 2px #000, 0 -1px 2px #000;
+  pointer-events: none;
+  z-index: 5;
+  opacity: 0.9;
+}
+
+/* Colorblind-Safe Geometric Suit Emblem (◆ Red / ● Blue / ▲ Green) */
+.color-shape-pip {
+  position: absolute;
+  top: -4px;
+  left: -4px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.62rem;
+  line-height: 1;
+  font-weight: 900;
+  color: #ffffff;
+  background: rgba(16, 18, 24, 0.94);
+  border: 1.5px solid #ffffff;
+  border-radius: 4px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+  z-index: 6;
+}
+.color-shape-pip.pip-ai {
+  top: auto;
+  bottom: -4px;
+  left: -4px;
+}
+.color-shape-pip.shape-R { border-color: #ff8e86; }
+.color-shape-pip.shape-B { border-color: #7cc4ff; }
+.color-shape-pip.shape-G { border-color: #7be895; }
+
+/* Active Same-Turn Link Badge (🔗N) */
+.badge.badge-linked {
+  bottom: -4px;
+  left: -4px;
+  right: auto;
+  background: #162436;
+  color: #fff6c4;
+  border-color: #ffd56b;
+  font-size: clamp(0.56rem, 0.62vw, 0.68rem);
+  padding: 0 3px;
+  z-index: 6;
+}
+.unit.is-ai-army .badge.badge-linked {
+  top: -5px;
+  right: -4px;
+  bottom: auto;
+  left: auto;
 }
 
 .unit.is-fused {
-  outline: 3px solid #fff3b0;
-  box-shadow: 0 0 14px rgba(229, 154, 36, 0.95), inset 0 0 8px rgba(255, 255, 255, 0.45);
+  outline: 3px solid #ffffff;
+  box-shadow: 0 0 0 5px #b97510, 0 0 14px rgba(229, 154, 36, 0.95), inset 0 0 8px rgba(255, 255, 255, 0.45);
 }
 
 /* Badges — always high-contrast in both Light & Dark modes */
@@ -2049,7 +2184,7 @@ body[data-style="pixel"] .spell-banner-icon {
   .anim-lock, .anim-spawn, .anim-lunge, .anim-lunge-down, .anim-hit,
   .anim-fuse-squash, .anim-fuse-invert, .anim-fuse-pop,
   .anim-badge-bulge, .anim-link-hop,
-  .hero-mp-wrap.is-full, .btn-spell.is-ready, .enemy-portrait-frame.is-mp-ready {
+  .hero-mp-wrap.is-full, .btn-spell.is-ready, .enemy-portrait-frame.is-mp-ready, .unit.is-attack.is-imminent {
     animation: none !important;
     filter: none !important;
   }

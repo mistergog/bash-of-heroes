@@ -27,7 +27,7 @@ const activeOverlays = new Set();
 function resolveSpellKey(spellName) {
   if (typeof spellName !== "string") return null;
   const norm = spellName.trim().toLowerCase().replace(/[\s-]+/g, "_");
-  return SPELL_ALIASES[norm] || null;
+  return Object.prototype.hasOwnProperty.call(SPELL_ALIASES, norm) ? SPELL_ALIASES[norm] : null;
 }
 
 function loadVfxImage(src) {
@@ -104,13 +104,16 @@ function computeColumnBox(hostEl, gridEl, colIndex) {
  * @param {number} [opts.speedFactor=1]     - Animation speed multiplier (e.g., 0.4 in Fast mode).
  * @param {number} [opts.staggerMs=0]       - Optional start delay for multi-column casts.
  * @param {boolean} [opts.reducedMotion]    - Skip frame animation when prefers-reduced-motion.
+ * @param {"up"|"down"} [opts.direction="up"] - Travel orientation ("up" = South-to-North for Player casts, "down" = North-to-South for AI casts).
  * @returns {Promise<void>}
  */
 export async function playSpellAnimation(spellName, colIndex, opts = {}) {
   const key = resolveSpellKey(spellName);
   if (!key) return;
   const spec = SPELL_VFX_ASSETS[key];
-  if (opts.reducedMotion) return;
+  if (!spec || opts.reducedMotion) return;
+
+  const flipVertical = opts.direction !== "down";
 
   const col = Math.max(0, Math.min(7, Number.isFinite(Number(colIndex)) ? Math.floor(Number(colIndex)) : 3));
   const gridEl = opts.gridEl || (
@@ -195,7 +198,15 @@ export async function playSpellAnimation(spellName, colIndex, opts = {}) {
         if (frameIdx !== lastFrame) {
           lastFrame = frameIdx;
           ctx.clearRect(0, 0, frameW, frameH);
-          ctx.drawImage(img, frameIdx * frameW, 0, frameW, frameH, 0, 0, frameW, frameH);
+          if (flipVertical) {
+            ctx.save();
+            ctx.translate(0, frameH);
+            ctx.scale(1, -1);
+            ctx.drawImage(img, frameIdx * frameW, 0, frameW, frameH, 0, 0, frameW, frameH);
+            ctx.restore();
+          } else {
+            ctx.drawImage(img, frameIdx * frameW, 0, frameW, frameH, 0, 0, frameW, frameH);
+          }
         }
 
         // Crisp fade-in on entry and guaranteed fade to opacity 0 over the final 18%

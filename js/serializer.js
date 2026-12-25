@@ -124,6 +124,10 @@ export function decodePuzzle(hashStr) {
     throw new Error("Invalid puzzle payload.");
   }
 
+  const isBattle = data.mode === "battle";
+  const aiEnabled = isBattle && Boolean(data.ai);
+  const enemyFaction = data.ef === "south" ? "south" : (aiEnabled ? "north" : "south");
+
   const player = createEmptyGrid();
   const enemy = createEmptyGrid();
 
@@ -147,6 +151,21 @@ export function decodePuzzle(hashStr) {
       placePlayerUnit(enemy, r, c, typeId, { hp });
       continue;
     }
+    if (aiEnabled) {
+      // In Skirmish AI mode, enemy grid must only contain valid faction army cells (state: idle/wall/attack)
+      if (Boolean(isWall)) {
+        const wallHp = safePositiveInt(rawHp, 12, 1, 999);
+        const wallType = enemyFaction === "south" ? "R" : "NR";
+        placePlayerUnit(enemy, r, c, wallType, {
+          state: "wall",
+          hp: wallHp,
+          maxHp: wallHp,
+          wallBaseHp: 12,
+          wallTier: wallHp > 24 ? 3 : wallHp > 12 ? 2 : 1
+        });
+      }
+      continue;
+    }
     const def = UNIT_TYPES[typeId] || UNIT_TYPES.E;
     const hp = safePositiveInt(rawHp, def.defaultHp ?? 9, 1, 9999);
     const atk = rawAtk != null ? safePositiveInt(rawAtk, def.defaultAtk ?? 6, 0, 999) : undefined;
@@ -159,9 +178,7 @@ export function decodePuzzle(hashStr) {
     });
   }
 
-  const isBattle = data.mode === "battle";
   const moves = safePositiveInt(data.m, isBattle ? 3 : 2, 0, 99);
-  const aiEnabled = Boolean(data.ai);
   const aiDifficulty = data.ai === 1 ? "casual" : data.ai === 3 ? "diabolical" : "tactician";
   const title = (typeof data.t === "string" && data.t.trim())
     ? data.t.trim().slice(0, MAX_TITLE_LENGTH)
@@ -191,7 +208,7 @@ export function decodePuzzle(hashStr) {
       : undefined,
     aiEnabled,
     aiDifficulty,
-    enemyFaction: data.ef === "south" ? "south" : (aiEnabled ? "north" : "south"),
+    enemyFaction,
     playerLoadout: Array.isArray(data.ld) && data.ld.length >= 6
       ? {
         elites: { R: data.ld[0], B: data.ld[1], G: data.ld[2] },

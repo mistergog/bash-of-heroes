@@ -1219,8 +1219,31 @@ function getUnitTooltip(u, isEnemy, levelMode = "puzzle") {
   return `${prefix}${def.name} (${def.baseDmg} DMG, ${def.charge}T charge)${traitStr}`;
 }
 
+const COLOR_SHAPES = { R: "◆", B: "●", G: "▲" };
+
 function renderGrid(container, grid, isEnemy, levelMode = "puzzle") {
   container.innerHTML = "";
+
+  // Pre-compute Same-Turn Sync Link counts & 1x3 Core formation row spans
+  const isBattle = levelMode === "battle";
+  const activeLinkCounts = new Map();
+  const formationRows = new Map();
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const u = grid[r][c];
+      if (!u || u.state !== "attack") continue;
+      if (u.isHead && u.isAnchor) {
+        const lKey = isBattle ? `${u.color}_${u.turnsLeft ?? 0}` : u.color;
+        activeLinkCounts.set(lKey, (activeLinkCounts.get(lKey) || 0) + 1);
+      }
+      if (u.formationId != null && u.isAnchor !== false && (u.w || 1) === 1 && (u.h || 1) === 1) {
+        if (!formationRows.has(u.formationId)) formationRows.set(u.formationId, []);
+        formationRows.get(u.formationId).push(r);
+      }
+    }
+  }
+  for (const rowsArr of formationRows.values()) rowsArr.sort((a, b) => a - b);
+
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
       const cell = document.createElement("div");
@@ -1249,7 +1272,25 @@ function renderGrid(container, grid, isEnemy, levelMode = "puzzle") {
         if (u.state === "wall" || (isEnemy && u.isWall)) div.classList.add("is-wall");
         if (u.state === "wall" && (u.wallTier || 1) > 1) div.classList.add("is-wall-fused");
         if (isEnemy && u.isWall) div.classList.add("enemy-wall");
-        if (u.state === "attack") div.classList.add("is-attack");
+
+        let formRole = null;
+        if (u.state === "attack") {
+          div.classList.add("is-attack", isEnemy ? "form-dir-down" : "form-dir-up");
+          if (isBattle && (u.turnsLeft ?? 0) <= 1) div.classList.add("is-imminent");
+          if ((u.w || 1) > 1 || (u.h || 1) > 1) {
+            formRole = "single";
+          } else {
+            const fRows = formationRows.get(u.formationId);
+            if (fRows && fRows.length >= 2) {
+              const frontR = isEnemy ? fRows[fRows.length - 1] : fRows[0];
+              const rearR = isEnemy ? fRows[0] : fRows[fRows.length - 1];
+              formRole = r === frontR ? "head" : r === rearR ? "tail" : "mid";
+            } else {
+              formRole = "single";
+            }
+          }
+          div.classList.add(`form-${formRole}`);
+        }
         if (u.state === "attack" && (u.fusionCount || 1) > 1) div.classList.add("is-fused");
         if (!isEnemy && selectedUid && u.uid === selectedUid) div.classList.add("selected");
 
@@ -1279,6 +1320,17 @@ function renderGrid(container, grid, isEnemy, levelMode = "puzzle") {
           div.appendChild(img);
         } else {
           div.innerHTML = fallbackSvg;
+        }
+
+        // Colorblind-accessible geometric suit emblem (◆ Red / ● Blue / ▲ Green)
+        const isFactionToken = u.state !== "wall" && !(isEnemy && u.isWall) && hasOwn(COLOR_SHAPES, u.color);
+        const showShapePip = isFactionToken && (u.state !== "attack" || u.isHead);
+        if (showShapePip) {
+          const shapePip = document.createElement("span");
+          shapePip.className = `color-shape-pip shape-${u.color}${isAiUnit ? " pip-ai" : ""}`;
+          shapePip.textContent = COLOR_SHAPES[u.color];
+          shapePip.setAttribute("aria-hidden", "true");
+          div.appendChild(shapePip);
         }
 
         if (u.tier === "elite" || u.tier === "champion" || u.tier === "enemy_elite" || u.tier === "enemy_champion") {
@@ -1325,11 +1377,27 @@ function renderGrid(container, grid, isEnemy, levelMode = "puzzle") {
           b.textContent = curIdle;
           div.appendChild(b);
         } else if (u.state === "attack" && u.isHead) {
+          const crest = document.createElement("span");
+          crest.className = "charge-crest";
+          crest.textContent = isEnemy ? "▼▼" : "▲▲";
+          crest.setAttribute("aria-hidden", "true");
+          div.appendChild(crest);
+
           const isRamping = levelMode === "battle" && u.fullDmg && u.dmg < u.fullDmg;
           const b = document.createElement("span");
           b.className = isRamping ? "badge badge-top badge-ramping" : "badge badge-top";
           b.textContent = isRamping ? `${u.dmg}→${u.fullDmg}⚔` : `${u.dmg}⚔`;
           div.appendChild(b);
+
+          const lKey = isBattle ? `${u.color}_${u.turnsLeft ?? 0}` : u.color;
+          const linkCount = activeLinkCounts.get(lKey) || 1;
+          if (linkCount >= 2) {
+            div.classList.add("is-linked");
+            const lb = document.createElement("span");
+            lb.className = "badge badge-linked";
+            lb.textContent = `🔗${linkCount}`;
+            div.appendChild(lb);
+          }
 
           if ((u.fusionCount || 1) > 1) {
             const fb = document.createElement("span");
@@ -1344,6 +1412,12 @@ function renderGrid(container, grid, isEnemy, levelMode = "puzzle") {
             tb.textContent = `⏳${u.turnsLeft}`;
             div.appendChild(tb);
           }
+        } else if (u.state === "attack" && !u.isHead && (formRole === "mid" || formRole === "tail")) {
+          const chev = document.createElement("span");
+          chev.className = "charge-tail-chevron";
+          chev.textContent = isEnemy ? "▾" : "▴";
+          chev.setAttribute("aria-hidden", "true");
+          div.appendChild(chev);
         }
         cell.appendChild(div);
       }
@@ -1536,14 +1610,29 @@ function updateDropPreview(targetCol) {
     variant = "green";
   } else if (types.has("attack")) {
     const atkStep = simSteps.find((s) => s.type === "attack");
-    let sameColor = 0;
+    const isBattleSim = trial.mode === "battle";
+    let newTurnsLeft = atkStep.turnsLeft ?? null;
+    if (isBattleSim && atkStep.formationId != null) {
+      for (let rr = 0; rr < ROWS && newTurnsLeft === null; rr++) {
+        for (let cc = 0; cc < COLS; cc++) {
+          const u = trial.player[rr][cc];
+          if (u && u.state === "attack" && u.isHead && u.isAnchor && u.formationId === atkStep.formationId) {
+            newTurnsLeft = u.turnsLeft ?? 0;
+            break;
+          }
+        }
+      }
+    }
+    let sameColorSynced = 0;
     for (let rr = 0; rr < ROWS; rr++) {
       for (let cc = 0; cc < COLS; cc++) {
         const u = trial.player[rr][cc];
-        if (u && u.state === "attack" && u.isHead && u.isAnchor && u.color === atkStep.color) sameColor++;
+        if (!u || u.state !== "attack" || !u.isHead || !u.isAnchor || u.color !== atkStep.color) continue;
+        if (isBattleSim && (newTurnsLeft === null || (u.turnsLeft ?? 0) !== newTurnsLeft)) continue;
+        sameColorSynced++;
       }
     }
-    if (sameColor >= 2) {
+    if (sameColorSynced >= 2) {
       label = "LINK!";
       variant = atkStep.color === "G" ? "green" : atkStep.color === "B" ? "blue" : "gold";
     } else {
@@ -1843,25 +1932,46 @@ const LINK_COLORS = {
   G: { glow: "rgba(58, 206, 98, 0.78)", core: "#b8ffca" }
 };
 
-function playLinkFeedback(snapshot, color, targetCol = null) {
+function playLinkFeedback(snapshot, color, targetCol = null, formationId = null, stepTurnsLeft = null) {
   if (prefersReducedMotion()) return;
   const pGrid = $("player-grid");
+  if (!pGrid || !snapshot?.player) return;
+
+  // In Battle Mode, Same-Turn Sync Linking applies: resolve the EXACT newly formed
+  // formation's remaining turnsLeft so mismatched timers NEVER show a false link.
   let targetTurnsLeft = null;
-  if (snapshot.mode === "battle" && targetCol != null) {
-    for (let r = 0; r < ROWS; r++) {
-      const cand = snapshot.player[r]?.[targetCol];
-      if (cand && cand.state === "attack" && cand.isHead && cand.isAnchor && cand.color === color) {
-        targetTurnsLeft = cand.turnsLeft ?? 0;
-        break;
+  if (snapshot.mode === "battle") {
+    if (formationId != null) {
+      for (let r = 0; r < ROWS && targetTurnsLeft === null; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const cand = snapshot.player[r]?.[c];
+          if (cand && cand.state === "attack" && cand.isHead && cand.isAnchor && cand.formationId === formationId) {
+            targetTurnsLeft = cand.turnsLeft ?? 0;
+            break;
+          }
+        }
       }
     }
+    if (targetTurnsLeft === null && stepTurnsLeft != null) {
+      targetTurnsLeft = stepTurnsLeft;
+    }
+    if (targetTurnsLeft === null && targetCol != null) {
+      for (let r = ROWS - 1; r >= 0; r--) {
+        const cand = snapshot.player[r]?.[targetCol];
+        if (cand && cand.state === "attack" && cand.isHead && cand.isAnchor && cand.color === color) {
+          targetTurnsLeft = cand.turnsLeft ?? 0;
+          break;
+        }
+      }
+    }
+    if (targetTurnsLeft === null) return;
   }
   const linkedHeads = [];
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
       const u = snapshot.player[r][c];
       if (u && u.state === "attack" && u.isHead && u.isAnchor && u.color === color) {
-        if (snapshot.mode === "battle" && targetTurnsLeft !== null && (u.turnsLeft ?? 0) !== targetTurnsLeft) {
+        if (snapshot.mode === "battle" && (u.turnsLeft ?? 0) !== targetTurnsLeft) {
           continue;
         }
         linkedHeads.push({ r, c, formationId: u.formationId, typeId: u.typeId });
@@ -2198,7 +2308,7 @@ async function playSteps(steps, preSnapshot, kind = "board") {
         return false;
       }
 
-      const vfxOpts = { speedFactor: speedFactor(), reducedMotion: prefersReducedMotion() };
+      const vfxOpts = { speedFactor: speedFactor(), reducedMotion: prefersReducedMotion(), direction: "down" };
       if (step.spellId === "smite" && step.col != null) {
         void playSpellAnimation("solar_smite", step.col, { ...vfxOpts, gridEl: pGrid });
         if (!prefersReducedMotion()) triggerClassPulse(pGrid, "vfx-micro-shake", 260);
@@ -2305,7 +2415,7 @@ async function playSteps(steps, preSnapshot, kind = "board") {
         return false;
       }
 
-      const vfxOpts = { speedFactor: speedFactor(), reducedMotion: prefersReducedMotion() };
+      const vfxOpts = { speedFactor: speedFactor(), reducedMotion: prefersReducedMotion(), direction: "up" };
 
       if (step.spellId === "smite" && step.col != null) {
         void playSpellAnimation("solar_smite", step.col, { ...vfxOpts, gridEl: eGrid });
@@ -2447,7 +2557,7 @@ async function playSteps(steps, preSnapshot, kind = "board") {
     } else if (step.type === "attack" && step.col !== undefined) {
       sfx.playAttackLock();
       spawnCallout($("player-grid"), 0, step.col, "ATTACK!", "gold");
-      playLinkFeedback(step.snapshot, step.color, step.col);
+      playLinkFeedback(step.snapshot, step.color, step.col, step.formationId, step.turnsLeft);
     } else if (step.type === "bonus") {
       sfx.playBonus();
       spawnCallout($("player-grid"), 0, 3, "FREE DELETE +1", "green");
@@ -2588,6 +2698,16 @@ async function onCellClick(r, c, isEnemy) {
       } else {
         render();
       }
+    } else {
+      // Explain physical barrier blocking if the player tried to grab a pinned multi-tile unit
+      for (let rr = ROWS - 1; rr >= 0; rr--) {
+        const rear = state.player[rr][c];
+        if (!rear) continue;
+        if (rear.state === "idle" && (rear.w || 1) > 1) {
+          setToast("Unit is blocked from behind! Clear units south of it first.");
+        }
+        break;
+      }
     }
     return;
   }
@@ -2686,10 +2806,22 @@ function buildEditorDraft() {
   const aiEnabled = editMode === "battle" && (aiSetting === "casual" || aiSetting === "tactician" || aiSetting === "diabolical");
   const aiDifficulty = aiSetting === "casual" ? "casual" : aiSetting === "diabolical" ? "diabolical" : "tactician";
   const draft = cloneState(state);
-  if (aiEnabled && countEnemies(draft.enemy) === 0) {
-    const seedHolder = { rngSeed: (draft.rngSeed || 2025) >>> 0 };
-    draft.enemy = flipGridRows(createSkirmishGrid(seedHolder, { targetTiles: 18, elites: 1, champions: 0, faction: "north" }));
-    draft.rngSeed = seedHolder.rngSeed;
+  if (aiEnabled) {
+    let hasValidAiArmy = false;
+    let hasStaticEnemy = false;
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const eu = draft.enemy?.[r]?.[c];
+        if (!eu) continue;
+        if (eu.state === "idle" || eu.state === "wall" || eu.state === "attack") hasValidAiArmy = true;
+        else hasStaticEnemy = true;
+      }
+    }
+    if (!hasValidAiArmy || hasStaticEnemy) {
+      const seedHolder = { rngSeed: (draft.rngSeed || 2025) >>> 0 };
+      draft.enemy = flipGridRows(createSkirmishGrid(seedHolder, { targetTiles: 18, elites: 1, champions: 0, faction: "north" }));
+      draft.rngSeed = seedHolder.rngSeed;
+    }
   }
   return normalizeState({
     ...draft,
@@ -2841,7 +2973,8 @@ function init() {
     clearSpellAnimations();
     void playSpellAnimation(state.heroSpellId, 3, {
       speedFactor: speedFactor(),
-      reducedMotion: prefersReducedMotion()
+      reducedMotion: prefersReducedMotion(),
+      direction: "up"
     });
   });
 
