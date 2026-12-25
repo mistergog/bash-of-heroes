@@ -1,44 +1,78 @@
 import { COLS, ROWS, createEmptyGrid, placePlayerUnit, placeEnemyUnit, normalizeState } from "./engine.js";
-import { UNIT_TYPES } from "./units.js";
+import { UNIT_TYPES, ARTIFACTS, HERO_SPELLS } from "./units.js";
+
+const MAX_HASH_LENGTH = 32768;
+const MAX_TITLE_LENGTH = 80;
+const MAX_GRID_ENTRIES = 128;
+const hasOwn = (obj, key) => typeof key === "string" && Object.prototype.hasOwnProperty.call(obj, key);
+
+function utf8ToBase64Url(str) {
+  const bytes = new TextEncoder().encode(str);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function base64UrlToUtf8(b64url) {
+  const b64 = b64url.replace(/-/g, "+").replace(/_/g, "/");
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+}
+
+function safePositiveInt(val, fallback, min = 1, max = 9999) {
+  if (val == null || val === "") return fallback;
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, Math.floor(n)));
+}
 
 export function encodePuzzle(puzzle) {
   const isBattle = puzzle.mode === "battle";
+  const movesVal = Number.isFinite(Number(puzzle.movesPerTurn))
+    ? Math.max(0, Math.floor(Number(puzzle.movesPerTurn)))
+    : Number.isFinite(Number(puzzle.moves))
+      ? Math.max(0, Math.floor(Number(puzzle.moves)))
+      : (isBattle ? 3 : 2);
   const payload = {
-    t: puzzle.title || "Custom Puzzle",
-    m: puzzle.movesPerTurn || puzzle.moves || (isBattle ? 3 : 2),
+    t: String(puzzle.title || "Custom Puzzle").slice(0, MAX_TITLE_LENGTH),
+    m: movesVal,
     p: [],
     e: []
   };
 
   if (isBattle) {
     payload.mode = "battle";
-    payload.php = puzzle.basePlayerMaxHp ?? puzzle.playerMaxHp ?? puzzle.playerHp ?? 50;
-    payload.ehp = puzzle.baseEnemyMaxHp ?? puzzle.enemyMaxHp ?? puzzle.enemyHp ?? 50;
-    if (puzzle.rngSeed != null) payload.seed = puzzle.rngSeed >>> 0;
+    payload.php = safePositiveInt(puzzle.basePlayerMaxHp ?? puzzle.playerMaxHp ?? puzzle.playerHp, 50, 1, 9999);
+    payload.ehp = safePositiveInt(puzzle.baseEnemyMaxHp ?? puzzle.enemyMaxHp ?? puzzle.enemyHp, 50, 1, 9999);
+    if (puzzle.rngSeed != null && Number.isFinite(Number(puzzle.rngSeed))) {
+      payload.seed = Number(puzzle.rngSeed) >>> 0;
+    }
     if (puzzle.reserves) {
       payload.res = [
-        Math.max(0, Number(puzzle.reserves.elites ?? 4)),
-        Math.max(0, Number(puzzle.reserves.champions ?? 2))
+        safePositiveInt(puzzle.reserves.elites, 4, 0, 99),
+        safePositiveInt(puzzle.reserves.champions, 2, 0, 99)
       ];
     }
-    if (puzzle.artifact && puzzle.artifact !== "none") {
+    if (puzzle.artifact && puzzle.artifact !== "none" && hasOwn(ARTIFACTS, puzzle.artifact)) {
       payload.art = puzzle.artifact;
     }
-    if (puzzle.heroSpellId && puzzle.heroSpellId !== "smite") {
+    if (puzzle.heroSpellId && puzzle.heroSpellId !== "smite" && hasOwn(HERO_SPELLS, puzzle.heroSpellId)) {
       payload.sp = puzzle.heroSpellId;
     }
     if (puzzle.aiEnabled) {
       payload.ai = puzzle.aiDifficulty === "casual" ? 1 : puzzle.aiDifficulty === "diabolical" ? 3 : 2;
       if (puzzle.enemyReserves) {
         payload.eres = [
-          Math.max(0, Number(puzzle.enemyReserves.elites ?? 4)),
-          Math.max(0, Number(puzzle.enemyReserves.champions ?? 2))
+          safePositiveInt(puzzle.enemyReserves.elites, 4, 0, 99),
+          safePositiveInt(puzzle.enemyReserves.champions, 2, 0, 99)
         ];
       }
-      if (puzzle.enemyArtifact && puzzle.enemyArtifact !== "none") {
+      if (puzzle.enemyArtifact && puzzle.enemyArtifact !== "none" && hasOwn(ARTIFACTS, puzzle.enemyArtifact)) {
         payload.eart = puzzle.enemyArtifact;
       }
-      if (puzzle.enemySpellId && puzzle.enemySpellId !== "smite") {
+      if (puzzle.enemySpellId && puzzle.enemySpellId !== "smite" && hasOwn(HERO_SPELLS, puzzle.enemySpellId)) {
         payload.esp = puzzle.enemySpellId;
       }
     }
@@ -52,7 +86,7 @@ export function encodePuzzle(puzzle) {
       const eu = puzzle.enemy[r][c];
       if (eu && eu.isAnchor !== false) {
         const typeId = eu.typeId || "E";
-        if (eu.state && UNIT_TYPES[typeId] && typeId !== "E" && typeId !== "EE" && typeId !== "EC") {
+        if (eu.state && hasOwn(UNIT_TYPES, typeId) && typeId !== "E" && typeId !== "EE" && typeId !== "EC") {
           payload.e.push([r, c, eu.hp ?? 4, 0, null, 0, typeId]);
         } else if (eu.isWall) {
           payload.e.push([r, c, eu.hp, 0, null, 1]);
@@ -67,61 +101,90 @@ export function encodePuzzle(puzzle) {
     }
   }
 
-  const json = JSON.stringify(payload);
-  return btoa(unescape(encodeURIComponent(json)))
-    .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  return utf8ToBase64Url(JSON.stringify(payload));
 }
 
 export function decodePuzzle(hashStr) {
+  if (typeof hashStr !== "string") throw new Error("Invalid puzzle link.");
   const clean = hashStr.replace(/^.*#p=/, "").trim();
-  const b64 = clean.replace(/-/g, "+").replace(/_/g, "/");
-  const json = decodeURIComponent(escape(atob(b64)));
+  if (!clean || clean.length > MAX_HASH_LENGTH) throw new Error("Puzzle link is empty or too large.");
+  const json = base64UrlToUtf8(clean);
   const data = JSON.parse(json);
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    throw new Error("Invalid puzzle payload.");
+  }
 
   const player = createEmptyGrid();
   const enemy = createEmptyGrid();
 
-  (data.p || []).forEach(([r, c, typeId]) => {
+  const pList = Array.isArray(data.p) ? data.p.slice(0, MAX_GRID_ENTRIES) : [];
+  for (const entry of pList) {
+    if (!Array.isArray(entry) || entry.length < 3) continue;
+    const [r, c, typeId] = entry;
+    if (!Number.isInteger(r) || !Number.isInteger(c)) continue;
+    if (!hasOwn(UNIT_TYPES, typeId) || typeId === "E" || typeId === "EE" || typeId === "EC") continue;
     placePlayerUnit(player, r, c, typeId);
-  });
+  }
 
-  (data.e || []).forEach((entry) => {
-    const [r, c, hp, atk, timer, isWall, typeId] = entry;
-    if (typeId && UNIT_TYPES[typeId] && typeId !== "E" && typeId !== "EE" && typeId !== "EC") {
-      placePlayerUnit(enemy, r, c, typeId);
-      return;
+  const eList = Array.isArray(data.e) ? data.e.slice(0, MAX_GRID_ENTRIES) : [];
+  for (const entry of eList) {
+    if (!Array.isArray(entry) || entry.length < 2) continue;
+    const [r, c, rawHp, rawAtk, rawTimer, isWall, rawTypeId] = entry;
+    if (!Number.isInteger(r) || !Number.isInteger(c)) continue;
+    const typeId = hasOwn(UNIT_TYPES, rawTypeId) ? rawTypeId : "E";
+    if (rawTypeId && hasOwn(UNIT_TYPES, rawTypeId) && typeId !== "E" && typeId !== "EE" && typeId !== "EC") {
+      const hp = safePositiveInt(rawHp, 4, 1, 999);
+      placePlayerUnit(enemy, r, c, typeId, { hp });
+      continue;
     }
-    placeEnemyUnit(enemy, r, c, typeId || "E", {
+    const def = UNIT_TYPES[typeId] || UNIT_TYPES.E;
+    const hp = safePositiveInt(rawHp, def.defaultHp ?? 9, 1, 9999);
+    const atk = rawAtk != null ? safePositiveInt(rawAtk, def.defaultAtk ?? 6, 0, 999) : undefined;
+    const timer = rawTimer != null ? safePositiveInt(rawTimer, def.defaultTimer ?? 2, 1, 99) : undefined;
+    placeEnemyUnit(enemy, r, c, typeId, {
       hp,
       isWall: Boolean(isWall),
-      atk: atk != null ? atk : undefined,
-      timer: timer != null ? timer : undefined
+      atk,
+      timer
     });
-  });
+  }
 
   const isBattle = data.mode === "battle";
-  const moves = data.m || (isBattle ? 3 : 2);
+  const moves = safePositiveInt(data.m, isBattle ? 3 : 2, 0, 99);
   const aiEnabled = Boolean(data.ai);
   const aiDifficulty = data.ai === 1 ? "casual" : data.ai === 3 ? "diabolical" : "tactician";
+  const title = (typeof data.t === "string" && data.t.trim())
+    ? data.t.trim().slice(0, MAX_TITLE_LENGTH)
+    : "Shared Puzzle";
+  const php = safePositiveInt(data.php, 50, 1, 9999);
+  const ehp = safePositiveInt(data.ehp, 50, 1, 9999);
+  const seed = (data.seed != null && Number.isFinite(Number(data.seed)))
+    ? (Number(data.seed) >>> 0)
+    : undefined;
+
   return normalizeState({
-    title: data.t || "Shared Puzzle",
+    title,
     mode: isBattle ? "battle" : "puzzle",
     turn: 1,
     moves,
     movesPerTurn: moves,
-    playerHp: data.php ?? 50,
-    playerMaxHp: data.php ?? 50,
-    enemyHp: data.ehp ?? 50,
-    enemyMaxHp: data.ehp ?? 50,
-    rngSeed: data.seed,
-    reserves: Array.isArray(data.res) ? { elites: data.res[0], champions: data.res[1] } : undefined,
-    enemyReserves: Array.isArray(data.eres) ? { elites: data.eres[0], champions: data.eres[1] } : undefined,
+    playerHp: php,
+    playerMaxHp: php,
+    enemyHp: ehp,
+    enemyMaxHp: ehp,
+    rngSeed: seed,
+    reserves: Array.isArray(data.res)
+      ? { elites: safePositiveInt(data.res[0], 4, 0, 99), champions: safePositiveInt(data.res[1], 2, 0, 99) }
+      : undefined,
+    enemyReserves: Array.isArray(data.eres)
+      ? { elites: safePositiveInt(data.eres[0], 4, 0, 99), champions: safePositiveInt(data.eres[1], 2, 0, 99) }
+      : undefined,
     aiEnabled,
     aiDifficulty,
-    artifact: data.art || "none",
-    heroSpellId: data.sp || "smite",
-    enemyArtifact: data.eart || "none",
-    enemySpellId: data.esp || "smite",
+    artifact: hasOwn(ARTIFACTS, data.art) ? data.art : "none",
+    heroSpellId: hasOwn(HERO_SPELLS, data.sp) ? data.sp : "smite",
+    enemyArtifact: hasOwn(ARTIFACTS, data.eart) ? data.eart : "none",
+    enemySpellId: hasOwn(HERO_SPELLS, data.esp) ? data.esp : "smite",
     player,
     enemy
   });

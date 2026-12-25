@@ -35,6 +35,8 @@ const ART_FILES = {
   WALL3: "wall_w3.webp"
 };
 
+const hasOwn = (obj, key) => typeof key === "string" && Object.prototype.hasOwnProperty.call(obj, key);
+
 function getArtSrc(style, unit, isEnemy = false) {
   if (style === "classic") return null;
   let key;
@@ -45,7 +47,7 @@ function getArtSrc(style, unit, isEnemy = false) {
   } else {
     key = unit.typeId || unit.color;
   }
-  const file = ART_FILES[key];
+  const file = hasOwn(ART_FILES, key) ? ART_FILES[key] : null;
   return file ? `assets/art/${style}/${file}` : null;
 }
 
@@ -959,11 +961,13 @@ function renderGrid(container, grid, isEnemy, levelMode = "puzzle") {
         if (u.state === "attack" && (u.fusionCount || 1) > 1) div.classList.add("is-fused");
         if (!isEnemy && selectedUid && u.uid === selectedUid) div.classList.add("selected");
 
+        const uKey = u.typeId || u.color;
+        const unitDef = hasOwn(UNIT_TYPES, uKey) ? UNIT_TYPES[uKey] : UNIT_TYPES.E;
         const fallbackSvg = (u.state === "wall")
           ? ((u.wallTier || 1) >= 3 ? WALL_TIER3_SVG : (u.wallTier || 1) === 2 ? WALL_TIER2_SVG : WALL_SVG)
           : (isEnemy && u.isWall)
             ? WALL_SVG
-            : (UNIT_TYPES[u.typeId || u.color] || UNIT_TYPES.E).svg;
+            : unitDef.svg;
         const artSrc = getArtSrc(artStyle, u, isEnemy);
 
         if (artSrc) {
@@ -973,7 +977,7 @@ function renderGrid(container, grid, isEnemy, levelMode = "puzzle") {
           img.src = artSrc;
           img.alt = (u.state === "wall" || (isEnemy && u.isWall))
             ? "Wall"
-            : (UNIT_TYPES[u.typeId || u.color]?.name || "Unit");
+            : (unitDef.name || "Unit");
           img.draggable = false;
           img.addEventListener("error", () => {
             div.classList.remove("has-art");
@@ -1272,7 +1276,7 @@ function triggerClassPulse(el, cls, ms = 360) {
   setTimeout(() => el.classList.remove(cls), Math.max(100, Math.round(ms * speedFactor())));
 }
 
-async function playVolleyVfx(step) {
+async function playVolleyVfx(step, myRunId = animRunId) {
   if (prefersReducedMotion()) return;
   const layer = $("vfx-layer");
   if (!layer || !document.createElementNS) return;
@@ -1293,7 +1297,8 @@ async function playVolleyVfx(step) {
           x1: src.x, y1: src.y, x2: dst.x, y2: dst.y, class: "vfx-tether"
         }, 200), 220);
       });
-      await delay(110);
+      await delay(110, myRunId);
+      if (myRunId !== animRunId) return;
     }
   }
 
@@ -1315,7 +1320,8 @@ async function playVolleyVfx(step) {
         g.appendChild(svgEl("circle", { cx: ex, cy: ey, r: 4, fill: "#fff3b0" }, 320));
       }
       addVfxNode(g, 350);
-      await delay(110);
+      await delay(110, myRunId);
+      if (myRunId !== animRunId) return;
     }
   }
 
@@ -1615,22 +1621,23 @@ async function playSteps(steps, preSnapshot, kind = "board") {
   pendingStepLogs = steps.map((s) => s.text || "");
   let prev = preSnapshot;
 
-  for (let i = 0; i < steps.length; i++) {
-    if (myRunId !== animRunId) return;
-    const step = steps[i];
-    pendingStepLogs = steps.slice(i + 1).map((s) => s.text || "");
+  try {
+    for (let i = 0; i < steps.length; i++) {
+      if (myRunId !== animRunId) return false;
+      const step = steps[i];
+      pendingStepLogs = steps.slice(i + 1).map((s) => s.text || "");
 
-    if (step.type === "volley") {
-      sfx.playVolley(step.typeId);
-      for (let r = 0; r < ROWS; r++) {
-        for (let c = 0; c < COLS; c++) {
-          if (prev.player[r][c]?.state === "attack" && !step.snapshot.player[r][c]) {
-            getCellEl($("player-grid"), r, c)?.querySelector(".unit")?.classList.add("anim-lunge");
+      if (step.type === "volley") {
+        sfx.playVolley(step.typeId);
+        for (let r = 0; r < ROWS; r++) {
+          for (let c = 0; c < COLS; c++) {
+            if (prev.player[r][c]?.state === "attack" && !step.snapshot.player[r][c]) {
+              getCellEl($("player-grid"), r, c)?.querySelector(".unit")?.classList.add("anim-lunge");
+            }
           }
         }
-      }
-      await playVolleyVfx(step);
-      if (myRunId !== animRunId) return;
+        await playVolleyVfx(step, myRunId);
+        if (myRunId !== animRunId) return false;
       if (step.healed > 0) {
         spawnCallout($("player-grid"), 0, step.col, `+${step.healed} HP`, "green");
         if (step.snapshot?.mode === "battle") triggerClassPulse($("player-hp-wrap"), "vfx-heal-shimmer", 380);
@@ -1996,14 +2003,17 @@ async function playSteps(steps, preSnapshot, kind = "board") {
     const stepMs = (step.type === "compact" || step.type === "charge" || step.type === "enemy_tick") ? 240 : 400;
     await delay(stepMs, myRunId);
     prev = step.snapshot;
+    }
+    return myRunId === animRunId;
+  } finally {
+    if (myRunId === animRunId) {
+      pendingStepLogs = [];
+      activeAnimKind = null;
+      isAnimating = false;
+      skipCombatDelay = false;
+      render(state);
+    }
   }
-
-  if (myRunId !== animRunId) return;
-  pendingStepLogs = [];
-  activeAnimKind = null;
-  isAnimating = false;
-  skipCombatDelay = false;
-  render(state);
 }
 
 async function onCellClick(r, c, isEnemy) {
@@ -2014,6 +2024,7 @@ async function onCellClick(r, c, isEnemy) {
 
   if (mode === "edit") {
     if (activeAnimKind === "board") flushAnimations();
+    activeStarterIndex = null;
     if (activeBrush === "erase") {
       const targetGrid = isEnemy ? state.enemy : state.player;
       const target = targetGrid[r][c];
@@ -2505,7 +2516,8 @@ function init() {
 
     history.push(preSnapshot);
     const steps = resolveVolley(state);
-    await playSteps(steps, preSnapshot, "combat");
+    const completed = await playSteps(steps, preSnapshot, "combat");
+    if (!completed) return;
     const remaining = countEnemies(state.enemy);
     if (remaining === 0) {
       state.outcome = "victory";
@@ -2544,9 +2556,15 @@ function init() {
   $("btn-share").addEventListener("click", async () => {
     const code = encodePuzzle(mode === "edit" ? buildEditorDraft() : currentPuzzle);
     const url = `${location.origin}${location.pathname}#p=${code}`;
-    await navigator.clipboard.writeText(url).catch(() => {});
-    setToast("Share link copied to clipboard!");
-    logEvent("Copied shareable puzzle URL.");
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("Clipboard API unavailable");
+      await navigator.clipboard.writeText(url);
+      setToast("Share link copied to clipboard!");
+      logEvent("Copied shareable puzzle URL.");
+    } catch {
+      setToast("Clipboard blocked — copy the link from Import/URL bar.");
+      logEvent(`Share URL: ${url}`);
+    }
   });
 
   $("btn-import").addEventListener("click", () => {
@@ -2576,6 +2594,15 @@ function init() {
     window.open(issueUrl, "_blank", "noopener");
   });
 
+  window.addEventListener("hashchange", () => {
+    if (location.hash.startsWith("#p=")) {
+      try {
+        loadPuzzle(decodePuzzle(location.hash), null);
+        setMode("play");
+      } catch {}
+    }
+  });
+
   if (location.hash.startsWith("#p=")) {
     try { loadPuzzle(decodePuzzle(location.hash), null); } catch { loadPuzzle(STARTER_PUZZLES[0], 0); }
   } else {
@@ -2587,8 +2614,8 @@ function syncEditorFromState() {
   if ($("edit-title")) $("edit-title").value = state.title || "My Custom Puzzle";
   if ($("edit-mode")) $("edit-mode").value = state.mode === "battle" ? "battle" : "puzzle";
   if ($("edit-moves")) $("edit-moves").value = state.movesPerTurn || state.moves || 2;
-  if ($("edit-player-hp")) $("edit-player-hp").value = state.playerMaxHp || 50;
-  if ($("edit-enemy-hp-hero")) $("edit-enemy-hp-hero").value = state.enemyMaxHp || 50;
+  if ($("edit-player-hp")) $("edit-player-hp").value = state.basePlayerMaxHp || state.playerMaxHp || 50;
+  if ($("edit-enemy-hp-hero")) $("edit-enemy-hp-hero").value = state.baseEnemyMaxHp || state.enemyMaxHp || 50;
   if ($("edit-res-elites")) $("edit-res-elites").value = state.reserves?.elites ?? 4;
   if ($("edit-res-champs")) $("edit-res-champs").value = state.reserves?.champions ?? 2;
   if ($("edit-artifact")) $("edit-artifact").value = state.artifact || "none";
@@ -2597,7 +2624,27 @@ function syncEditorFromState() {
   syncEditorModeUI();
 }
 
+function cancelActiveAnimations() {
+  if (activeAnimKind === "board") {
+    flushAnimations();
+    return;
+  }
+  animRunId++;
+  for (const entry of [...activeAnimTimers]) {
+    clearTimeout(entry.timerId);
+    entry.finish();
+  }
+  activeAnimTimers.clear();
+  pendingStepLogs = [];
+  activeAnimKind = null;
+  isAnimating = false;
+  skipCombatDelay = false;
+  const vfx = $("vfx-layer");
+  if (vfx) vfx.innerHTML = "";
+}
+
 function setMode(next) {
+  cancelActiveAnimations();
   mode = next;
   selectedUid = null;
   isAimingSpell = false;
@@ -2612,21 +2659,7 @@ function setMode(next) {
 }
 
 function loadPuzzle(puzzle, starterIdx = null) {
-  if (activeAnimKind === "board") flushAnimations();
-  else {
-    animRunId++;
-    for (const entry of [...activeAnimTimers]) {
-      clearTimeout(entry.timerId);
-      entry.finish();
-    }
-    activeAnimTimers.clear();
-    pendingStepLogs = [];
-    activeAnimKind = null;
-    isAnimating = false;
-    skipCombatDelay = false;
-    const vfx = $("vfx-layer");
-    if (vfx) vfx.innerHTML = "";
-  }
+  cancelActiveAnimations();
   activeStarterIndex = starterIdx;
   currentPuzzle = normalizeState(puzzle);
   state = cloneState(currentPuzzle);

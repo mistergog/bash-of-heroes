@@ -53,8 +53,8 @@ export function analyzePlayerBoard(playerGrid) {
           if (u.fullDmg && u.dmg < u.fullDmg) {
             for (const l of lanes) rampingCharge[l] += u.fullDmg;
           }
+          for (const l of lanes) colTotalHp[l] += perLane;
         }
-        colTotalHp[c] += (u.isHead ? (u.dmg || 10) : 0);
         frontBlocked = true;
       } else if (u.state === "idle") {
         if (!frontBlocked && (u.tier === "elite" || u.tier === "champion")) {
@@ -139,15 +139,17 @@ function scoreSetupPotential(aiGrid, profile) {
 
 /**
  * Evaluates the absolute tactical quality of an AI board against the player's board.
+ * `bonusMoves` rewards extra moves earned via Free Deletes / Chains without penalizing
+ * spending normal turn moves (unused moves do not carry over to next turn!).
  */
-function evaluateBoard(aiGrid, profile, state, { movesLeft = 0, casual = false } = {}) {
+function evaluateBoard(aiGrid, profile, state, { bonusMoves = 0, casual = false } = {}) {
   const aiHp = state.enemyHp ?? 50;
   const aiMaxHp = Math.max(1, state.enemyMaxHp ?? 50);
   const playerHp = state.playerHp ?? 50;
   const underLethal = profile.totalImminentDmg >= aiHp;
   const lowHp = aiHp / aiMaxHp < 0.55;
 
-  let score = movesLeft * 14;
+  let score = bonusMoves * 15;
   let aiImminentHeroDmg = 0;
   const colorAttacks = { R: 0, B: 0, G: 0 };
 
@@ -272,31 +274,48 @@ function isStrategicBlocker(aiGrid, r, c) {
   return false;
 }
 
-function generateCandidates(aiShadow, { allowExcavationDismiss = false } = {}) {
+function gridSignature(grid) {
+  let sig = "";
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const u = grid[r][c];
+      if (!u) sig += ".";
+      else if (!u.isAnchor) sig += "_";
+      else sig += `${u.typeId}${u.state[0]}${u.turnsLeft ?? ""}${u.wallTier ?? ""}|`;
+    }
+  }
+  return sig;
+}
+
+function generateCandidates(aiShadow, { allowExcavationDismiss = false, allowJamBreak = false, visitedBoards = null } = {}) {
   const aiGrid = aiShadow.player;
   const candidates = [];
 
-  // 1. Legal column-to-column moves of back-most idle units
+  // 1. Legal column-to-column moves of back-most idle units (either leg for 2x2 Champions)
+  const seenMoveUids = new Set();
   for (let srcCol = 0; srcCol < COLS; srcCol++) {
     const uid = getBackMostIdleUid(aiGrid, srcCol);
-    if (!uid) continue;
+    if (!uid || seenMoveUids.has(uid)) continue;
     const info = findUnitAnchorByUid(aiGrid, uid);
-    if (!info || info.c !== srcCol) continue;
+    if (!info) continue;
+    seenMoveUids.add(uid);
 
+    const seenDropCols = new Set();
     for (let dstCol = 0; dstCol < COLS; dstCol++) {
-      if (dstCol >= info.c && dstCol < info.c + info.unit.w) continue;
       const trial = cloneState(aiShadow);
       removeUnitByUid(trial.player, uid);
       const drop = findDropRow(trial.player, dstCol, info.unit.w, info.unit.h);
-      if (!drop) continue;
+      if (!drop || drop.c === info.c || seenDropCols.has(drop.c)) continue;
+      seenDropCols.add(drop.c);
       placePlayerUnit(trial.player, drop.r, drop.c, info.unit.typeId, { uid: info.unit.uid });
       trial.moves -= 1;
       const steps = resolveBoard(trial, "move");
+      if (visitedBoards && visitedBoards.has(gridSignature(trial.player))) continue;
       candidates.push({
         kind: "move",
         uid,
-        srcCol,
-        dstCol,
+        srcCol: info.c,
+        dstCol: drop.c,
         drop,
         unit: info.unit,
         nextShadow: trial,
@@ -305,9 +324,15 @@ function generateCandidates(aiShadow, { allowExcavationDismiss = false } = {}) {
     }
   }
 
-  // 2. Strategic dismisses (Free-Delete triggers always; plus blocker excavations on Diabolical!)
+  // 2. Strategic dismisses (Free-Delete triggers always; blocker excavations on Diabolical
+  //    or when the AI board is crowded/jammed so the AI never stalls for multiple turns!)
+  const occupied = countOccupiedTiles(aiGrid);
+  const jammed = allowJamBreak || occupied >= 16;
   const seenDismissUids = new Set();
+  let jamDismissCount = 0;
   for (let c = 0; c < COLS; c++) {
+    let colHeight = 0;
+    for (let rr = 0; rr < ROWS; rr++) if (aiGrid[rr][c]) colHeight++;
     for (let r = 0; r < ROWS; r++) {
       const u = aiGrid[r][c];
       if (!u || !u.isAnchor) continue;
@@ -321,15 +346,21 @@ function generateCandidates(aiShadow, { allowExcavationDismiss = false } = {}) {
       trial.moves -= 1;
       const steps = resolveBoard(trial, "dismiss");
       const formed = steps.some((s) => s.type === "attack" || s.type === "wall" || s.type === "fusion" || s.type === "wall_fuse");
-      if (!formed && !(allowExcavationDismiss && aiShadow.moves >= 2 && isStrategicBlocker(aiGrid, r, c))) {
+      const isExcav = (allowExcavationDismiss && aiShadow.moves >= 2 && isStrategicBlocker(aiGrid, r, c))
+        || (jammed && u.state === "idle" && isStrategicBlocker(aiGrid, r, c));
+      const isTallJam = (occupied >= 18 && u.state === "idle" && colHeight >= 3 && jamDismissCount < 6);
+      if (!formed && !isExcav && !isTallJam) {
         continue;
       }
+      if (!formed && !isExcav && isTallJam) jamDismissCount++;
+      if (visitedBoards && visitedBoards.has(gridSignature(trial.player))) continue;
       candidates.push({
         kind: "dismiss",
         r,
         c,
         uid: u.uid,
         unit: u,
+        isJamBreak: !formed && (isExcav || isTallJam),
         nextShadow: trial,
         steps
       });
@@ -344,10 +375,11 @@ function generateCandidates(aiShadow, { allowExcavationDismiss = false } = {}) {
  * (including 2-move blocker excavations, Wall-to-Attack Chains, and 2x Fusions!)
  * and returns the best first action.
  */
-function planDiabolicalAction(state, aiShadow, profile) {
+function planDiabolicalAction(state, aiShadow, profile, visitedBoards = null) {
   const BEAM_WIDTH = 6;
   const BRANCH_LIMIT = 14;
-  const maxDepth = Math.min(3, Math.max(1, aiShadow.moves));
+  const rootMoves = aiShadow.moves;
+  const maxDepth = Math.min(3, Math.max(1, rootMoves));
 
   // Only short-circuit BEFORE beam search for 0-move King's Crown or nearly empty board (<= 5 tiles)
   if (canCallReinforcements(aiShadow, aiShadow.player)) {
@@ -358,7 +390,11 @@ function planDiabolicalAction(state, aiShadow, profile) {
     }
   }
 
-  const rootCands = generateCandidates(aiShadow, { allowExcavationDismiss: true });
+  const rootCands = generateCandidates(aiShadow, {
+    allowExcavationDismiss: true,
+    allowJamBreak: true,
+    visitedBoards
+  });
   if (!rootCands.length) {
     return canCallReinforcements(aiShadow, aiShadow.player) ? { kind: "reinforce", score: 10 } : null;
   }
@@ -366,7 +402,10 @@ function planDiabolicalAction(state, aiShadow, profile) {
   let beam = rootCands.map((cand) => ({
     firstAction: cand,
     shadow: cand.nextShadow,
-    score: evaluateBoard(cand.nextShadow.player, profile, state, { movesLeft: cand.nextShadow.moves })
+    sig: gridSignature(cand.nextShadow.player),
+    score: evaluateBoard(cand.nextShadow.player, profile, state, {
+      bonusMoves: Math.max(0, cand.nextShadow.moves - (rootMoves - 1))
+    })
   }));
   beam.sort((a, b) => b.score - a.score);
 
@@ -375,23 +414,34 @@ function planDiabolicalAction(state, aiShadow, profile) {
 
   for (let depth = 1; depth < maxDepth; depth++) {
     const nextBeam = [];
+    const seenSigs = new Set();
+    const pushDedup = (item) => {
+      if (seenSigs.has(item.sig)) return;
+      seenSigs.add(item.sig);
+      nextBeam.push(item);
+    };
     for (const node of beam) {
       if (node.shadow.moves <= 0) {
-        nextBeam.push(node);
+        pushDedup(node);
         continue;
       }
-      const subCands = generateCandidates(node.shadow, { allowExcavationDismiss: depth === 1 && node.shadow.moves >= 2 });
+      const subCands = generateCandidates(node.shadow, {
+        allowExcavationDismiss: depth === 1 && node.shadow.moves >= 2
+      });
+      const expectedMoves = Math.max(0, rootMoves - (depth + 1));
       const scoredSubs = subCands.map((sc) => ({
         firstAction: node.firstAction,
         shadow: sc.nextShadow,
-        score: evaluateBoard(sc.nextShadow.player, profile, state, { movesLeft: sc.nextShadow.moves })
+        sig: gridSignature(sc.nextShadow.player),
+        score: evaluateBoard(sc.nextShadow.player, profile, state, {
+          bonusMoves: Math.max(0, sc.nextShadow.moves - expectedMoves)
+        })
       }));
       scoredSubs.sort((a, b) => b.score - a.score);
       for (const s of scoredSubs.slice(0, BRANCH_LIMIT)) {
-        nextBeam.push(s);
+        pushDedup(s);
       }
-      // Also allow stopping early at current node if no better follow-up exists
-      nextBeam.push(node);
+      pushDedup(node);
     }
     if (!nextBeam.length) break;
     nextBeam.sort((a, b) => b.score - a.score);
@@ -399,8 +449,8 @@ function planDiabolicalAction(state, aiShadow, profile) {
     beam = nextBeam.slice(0, BEAM_WIDTH);
   }
 
-  // Compare best planned board delta vs. calling reinforcements if board is somewhat sparse
-  const baseline = evaluateBoard(aiShadow.player, profile, state, { movesLeft: aiShadow.moves });
+  // Compare best planned board delta vs. passing (0 bonus moves) and vs. calling reinforcements
+  const baseline = evaluateBoard(aiShadow.player, profile, state, { bonusMoves: 0 });
   const bestGain = bestOverall.score - baseline;
   if (canCallReinforcements(aiShadow, aiShadow.player)) {
     const occupied = countOccupiedTiles(aiShadow.player);
@@ -412,24 +462,31 @@ function planDiabolicalAction(state, aiShadow, profile) {
   return { ...bestOverall.firstAction, score: bestGain };
 }
 
-export function chooseAiAction(state, aiShadow, difficulty = "tactician") {
+export function chooseAiAction(state, aiShadow, difficulty = "tactician", visitedBoards = null) {
   const profile = analyzePlayerBoard(state.player);
 
   if (difficulty === "diabolical") {
-    return planDiabolicalAction(state, aiShadow, profile);
+    return planDiabolicalAction(state, aiShadow, profile, visitedBoards);
   }
 
   const isCasual = difficulty === "casual";
-  const baseline = evaluateBoard(aiShadow.player, profile, state, { movesLeft: aiShadow.moves, casual: isCasual });
+  const startMoves = aiShadow.moves;
+  const baseline = evaluateBoard(aiShadow.player, profile, state, { bonusMoves: 0, casual: isCasual });
+  const occupied = countOccupiedTiles(aiShadow.player);
 
-  // Smart Early Reinforcing on Tactician too (especially with King's Crown or sparse board)
-  const candidates = generateCandidates(aiShadow, { allowExcavationDismiss: false }).map((cand) => ({
+  const candidates = generateCandidates(aiShadow, {
+    allowExcavationDismiss: occupied >= 16,
+    allowJamBreak: occupied >= 18,
+    visitedBoards
+  }).map((cand) => ({
     ...cand,
-    score: evaluateBoard(cand.nextShadow.player, profile, state, { movesLeft: cand.nextShadow.moves, casual: isCasual }) - baseline
+    score: evaluateBoard(cand.nextShadow.player, profile, state, {
+      bonusMoves: Math.max(0, cand.nextShadow.moves - (startMoves - 1)),
+      casual: isCasual
+    }) - baseline
   }));
 
   if (canCallReinforcements(aiShadow, aiShadow.player)) {
-    const occupied = countOccupiedTiles(aiShadow.player);
     const hasFreeCrown = aiShadow.artifact === "kings_crown" && !aiShadow.freeReinforceUsed;
     let rScore = hasFreeCrown ? 80 : occupied <= 6 ? 48 : occupied <= 10 ? 30 : occupied <= 13 ? 16 : 4;
     if (!isCasual && aiShadow.moves >= 2 && occupied <= 11) rScore += 10; // Reinforce early in turn!
@@ -440,7 +497,7 @@ export function chooseAiAction(state, aiShadow, difficulty = "tactician") {
 
   if (isCasual) {
     for (const cand of candidates) {
-      cand.noisyScore = cand.score + (nextRng(state) * 24 - 12);
+      cand.noisyScore = cand.score + (nextRng(state) * 16 - 8);
     }
     candidates.sort((a, b) => b.noisyScore - a.noisyScore);
     return candidates[0];
@@ -460,6 +517,12 @@ function maybeCastAiSpell(state, aiShadow, steps) {
   const profile = analyzePlayerBoard(state.player);
   const spellId = state.enemySpellId || "smite";
 
+  const syncShadowAfterSpell = () => {
+    aiShadow.player = flipGridRows(state.enemy);
+    aiShadow.reserves = cloneState(state.enemyReserves);
+    aiShadow.rngSeed = state.rngSeed;
+  };
+
   if (spellId === "smite") {
     // Pick the deadliest column: lethal Hero hit > exposed idle boss > charging formation > open lane
     let bestCol = 3;
@@ -475,14 +538,14 @@ function maybeCastAiSpell(state, aiShadow, steps) {
       if (sc > bestScore) { bestScore = sc; bestCol = c; }
     }
     const spSteps = castEnemyHeroSpell(state, bestCol);
-    if (spSteps.length) { steps.push(...spSteps); return true; }
+    if (spSteps.length) { steps.push(...spSteps); syncShadowAfterSpell(); return true; }
     return false;
   }
 
   if (spellId === "shatter") {
     if (profile.totalWallSegments >= 2 || profile.highTierWalls >= 1) {
       const spSteps = castEnemyHeroSpell(state);
-      if (spSteps.length) { steps.push(...spSteps); return true; }
+      if (spSteps.length) { steps.push(...spSteps); syncShadowAfterSpell(); return true; }
     }
     return false;
   }
@@ -490,7 +553,7 @@ function maybeCastAiSpell(state, aiShadow, steps) {
   if (spellId === "chrono") {
     if (profile.imminentFormationCount >= 1 || profile.activeChargingCount >= 2) {
       const spSteps = castEnemyHeroSpell(state);
-      if (spSteps.length) { steps.push(...spSteps); return true; }
+      if (spSteps.length) { steps.push(...spSteps); syncShadowAfterSpell(); return true; }
     }
     return false;
   }
@@ -499,7 +562,7 @@ function maybeCastAiSpell(state, aiShadow, steps) {
     const hpRatio = (state.enemyHp ?? 50) / Math.max(1, state.enemyMaxHp ?? 50);
     if (hpRatio <= 0.72) {
       const spSteps = castEnemyHeroSpell(state);
-      if (spSteps.length) { steps.push(...spSteps); return true; }
+      if (spSteps.length) { steps.push(...spSteps); syncShadowAfterSpell(); return true; }
     }
     return false;
   }
@@ -509,9 +572,7 @@ function maybeCastAiSpell(state, aiShadow, steps) {
       const spSteps = castEnemyHeroSpell(state);
       if (spSteps.length) {
         steps.push(...spSteps);
-        aiShadow.player = flipGridRows(state.enemy);
-        aiShadow.reserves = cloneState(state.enemyReserves);
-        aiShadow.rngSeed = state.rngSeed;
+        syncShadowAfterSpell();
         return true;
       }
     }
@@ -532,7 +593,7 @@ export function runAiTurn(state) {
   const aiShadow = {
     mode: "battle",
     player: flipGridRows(state.enemy),
-    enemy: state.player,
+    enemy: null,
     moves: state.enemyMovesPerTurn || 3,
     movesPerTurn: state.enemyMovesPerTurn || 3,
     reserves: cloneState(state.enemyReserves || { elites: 4, champions: 2 }),
@@ -546,12 +607,30 @@ export function runAiTurn(state) {
   // Cast War Horn / offensive spells BEFORE moving so fresh spawns can be immediately formed!
   if (maybeCastAiSpell(state, aiShadow, steps) && state.outcome) return steps;
 
+  const visitedBoards = new Set([gridSignature(aiShadow.player)]);
   let actions = 0;
   while (aiShadow.moves > 0 && actions < MAX_AI_ACTIONS_PER_TURN && !state.outcome) {
-    const choice = chooseAiAction(state, aiShadow, state.aiDifficulty || "tactician");
+    const choice = chooseAiAction(state, aiShadow, state.aiDifficulty || "tactician", visitedBoards);
     if (!choice) break;
-    if (choice.kind !== "reinforce" && choice.score <= 0 && !canCallReinforcements(aiShadow, aiShadow.player)) {
-      break;
+    const occupied = countOccupiedTiles(aiShadow.player);
+    // Allow jam-breaking excavation dismisses on crowded (>=18 tile) boards so AI never freezes
+    let activeChoice = choice;
+    if (activeChoice.kind !== "reinforce" && activeChoice.score <= 0) {
+      if (canCallReinforcements(aiShadow, aiShadow.player)) {
+        activeChoice = { kind: "reinforce", score: 1 };
+      } else if (occupied >= 18) {
+        if (!(activeChoice.kind === "dismiss" && activeChoice.isJamBreak)) {
+          const jamFallback = generateCandidates(aiShadow, {
+            allowExcavationDismiss: true,
+            allowJamBreak: true,
+            visitedBoards
+          }).find((c) => c.kind === "dismiss" && c.isJamBreak);
+          if (jamFallback) activeChoice = jamFallback;
+          else break;
+        }
+      } else {
+        break;
+      }
     }
 
     actions++;
@@ -559,11 +638,11 @@ export function runAiTurn(state) {
     let summaryText = "";
     let callout = "";
     let calloutVariant = "gold";
-    let calloutCol = choice.dstCol ?? choice.c ?? 3;
+    let calloutCol = activeChoice.dstCol ?? activeChoice.c ?? 3;
     let calloutRow = ROWS - 1;
     let spawnedUids = [];
 
-    if (choice.kind === "reinforce") {
+    if (activeChoice.kind === "reinforce") {
       actionSteps = callReinforcements(aiShadow, aiShadow.player);
       if (!actionSteps.length) break;
       const rStep = actionSteps.find((s) => s.type === "reinforce");
@@ -571,48 +650,50 @@ export function runAiTurn(state) {
       callout = "AI REINFORCE!";
       calloutVariant = "blue";
       summaryText = `AI called reinforcements (+${spawnedUids.length} units).`;
-    } else if (choice.kind === "move") {
-      removeUnitByUid(aiShadow.player, choice.uid);
-      placePlayerUnit(aiShadow.player, choice.drop.r, choice.drop.c, choice.unit.typeId, { uid: choice.unit.uid });
+    } else if (activeChoice.kind === "move") {
+      removeUnitByUid(aiShadow.player, activeChoice.uid);
+      placePlayerUnit(aiShadow.player, activeChoice.drop.r, activeChoice.drop.c, activeChoice.unit.typeId, { uid: activeChoice.unit.uid });
       aiShadow.moves -= 1;
       actionSteps = resolveBoard(aiShadow, "move");
       const types = new Set(actionSteps.map((s) => s.type));
       if (types.has("fusion")) {
         callout = "AI FUSION!";
-        summaryText = `AI fused an Attack Formation in Col ${choice.dstCol + 1}!`;
+        summaryText = `AI fused an Attack Formation in Col ${activeChoice.dstCol + 1}!`;
       } else if (types.has("attack")) {
         callout = "AI ATTACK!";
-        summaryText = `AI locked an Attack Formation in Col ${choice.dstCol + 1}!`;
+        summaryText = `AI locked an Attack Formation in Col ${activeChoice.dstCol + 1}!`;
       } else if (types.has("wall_fuse")) {
         callout = "AI WALL UP!";
         calloutVariant = "blue";
-        summaryText = `AI upgraded a Wall in Col ${choice.dstCol + 1}!`;
+        summaryText = `AI upgraded a Wall in Col ${activeChoice.dstCol + 1}!`;
       } else if (types.has("wall")) {
         callout = "AI WALL!";
         calloutVariant = "blue";
-        summaryText = `AI raised a Wall in Col ${choice.dstCol + 1}!`;
+        summaryText = `AI raised a Wall in Col ${activeChoice.dstCol + 1}!`;
       } else {
-        summaryText = `AI repositioned a unit to Col ${choice.dstCol + 1}.`;
+        summaryText = `AI repositioned a unit to Col ${activeChoice.dstCol + 1}.`;
       }
-    } else if (choice.kind === "dismiss") {
-      removeUnitByUid(aiShadow.player, choice.uid);
+    } else if (activeChoice.kind === "dismiss") {
+      removeUnitByUid(aiShadow.player, activeChoice.uid);
       aiShadow.moves -= 1;
       actionSteps = resolveBoard(aiShadow, "dismiss");
       const types = new Set(actionSteps.map((s) => s.type));
       if (types.has("fusion")) {
         callout = "AI FUSION!";
-        summaryText = `AI dismissed a blocker to fuse in Col ${choice.c + 1}!`;
+        summaryText = `AI dismissed a blocker to fuse in Col ${activeChoice.c + 1}!`;
       } else if (types.has("attack")) {
         callout = "AI ATTACK!";
-        summaryText = `AI dismissed a blocker to lock an Attack in Col ${choice.c + 1}!`;
+        summaryText = `AI dismissed a blocker to lock an Attack in Col ${activeChoice.c + 1}!`;
       } else if (types.has("wall") || types.has("wall_fuse")) {
         callout = "AI WALL!";
         calloutVariant = "blue";
         summaryText = `AI dismissed a blocker to raise a Wall!`;
       } else {
-        summaryText = `AI cleared a blocker in Col ${choice.c + 1}.`;
+        summaryText = `AI cleared a blocker in Col ${activeChoice.c + 1}.`;
       }
     }
+
+    visitedBoards.add(gridSignature(aiShadow.player));
 
     // Award symmetric Enemy MP for AI formations & fusions!
     for (const s of actionSteps) {
