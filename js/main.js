@@ -634,7 +634,7 @@ let gauntletModalOpen = false;
 let lastInspectKey = null;
 
 function isWarRoomEditable(snapshot = state) {
-  return snapshot?.mode === "battle" && !snapshot.outcome && !snapshot.gauntletRound && (snapshot.turn || 1) === 1 && history.length === 0;
+  return snapshot?.mode === "battle" && !snapshot.outcome && !snapshot.gauntletRound && !snapshot.lockedLoadout && (snapshot.turn || 1) === 1 && history.length === 0;
 }
 
 function renderWarRoomModal(snapshot = state) {
@@ -4592,7 +4592,7 @@ function loadPuzzle(puzzle, starterIdx = null) {
   pvpPendingNextState = null;
   pvpTurnHighlights = [];
   currentPuzzle = normalizeState(puzzle);
-  if (currentPuzzle.mode === "battle" && !currentPuzzle.pvpEnabled && !currentPuzzle.gauntletRound) {
+  if (currentPuzzle.mode === "battle" && !currentPuzzle.pvpEnabled && !currentPuzzle.gauntletRound && !currentPuzzle.lockedLoadout) {
     applyHeroLevelCaps(currentPuzzle, getHeroProgressInfo(heroXp).caps);
   }
   state = cloneState(currentPuzzle);

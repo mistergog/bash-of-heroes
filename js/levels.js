@@ -1,12 +1,16 @@
 // Pure Starter Campaign, Puzzles, Drills & Skirmish Definitions (zero DOM)
+import { UNIT_TYPES, WALL_BASE_HP } from "./units.js";
 import {
+  ROWS,
+  COLS,
   DEFAULT_RESERVES,
   createEmptyGrid,
   normalizeState,
   placePlayerUnit,
   placeEnemyUnit,
   flipGridRows,
-  createSkirmishGrid
+  createSkirmishGrid,
+  recalcDamage
 } from "./engine.js";
 
 export function buildSkirmishLevel(title, seed, opts = {}) {
@@ -689,13 +693,301 @@ export const STARTER_PUZZLES = [
     heroSpellId: "smite",
     enemySpellId: "chrono",
     enemyArtifact: "crown_of_elrath"
-  })
+  }),
+
+  // ==========================================================================
+  // Act V (47–54): Commander Desperation Pack (8 Puzzles — Mandatory Abilities)
+  // ==========================================================================
+  buildPuzzle(
+    "47. Desperation: Solar Execution (Velerie · Solar Smite)",
+    1,
+    [
+      [3,2,"R"], [4,2,"R"],
+      [0,3,"R"]
+    ],
+    [
+      [5,2,{ hp: 15, isWall: true }],
+      [4,2,{ hp: 24, atk: 30, timer: 1 }]
+    ],
+    {
+      mode: "battle",
+      movesPerTurn: 1,
+      playerHp: 1,
+      playerMaxHp: 50,
+      enemyHp: 40,
+      playerMp: 100,
+      playerFaction: "south",
+      playerCommander: "velerie",
+      heroSpellId: "smite",
+      reserves: { elites: 0, champions: 0 },
+      lockedLoadout: true,
+      preCharged: [{ r: 0, c: 2, typeId: "R", turnsLeft: 1 }]
+    }
+  ),
+  buildPuzzle(
+    "48. Desperation: Sunshield Bastion (Velerie · Fortify Aura)",
+    1,
+    [
+      [0,2,"R",{ state: "wall", hp: 12, maxHp: 12, wallTier: 1, wallBaseHp: 12 }],
+      [0,3,"R",{ state: "wall", hp: 12, maxHp: 12, wallTier: 1, wallBaseHp: 12 }],
+      [0,4,"R",{ state: "wall", hp: 12, maxHp: 12, wallTier: 1, wallBaseHp: 12 }],
+      [1,3,"B"],
+      [2,3,"R",{ state: "wall", hp: 12, maxHp: 12, wallTier: 1, wallBaseHp: 12 }]
+    ],
+    [
+      [5,2,{ hp: 20, atk: 14, timer: 1, maxTimer: 3 }],
+      [5,4,{ hp: 20, atk: 14, timer: 1, maxTimer: 3 }]
+    ],
+    {
+      mode: "battle",
+      movesPerTurn: 1,
+      playerHp: 1,
+      playerMaxHp: 50,
+      enemyHp: 12,
+      playerMp: 0,
+      playerFaction: "south",
+      playerCommander: "velerie",
+      heroSpellId: "smite",
+      reserves: { elites: 0, champions: 0 },
+      lockedLoadout: true,
+      preCharged: [{ r: 0, c: 6, typeId: "R", turnsLeft: 2 }]
+    }
+  ),
+  buildPuzzle(
+    "49. Desperation: Obsidian Shatter (Malakor · Wallbreaker)",
+    1,
+    [
+      [3,4,"NR"], [4,4,"NR"],
+      [0,5,"NR"]
+    ],
+    [
+      [5,1,{ hp: 48, isWall: true }],
+      [4,1,{ hp: 4, atk: 20, timer: 1 }],
+      [5,4,{ hp: 48, isWall: true }],
+      [4,4,{ hp: 24, atk: 20, timer: 1 }],
+      [5,7,{ hp: 48, isWall: true }],
+      [4,7,{ hp: 4, atk: 20, timer: 1 }]
+    ],
+    {
+      mode: "battle",
+      movesPerTurn: 1,
+      playerHp: 1,
+      playerMaxHp: 50,
+      enemyHp: 40,
+      playerMp: 100,
+      playerFaction: "north",
+      playerCommander: "malakor",
+      heroSpellId: "shatter",
+      reserves: { elites: 0, champions: 0 },
+      lockedLoadout: true,
+      preCharged: [{ r: 0, c: 4, typeId: "NR", turnsLeft: 1 }]
+    }
+  ),
+  buildPuzzle(
+    "50. Desperation: Soul Siphon Gambit (Malakor · Soul Siphon)",
+    1,
+    [
+      [0,1,"NR"], [0,2,"NR"], [0,4,"NR"]
+    ],
+    [
+      [5,2,{ hp: 48, isWall: true }],
+      [4,2,{ hp: 4, atk: 12, timer: 1, maxTimer: 3 }],
+      [5,5,{ hp: 48, isWall: true }],
+      [4,5,{ hp: 4, atk: 20, timer: 2, maxTimer: 3 }]
+    ],
+    {
+      mode: "battle",
+      movesPerTurn: 1,
+      playerHp: 1,
+      playerMaxHp: 50,
+      enemyHp: 40,
+      playerMp: 96,
+      playerFaction: "north",
+      playerCommander: "malakor",
+      heroSpellId: "shatter",
+      reserves: { elites: 0, champions: 0 },
+      lockedLoadout: true
+    }
+  ),
+  buildPuzzle(
+    "51. Desperation: War Horn Bastion (Cormac · War Horn)",
+    1,
+    [
+      // Cols 0,1,2,4,5,6,7 each hold 5 tiles (non-fusing Tier III/II/I walls + alternating Core),
+      // leaving Col 3 as the ONLY lane with 2 vertical slots once you dismiss the 4 HP blocker!
+      [0,0,"CR",{ state: "wall", hp: 48, maxHp: 48, wallTier: 3, wallBaseHp: 12 }],
+      [1,0,"CR",{ state: "wall", hp: 24, maxHp: 24, wallTier: 2, wallBaseHp: 12 }],
+      [2,0,"CR",{ state: "wall", hp: 12, maxHp: 12, wallTier: 1, wallBaseHp: 12 }],
+      [3,0,"CB"], [4,0,"CG"],
+      [0,1,"CR",{ state: "wall", hp: 48, maxHp: 48, wallTier: 3, wallBaseHp: 12 }],
+      [1,1,"CR",{ state: "wall", hp: 24, maxHp: 24, wallTier: 2, wallBaseHp: 12 }],
+      [2,1,"CR",{ state: "wall", hp: 12, maxHp: 12, wallTier: 1, wallBaseHp: 12 }],
+      [3,1,"CG"], [4,1,"CR"],
+      [0,2,"CR",{ state: "wall", hp: 48, maxHp: 48, wallTier: 3, wallBaseHp: 12 }],
+      [1,2,"CR",{ state: "wall", hp: 24, maxHp: 24, wallTier: 2, wallBaseHp: 12 }],
+      [2,2,"CR",{ state: "wall", hp: 12, maxHp: 12, wallTier: 1, wallBaseHp: 12 }],
+      [3,2,"CR"], [4,2,"CB"],
+      [0,3,"CG"],
+      [0,4,"CR",{ state: "wall", hp: 48, maxHp: 48, wallTier: 3, wallBaseHp: 12 }],
+      [1,4,"CR",{ state: "wall", hp: 24, maxHp: 24, wallTier: 2, wallBaseHp: 12 }],
+      [2,4,"CR",{ state: "wall", hp: 12, maxHp: 12, wallTier: 1, wallBaseHp: 12 }],
+      [3,4,"CB"], [4,4,"CG"],
+      [0,5,"CR",{ state: "wall", hp: 48, maxHp: 48, wallTier: 3, wallBaseHp: 12 }],
+      [1,5,"CR",{ state: "wall", hp: 24, maxHp: 24, wallTier: 2, wallBaseHp: 12 }],
+      [2,5,"CR",{ state: "wall", hp: 12, maxHp: 12, wallTier: 1, wallBaseHp: 12 }],
+      [3,5,"CG"], [4,5,"CR"],
+      [0,6,"CR",{ state: "wall", hp: 48, maxHp: 48, wallTier: 3, wallBaseHp: 12 }],
+      [1,6,"CR",{ state: "wall", hp: 24, maxHp: 24, wallTier: 2, wallBaseHp: 12 }],
+      [2,6,"CR",{ state: "wall", hp: 12, maxHp: 12, wallTier: 1, wallBaseHp: 12 }],
+      [3,6,"CR"], [4,6,"CB"],
+      [3,7,"CB"], [4,7,"CG"]
+    ],
+    [
+      [5,3,{ hp: 20, atk: 12, timer: 1, maxTimer: 4 }]
+    ],
+    {
+      mode: "battle",
+      movesPerTurn: 1,
+      playerHp: 1,
+      playerMaxHp: 50,
+      enemyHp: 16,
+      playerMp: 100,
+      playerFaction: "clans",
+      playerCommander: "cormac",
+      heroSpellId: "rally",
+      reserves: { elites: 1, champions: 0 },
+      reinforceTileCap: 37,
+      rngSeed: 5151,
+      lockedLoadout: true,
+      preCharged: [{ r: 0, c: 7, typeId: "CR", turnsLeft: 2 }]
+    }
+  ),
+  buildPuzzle(
+    "52. Desperation: Living Ogham Cairn (Cormac · Cairn Regrowth)",
+    1,
+    [
+      [0,2,"CR"], [0,3,"CR"], [0,5,"CR"]
+    ],
+    [
+      [5,3,{ hp: 20, atk: 3, timer: 1, maxTimer: 4 }],
+      [4,3,{ hp: 20, atk: 12, timer: 2, maxTimer: 4 }]
+    ],
+    {
+      mode: "battle",
+      movesPerTurn: 1,
+      playerHp: 1,
+      playerMaxHp: 50,
+      enemyHp: 16,
+      playerMp: 0,
+      playerFaction: "clans",
+      playerCommander: "cormac",
+      heroSpellId: "rally",
+      reserves: { elites: 0, champions: 0 },
+      lockedLoadout: true,
+      preCharged: [{ r: 0, c: 6, typeId: "CR", turnsLeft: 3 }]
+    }
+  ),
+  buildPuzzle(
+    "53. Desperation: Temporal Freeze (Zarek · Time Warp)",
+    1,
+    [
+      [3,2,"AR"], [4,2,"AR"],
+      [0,3,"AR"]
+    ],
+    [
+      [5,2,{ hp: 25, atk: 20, timer: 1 }],
+      [5,5,{ hp: 25, atk: 20, timer: 1 }]
+    ],
+    {
+      mode: "battle",
+      movesPerTurn: 1,
+      playerHp: 1,
+      playerMaxHp: 50,
+      enemyHp: 40,
+      playerMp: 100,
+      playerFaction: "arcane",
+      playerCommander: "zarek",
+      heroSpellId: "chrono",
+      reserves: { elites: 0, champions: 0 },
+      lockedLoadout: true,
+      preCharged: [
+        { r: 0, c: 2, typeId: "AR", turnsLeft: 2 },
+        { r: 0, c: 5, typeId: "ARE", turnsLeft: 2 }
+      ]
+    }
+  ),
+  buildPuzzle(
+    "54. Desperation: Runic Conduit Overload (Zarek · Arcane Conduit)",
+    1,
+    [
+      [0,1,"AR"], [0,2,"AR"], [0,4,"AR"]
+    ],
+    [
+      [5,2,{ hp: 24, atk: 8, timer: 1, maxTimer: 3 }],
+      [5,5,{ hp: 20, atk: 20, timer: 2, maxTimer: 3 }]
+    ],
+    {
+      mode: "battle",
+      movesPerTurn: 1,
+      playerHp: 1,
+      playerMaxHp: 50,
+      enemyHp: 22,
+      playerMp: 96,
+      playerFaction: "arcane",
+      playerCommander: "zarek",
+      heroSpellId: "chrono",
+      reserves: { elites: 0, champions: 0 },
+      lockedLoadout: true,
+      preCharged: [
+        { r: 0, c: 6, typeId: "ARE", turnsLeft: 3 }
+      ]
+    }
+  )
 ];
 
 export function buildPuzzle(title, moves, pList, eList, opts = {}) {
   const player = createEmptyGrid();
   const enemy = createEmptyGrid();
-  pList.forEach(([r, c, typeId]) => placePlayerUnit(player, r, c, typeId));
+  pList.forEach(([r, c, typeId, extra]) => placePlayerUnit(player, r, c, typeId, extra || {}));
+  let nextFid = 100;
+  if (Array.isArray(opts.preCharged)) {
+    for (const pc of opts.preCharged) {
+      const def = UNIT_TYPES[pc.typeId];
+      if (!def) continue;
+      const fid = nextFid++;
+      const bodyRows = def.tier === "core" ? 3 : def.h;
+      const bodyCols = def.w || 1;
+      for (let dr = 0; dr < bodyRows; dr++) {
+        for (let dc = 0; dc < bodyCols; dc++) {
+          const rr = pc.r + dr;
+          const cc = pc.c + dc;
+          if (rr < 0 || rr >= ROWS || cc < 0 || cc >= COLS) continue;
+          player[rr][cc] = {
+            uid: `pre_${fid}_${dr}_${dc}`,
+            typeId: def.id,
+            color: def.color,
+            tier: def.tier,
+            w: bodyCols,
+            h: def.tier === "core" ? 1 : bodyRows,
+            dr: def.tier === "core" ? 0 : dr,
+            dc,
+            isAnchor: dr === 0 && dc === 0,
+            isHead: def.tier === "core" ? dr === 0 : true,
+            state: "attack",
+            formationId: fid,
+            turnsLeft: pc.turnsLeft ?? def.charge ?? 1,
+            chargeTotal: pc.chargeTotal ?? def.charge ?? 1,
+            fusionCount: pc.fusionCount ?? 1,
+            bonusDmg: 0,
+            dmgPenalty: 0,
+            dmg: def.baseDmg,
+            fullDmg: def.baseDmg,
+            linkCount: 0
+          };
+        }
+      }
+    }
+  }
   eList.forEach(([r, c, spec]) => {
     if (typeof spec === "number") {
       placeEnemyUnit(enemy, r, c, "E", { hp: spec });
@@ -703,23 +995,34 @@ export function buildPuzzle(title, moves, pList, eList, opts = {}) {
       placeEnemyUnit(enemy, r, c, spec.typeId || "E", spec);
     }
   });
-  return normalizeState({
+  const built = normalizeState({
     title,
     mode: opts.mode || "puzzle",
     moves,
     movesPerTurn: opts.movesPerTurn || moves,
     playerHp: opts.playerHp ?? 50,
+    playerMaxHp: opts.playerMaxHp ?? opts.playerHp ?? 50,
+    basePlayerMaxHp: opts.playerMaxHp ?? opts.playerHp ?? 50,
     enemyHp: opts.enemyHp ?? 50,
+    playerMp: opts.playerMp ?? 0,
+    rngSeed: opts.rngSeed,
     playerFaction: opts.playerFaction || "south",
     playerCommander: opts.playerCommander,
     enemyFaction: opts.enemyFaction,
     enemyCommander: opts.enemyCommander,
     reserves: opts.reserves,
+    reinforceTileCap: opts.reinforceTileCap,
     artifact: opts.artifact || "none",
     heroSpellId: opts.heroSpellId || "smite",
+    lockedLoadout: Boolean(opts.lockedLoadout),
+    nextFormationId: nextFid,
     player,
     enemy
   });
+  if (Array.isArray(opts.preCharged) && opts.preCharged.length) {
+    recalcDamage(built);
+  }
+  return built;
 }
 
 export function slugifyLevelTitle(title, fallbackIdx = 0) {

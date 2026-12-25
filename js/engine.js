@@ -136,6 +136,7 @@ export function normalizeState(raw) {
   s.enemyArtifactHpApplied = Boolean(s.enemyArtifactHpApplied);
   s.pvpEnabled = s.mode === "battle" && Boolean(s.pvpEnabled);
   s.aiEnabled = !s.pvpEnabled && Boolean(s.aiEnabled);
+  s.lockedLoadout = Boolean(s.lockedLoadout);
   s.activePlayer = s.activePlayer === 2 ? 2 : 1;
   s.lastTurnSummary = Array.isArray(s.lastTurnSummary)
     ? s.lastTurnSummary.filter((x) => typeof x === "string" && x.trim()).slice(0, 6).map((x) => x.trim().slice(0, 140))
