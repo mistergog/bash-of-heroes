@@ -1,5 +1,5 @@
 import { COLS, ROWS, IDLE_UNIT_HP, createEmptyGrid, placePlayerUnit, placeEnemyUnit, normalizeState } from "./engine.js";
-import { UNIT_TYPES, ARTIFACTS, HERO_SPELLS, normalizeLoadout } from "./units.js";
+import { UNIT_TYPES, FACTIONS, ARTIFACTS, HERO_SPELLS, normalizeLoadout } from "./units.js";
 
 const MAX_HASH_LENGTH = 8192;
 const MAX_TITLE_LENGTH = 80;
@@ -82,9 +82,12 @@ export function encodePuzzle(puzzle) {
         payload.ld = [ld.elites.R, ld.elites.B, ld.elites.G, ld.champions.R, ld.champions.B, ld.champions.G];
       }
     }
+    if (puzzle.playerFaction && puzzle.playerFaction !== "south" && hasOwn(FACTIONS, puzzle.playerFaction)) {
+      payload.pf = puzzle.playerFaction;
+    }
     if (puzzle.aiEnabled) {
       payload.ai = puzzle.aiDifficulty === "casual" ? 1 : puzzle.aiDifficulty === "diabolical" ? 3 : 2;
-      if (puzzle.enemyFaction === "south" || puzzle.enemyFaction === "north") {
+      if (puzzle.enemyFaction && hasOwn(FACTIONS, puzzle.enemyFaction)) {
         payload.ef = puzzle.enemyFaction;
       }
       if (puzzle.enemyReserves) {
@@ -142,7 +145,8 @@ export function decodePuzzle(hashStr) {
 
   const isBattle = data.mode === "battle";
   const aiEnabled = isBattle && Boolean(data.ai);
-  const enemyFaction = data.ef === "south" ? "south" : (aiEnabled ? "north" : "south");
+  const playerFaction = hasOwn(FACTIONS, data.pf) ? data.pf : "south";
+  const enemyFaction = hasOwn(FACTIONS, data.ef) ? data.ef : (aiEnabled ? "north" : "south");
 
   const player = createEmptyGrid();
   const enemy = createEmptyGrid();
@@ -226,6 +230,7 @@ export function decodePuzzle(hashStr) {
       : undefined,
     aiEnabled,
     aiDifficulty,
+    playerFaction,
     enemyFaction,
     playerLoadout: Array.isArray(data.ld) && data.ld.length >= 6
       ? {

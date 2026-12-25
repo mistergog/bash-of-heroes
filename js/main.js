@@ -1,7 +1,7 @@
-import { UNIT_TYPES, WALL_SVG, WALL_TIER2_SVG, WALL_TIER3_SVG, ARTIFACTS, HERO_SPELLS, FACTIONS, getCommander, normalizeLoadout } from "./units.js";
+import { UNIT_TYPES, WALL_SVG, WALL_TIER2_SVG, WALL_TIER3_SVG, ARTIFACTS, HERO_SPELLS, FACTIONS, COMMANDERS, getCommander, normalizeLoadout } from "./units.js";
 import {
   COLS, ROWS, IDLE_UNIT_HP, DEFAULT_RESERVES, createEmptyGrid, cloneState, normalizeState,
-  setBattleArtifact, setHeroSpell, setPlayerLoadout, applyHeroLevelCaps,
+  setBattleArtifact, setHeroSpell, setPlayerLoadout, setPlayerCommander, applyHeroLevelCaps,
   placePlayerUnit, placeEnemyUnit, removeUnitByUid, resolveBoard,
   getBackMostIdleUid, findUnitAnchorByUid, findDropRow,
   countEnemies, countOccupiedTiles, resolveVolley, endTurn, callReinforcements, canCallReinforcements,
@@ -50,6 +50,15 @@ const ART_FILES = {
   NRC: "north_champ_rc.webp",
   NBC: "north_champ_bc.webp",
   NGC: "north_champ_gc.webp",
+  CR: "clans_core_r.webp",
+  CB: "clans_core_b.webp",
+  CG: "clans_core_g.webp",
+  CRE: "clans_elite_re.webp",
+  CBE: "clans_elite_be.webp",
+  CGE: "clans_elite_ge.webp",
+  CRC: "clans_champ_rc.webp",
+  CBC: "clans_champ_bc.webp",
+  CGC: "clans_champ_gc.webp",
   E: "enemy_e.webp",
   EE: "enemy_ee.webp",
   EC: "enemy_ec.webp",
@@ -59,7 +68,10 @@ const ART_FILES = {
   WALL3: "wall_w3.webp",
   NWALL: "north_wall_w.webp",
   NWALL2: "north_wall_w2.webp",
-  NWALL3: "north_wall_w3.webp"
+  NWALL3: "north_wall_w3.webp",
+  CWALL: "clans_wall_w.webp",
+  CWALL2: "clans_wall_w2.webp",
+  CWALL3: "clans_wall_w3.webp"
 };
 
 const hasOwn = (obj, key) => typeof key === "string" && Object.prototype.hasOwnProperty.call(obj, key);
@@ -70,7 +82,11 @@ function getArtSrc(style, unit, isEnemy = false) {
   if (isEnemy && !unit.state && (unit.isWall || unit.typeId === "EW")) key = "EW";
   else if (unit.state === "wall") {
     const tier = unit.wallTier || 1;
-    if (isEnemy) {
+    const ownerFac = isEnemy ? (state?.enemyFaction || "north") : (state?.playerFaction || "south");
+    const uFac = UNIT_TYPES[unit.typeId]?.faction || ownerFac;
+    if (uFac === "clans") {
+      key = tier >= 3 ? "CWALL3" : tier === 2 ? "CWALL2" : "CWALL";
+    } else if (uFac === "north" || (isEnemy && uFac !== "south")) {
       key = tier >= 3 ? "NWALL3" : tier === 2 ? "NWALL2" : "NWALL";
     } else {
       key = tier >= 3 ? "WALL3" : tier === 2 ? "WALL2" : "WALL";
@@ -612,7 +628,33 @@ const STARTER_PUZZLES = [
       [3,3,{ typeId: "EC", hp: 26 }],
       [5,6,18]
     ]
-  )
+  ),
+  buildSkirmishLevel("42. Skirmish: Red Branch Rising (Cormac)", 31042, {
+    aiDifficulty: "tactician",
+    playerFaction: "clans",
+    enemyFaction: "north",
+    targetTiles: 20,
+    startElites: 1,
+    startChamps: 0,
+    playerHp: 80,
+    enemyHp: 80,
+    heroSpellId: "rally",
+    enemySpellId: "smite",
+    enemyArtifact: "vampiric_fang"
+  }),
+  buildSkirmishLevel("43. Skirmish: Warchief's Reckoning (vs Cormac)", 31043, {
+    aiDifficulty: "diabolical",
+    playerFaction: "south",
+    enemyFaction: "clans",
+    targetTiles: 20,
+    startElites: 2,
+    startChamps: 0,
+    playerHp: 85,
+    enemyHp: 85,
+    heroSpellId: "smite",
+    enemySpellId: "rally",
+    enemyArtifact: "leaf_plate"
+  })
 ];
 
 function buildPuzzle(title, moves, pList, eList, opts = {}) {
@@ -1034,13 +1076,26 @@ function syncReserveThumb(imgEl, svgEl, typeId, isEnemy) {
   }
 }
 
+function getCommanderPortraitFile(commanderId, side) {
+  if (commanderId === "cormac") {
+    return side === "north" ? "hero_cormac_north.webp" : "hero_cormac_south.webp";
+  }
+  if (commanderId === "malakor") {
+    return "hero_north.webp";
+  }
+  return "hero_south.webp";
+}
+
 function syncHudArt(snapshot = state) {
   const isBattle = snapshot.mode === "battle";
+  const pCmd = getCommander(snapshot.playerCommander, snapshot.playerFaction || "south");
+  const southFile = getCommanderPortraitFile(pCmd.id, "south");
   const southImg = $("hero-south-portrait");
+  if (southImg) southImg.alt = `${pCmd.name} — ${pCmd.title}`;
   setImgWithFallback(
     southImg,
-    getHudAssetPath("hero_south.webp", artStyle),
-    "assets/art/chiaroscuro/hud/hero_south.webp"
+    getHudAssetPath(southFile, artStyle),
+    `assets/art/chiaroscuro/hud/${southFile}`
   );
 
   const enemyWrap = $("enemy-portrait-wrap");
@@ -1048,11 +1103,14 @@ function syncHudArt(snapshot = state) {
     const eMp = Math.max(0, snapshot.enemyMp ?? 0);
     const eMpMax = Math.max(1, snapshot.enemyMaxMp || 100);
     enemyWrap.classList.toggle("is-mp-ready", isBattle && Boolean(snapshot.aiEnabled) && eMp >= eMpMax && !snapshot.outcome);
+    const eCmd = getCommander(snapshot.enemyCommander, snapshot.enemyFaction || "north");
+    const northFile = getCommanderPortraitFile(eCmd.id, "north");
     const northImg = $("hero-north-portrait");
+    if (northImg) northImg.alt = `${eCmd.name} — ${eCmd.title}`;
     setImgWithFallback(
       northImg,
-      getHudAssetPath("hero_north.webp", artStyle),
-      "assets/art/chiaroscuro/hud/hero_north.webp"
+      getHudAssetPath(northFile, artStyle),
+      `assets/art/chiaroscuro/hud/${northFile}`
     );
   }
 
@@ -1088,9 +1146,10 @@ function syncHudArt(snapshot = state) {
     if (showArt) artBadge.textContent = `🏺 ${ARTIFACTS[artId].name}`;
   }
 
-  // Reserve corner thumbnails match the active art style automatically
-  syncReserveThumb($("player-reserve-thumb"), $("player-reserve-svg"), "R", false);
-  const northType = snapshot.enemyFaction === "south" ? "R" : "NR";
+  // Reserve corner thumbnails match the active faction & art style automatically
+  const southType = snapshot.playerFaction === "clans" ? "CR" : snapshot.playerFaction === "north" ? "NR" : "R";
+  const northType = snapshot.enemyFaction === "clans" ? "CR" : snapshot.enemyFaction === "south" ? "R" : "NR";
+  syncReserveThumb($("player-reserve-thumb"), $("player-reserve-svg"), southType, false);
   syncReserveThumb($("enemy-reserve-thumb"), $("enemy-reserve-svg"), northType, true);
 }
 
@@ -1341,11 +1400,33 @@ function render(snapshot = state) {
 
   syncHudArt(snapshot);
 
+  const cmdSection = $("commander-section");
+  const cmdSel = $("commander-select");
+  const cmdDesc = $("commander-desc");
+  if (cmdSection) {
+    cmdSection.classList.toggle("hidden", !isBattle);
+    if (isBattle) {
+      const pCmd = getCommander(snapshot.playerCommander, snapshot.playerFaction || "south");
+      if (cmdSel) {
+        cmdSel.value = pCmd.id;
+        cmdSel.disabled = Boolean(snapshot.outcome) || (snapshot.turn || 1) > 1 || history.length > 0;
+      }
+      if (cmdDesc) {
+        cmdDesc.textContent = pCmd.wallTraitLabel
+          ? `${pCmd.wallName} (${pCmd.wallTraitLabel}): ${pCmd.wallTraitDesc}`
+          : pCmd.bio;
+      }
+    }
+  }
+
   const loadoutSection = $("loadout-section");
   if (loadoutSection) {
-    loadoutSection.classList.toggle("hidden", !isBattle);
-    if (isBattle) {
-      const ld = normalizeLoadout(snapshot.playerLoadout, snapshot.playerFaction || "south");
+    const pFac = snapshot.playerFaction || "south";
+    const facObj = hasOwn(FACTIONS, pFac) ? FACTIONS[pFac] : FACTIONS.south;
+    const hasVariants = ["R", "B", "G"].some((c) => facObj.elitesByColor[c].length > 1 || facObj.championsByColor[c].length > 1);
+    loadoutSection.classList.toggle("hidden", !isBattle || !hasVariants);
+    if (isBattle && hasVariants) {
+      const ld = normalizeLoadout(snapshot.playerLoadout, pFac);
       const locked = Boolean(snapshot.outcome) || (snapshot.turn || 1) > 1 || history.length > 0;
       for (const col of ["R", "B", "G"]) {
         const lc = col.toLowerCase();
@@ -1448,6 +1529,8 @@ function getUnitTooltip(u, isEnemy, levelMode = "puzzle") {
       traitHint = ` · ${cmd.wallTraitLabel}: Tier II+ upgrades grant +2 HP to adjacent walls`;
     } else if (levelMode === "battle" && cmd?.wallTrait === "soul_siphon") {
       traitHint = ` · ${cmd.wallTraitLabel}: Grants +4 MP when destroyed`;
+    } else if (levelMode === "battle" && cmd?.wallTrait === "regrowth") {
+      traitHint = ` · ${cmd.wallTraitLabel}: Regenerates +2 HP each turn`;
     }
     return `${wallName}${tierStr} (${u.hp} HP) — Blocks incoming attacks; fuses with adjacent same-tier walls${traitHint}${dismissHint}`;
   }
@@ -1557,6 +1640,14 @@ function renderGrid(container, grid, isEnemy, levelMode = "puzzle") {
             : (unitDef.name || "Unit");
           img.draggable = false;
           img.addEventListener("error", () => {
+            if (!img.dataset.triedFallback && artStyle !== "chiaroscuro") {
+              const fbSrc = getArtSrc("chiaroscuro", u, isEnemy);
+              if (fbSrc && fbSrc !== img.src) {
+                img.dataset.triedFallback = "1";
+                img.src = fbSrc;
+                return;
+              }
+            }
             div.classList.remove("has-art");
             img.remove();
             div.insertAdjacentHTML("afterbegin", fallbackSvg);
@@ -3134,6 +3225,27 @@ function init() {
     const msg = `Hero Lv. ${info.level}: ${info.caps.tileCap}/48 tile Army Cap · ${info.caps.reserves.elites} Elites (max ${info.caps.maxActiveElites} active) · ${info.caps.reserves.champions} Champs (max ${info.caps.maxActiveChamps} active)`;
     setToast(msg);
   });
+
+  // Populate Battle Commander selector (Turn 1)
+  const cmdSelEl = $("commander-select");
+  if (cmdSelEl) {
+    Object.values(COMMANDERS).forEach((cmd) => {
+      const opt = document.createElement("option");
+      opt.value = cmd.id;
+      opt.textContent = `${cmd.name} (${FACTIONS[cmd.faction]?.name || cmd.faction})`;
+      cmdSelEl.appendChild(opt);
+    });
+    cmdSelEl.addEventListener("change", () => {
+      if (state.mode !== "battle" || state.outcome || (state.turn || 1) > 1 || history.length > 0) return;
+      const nextCmd = cmdSelEl.value;
+      setPlayerCommander(state, nextCmd);
+      setPlayerCommander(currentPuzzle, nextCmd);
+      const c = getCommander(state.playerCommander, state.playerFaction);
+      logEvent(`Commander: ${c.name} — ${c.wallName} (${c.wallTraitLabel}: ${c.wallTraitDesc})`);
+      refreshHeroXpUI();
+      render();
+    });
+  }
 
   // Populate Battle Artifact selectors
   [$("artifact-select"), $("edit-artifact")].forEach((aSel) => {

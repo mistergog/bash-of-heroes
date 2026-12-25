@@ -166,10 +166,16 @@
           <div id="corner-bottom-left" class="hud-corner corner-bottom-left">
             <details id="battle-gear-popover" class="coh-gear-popover hidden">
               <summary class="coh-gear-summary">
-                <span>⚔️ Spell, Relic &amp; Loadout</span>
+                <span>⚔️ Commander, Spell &amp; Relic</span>
                 <img id="artifact-icon" class="gear-mini-relic hidden" src="assets/art/hud/artifact_kings_crown.webp" alt="" />
               </summary>
               <div class="gear-popover-body">
+                <div id="commander-section" class="gear-sub-block">
+                  <label class="field-label" for="commander-select">👑 Battle Commander (Turn 1)</label>
+                  <select id="commander-select" class="input input-compact"></select>
+                  <p id="commander-desc" class="meta-text artifact-desc"></p>
+                </div>
+
                 <div id="hero-spell-section" class="gear-sub-block">
                   <label class="field-label" for="hero-spell-select">⚡ Hero Spell (100 MP)</label>
                   <select id="hero-spell-select" class="input input-compact"></select>

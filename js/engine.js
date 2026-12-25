@@ -113,8 +113,8 @@ export function normalizeState(raw) {
   s.enemyArtifactHpApplied = Boolean(s.enemyArtifactHpApplied);
   s.aiEnabled = Boolean(s.aiEnabled);
   s.aiDifficulty = (s.aiDifficulty === "casual" || s.aiDifficulty === "diabolical") ? s.aiDifficulty : "tactician";
-  s.playerFaction = s.playerFaction === "north" ? "north" : "south";
-  s.enemyFaction = s.enemyFaction === "south" ? "south" : (s.aiEnabled ? "north" : "south");
+  s.playerFaction = hasOwn(FACTIONS, s.playerFaction) ? s.playerFaction : "south";
+  s.enemyFaction = hasOwn(FACTIONS, s.enemyFaction) ? s.enemyFaction : (s.aiEnabled ? "north" : "south");
   s.playerCommander = hasOwn(COMMANDERS, s.playerCommander)
     ? s.playerCommander
     : getCommander(null, s.playerFaction).id;
@@ -373,6 +373,42 @@ export function setBattleArtifact(state, artifactId) {
   return state;
 }
 
+export function setPlayerCommander(state, commanderId) {
+  const cmd = getCommander(commanderId, state.playerFaction || "south");
+  const nextFaction = hasOwn(FACTIONS, cmd.faction) ? cmd.faction : "south";
+  const fac = FACTIONS[nextFaction];
+  state.playerCommander = cmd.id;
+  state.playerFaction = nextFaction;
+  state.playerLoadout = normalizeLoadout(null, nextFaction);
+  if (state.player) {
+    const colorToCore = Object.create(null);
+    for (const id of fac.core) {
+      const d = UNIT_TYPES[id];
+      if (d) colorToCore[d.color] = id;
+    }
+    const swaps = [];
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const u = state.player[r][c];
+        if (!u || !u.isAnchor || u.state !== "idle") continue;
+        let targetType = null;
+        if (u.tier === "core") targetType = colorToCore[u.color];
+        else if (u.tier === "elite") targetType = state.playerLoadout.elites[u.color];
+        else if (u.tier === "champion") targetType = state.playerLoadout.champions[u.color];
+        if (targetType && targetType !== u.typeId && hasOwn(UNIT_TYPES, targetType)) {
+          swaps.push({ r, c, uid: u.uid, hp: u.hp, targetType });
+        }
+      }
+    }
+    for (const sw of swaps) {
+      removeUnitByUid(state.player, sw.uid);
+      placePlayerUnit(state.player, sw.r, sw.c, sw.targetType, { uid: sw.uid, hp: sw.hp });
+    }
+  }
+  recalcDamage(state);
+  return state;
+}
+
 export function setHeroSpell(state, spellId) {
   state.heroSpellId = hasOwn(HERO_SPELLS, spellId) ? spellId : "smite";
   return state;
@@ -516,9 +552,15 @@ function applyEnemyDamage(enemyGrid, r, c, dmg, { battleMode = false } = {}) {
       for (let cc = 0; cc < COLS; cc++) {
         const tile = enemyGrid[rr][cc];
         if (tile && tile.formationId === fid) {
-          tile.dmgPenalty = (tile.dmgPenalty || 0) + dealt;
-          tile.dmg = Math.max(1, (tile.dmg || 1) - dealt);
-          if (tile.fullDmg != null) tile.fullDmg = Math.max(1, tile.fullDmg - dealt);
+          if (UNIT_TYPES[tile.typeId]?.trait === "reckless_cleave") {
+            tile.bonusDmg = (tile.bonusDmg || 0) + 6;
+            tile.dmg = Math.max(1, (tile.dmg || 1) + 6);
+            if (tile.fullDmg != null) tile.fullDmg = Math.max(1, tile.fullDmg + 6);
+          } else {
+            tile.dmgPenalty = (tile.dmgPenalty || 0) + dealt;
+            tile.dmg = Math.max(1, (tile.dmg || 1) - dealt);
+            if (tile.fullDmg != null) tile.fullDmg = Math.max(1, tile.fullDmg - dealt);
+          }
         }
       }
     }
@@ -725,7 +767,8 @@ export function recalcDamage(state) {
         const mult = u.fusionCount || 1;
         const penalty = u.dmgPenalty || 0;
         const bonus = u.bonusDmg || 0;
-        let raw = def.baseDmg * mult + extra * linkBonus + bonus;
+        const bloodFury = (isBattle && def.trait === "blood_fury" && (state.playerHp ?? 50) <= (state.playerMaxHp ?? 50) * 0.6) ? 4 : 0;
+        let raw = def.baseDmg * mult + extra * linkBonus + bonus + bloodFury;
         if (isBattle && state.artifact === "doubling_cape" && mult > 1) {
           raw = Math.round(raw * 1.25);
         }
@@ -1350,10 +1393,19 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
         trait === "divine_grace" ||
         trait === "wall_leap" ||
         trait === "supernova" ||
-        trait === "soul_devour";
-      const isShieldbreaker = trait === "shieldbreaker" || trait === "cleave";
+        trait === "soul_devour" ||
+        trait === "cairn_weaver" ||
+        trait === "raven_omen";
+      const isShieldbreaker =
+        trait === "shieldbreaker" ||
+        trait === "cleave" ||
+        trait === "reckless_cleave" ||
+        trait === "earthshaker";
       const delaysTarget = trait === "arcane_snipe" || trait === "hex_delay";
       const traitNotes = [];
+      if (state.mode === "battle" && trait === "blood_fury" && (state.playerHp ?? 50) <= (state.playerMaxHp ?? 50) * 0.6) {
+        traitNotes.push("Blood-Fury +4 DMG");
+      }
 
       // Collect linked same-color heads (for Link Mastery VFX; respects Same-Turn Sync in Battle Mode)
       const linkedHeads = [];
@@ -1375,12 +1427,37 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
       // Launch traits: Divine Grace (heal), Supernova (+5 DMG to other charging allies),
       // Rootwall (fortify friendly walls), Firebreath (splash front row), Hellfire (splash adjacent lanes)
       let healed = 0;
-      if (trait === "divine_grace") {
+      if (trait === "divine_grace" || trait === "cairn_weaver") {
+        const healAmt = trait === "cairn_weaver" ? 5 : 10;
         const before = state.playerHp ?? 50;
         const maxHp = state.playerMaxHp ?? before;
-        state.playerHp = Math.min(maxHp, before + 10);
+        state.playerHp = Math.min(maxHp, before + healAmt);
         healed = state.playerHp - before;
-        traitNotes.push(`Divine Grace +${healed || 10} HP`);
+        traitNotes.push(`${trait === "cairn_weaver" ? "Cairn Weaver" : "Divine Grace"} +${healed || healAmt} HP`);
+      }
+
+      if (trait === "raven_omen") {
+        let omenDelayed = 0;
+        const seen = new Set();
+        for (let er = 0; er < ROWS; er++) {
+          for (let ec = 0; ec < COLS; ec++) {
+            const eTile = state.enemy[er][ec];
+            if (!eTile || eTile.isWall || eTile.state === "wall") continue;
+            if (eTile.state === "attack" && (eTile.turnsLeft ?? 0) > 0) {
+              const fk = `f_${eTile.formationId}`;
+              eTile.turnsLeft += 1;
+              if (!seen.has(fk)) { seen.add(fk); omenDelayed++; }
+            } else if (!eTile.state && eTile.timer != null && eTile.isAnchor !== false) {
+              const uk = eTile.uid || `${er}_${ec}`;
+              if (!seen.has(uk)) {
+                seen.add(uk);
+                setEnemyUnitFields(state.enemy, eTile.uid, { timer: eTile.timer + 1 });
+                omenDelayed++;
+              }
+            }
+          }
+        }
+        if (omenDelayed > 0) traitNotes.push(`Omen of Dread +1⏳ (${omenDelayed})`);
       }
 
       if (trait === "supernova") {
@@ -1402,12 +1479,13 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
 
       let fortifiedCount = 0;
       const fortifiedWallCells = [];
-      if (trait === "rootwall") {
+      if (trait === "rootwall" || trait === "cairn_weaver") {
+        const wallBonus = trait === "cairn_weaver" ? 4 : (u.typeId === "CGC" ? 6 : 5);
         for (let wr = 0; wr < ROWS; wr++) {
           for (let wc = 0; wc < COLS; wc++) {
             const wUnit = state.player[wr][wc];
             if (wUnit && wUnit.state === "wall") {
-              wUnit.hp = (wUnit.hp || WALL_BASE_HP) + 5;
+              wUnit.hp = (wUnit.hp || WALL_BASE_HP) + wallBonus;
               wUnit.maxHp = Math.max(wUnit.maxHp || 0, wUnit.hp);
               wUnit.wallTier = computeWallTier(wUnit.hp, wUnit.wallBaseHp || WALL_BASE_HP);
               fortifiedCount++;
@@ -1415,12 +1493,16 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
             }
           }
         }
-        if (fortifiedCount > 0) traitNotes.push(`Rootwall +5 HP (${fortifiedCount} wall${fortifiedCount === 1 ? "" : "s"})`);
+        if (fortifiedCount > 0) {
+          const wLabel = trait === "cairn_weaver" ? "Cairn Weaver" : (u.typeId === "CGC" ? "Living Cairn" : "Rootwall");
+          traitNotes.push(`${wLabel} +${wallBonus} HP (${fortifiedCount} wall${fortifiedCount === 1 ? "" : "s"})`);
+        }
       }
 
       let firebreathRow = -1;
       let splashDmgDealt = 0;
-      if (trait === "firebreath") {
+      if (trait === "firebreath" || trait === "earthshaker") {
+        const splashAmt = trait === "earthshaker" ? 5 : 4;
         const frontRow = findFrontmostOccupiedEnemyRow(state.enemy);
         if (frontRow !== -1) {
           firebreathRow = frontRow;
@@ -1431,11 +1513,11 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
             if (!target) continue;
             if (target.uid && splashedUids.has(target.uid)) continue;
             if (target.uid) splashedUids.add(target.uid);
-            const sRes = applyEnemyDamage(state.enemy, frontRow, ec, 4, { battleMode: state.mode === "battle" });
+            const sRes = applyEnemyDamage(state.enemy, frontRow, ec, splashAmt, { battleMode: state.mode === "battle" });
             splashDmgDealt += sRes.dealt || 0;
             hitCount++;
           }
-          if (hitCount > 0) traitNotes.push(`Firebreath 4 splash to Row ${ROWS - frontRow}`);
+          if (hitCount > 0) traitNotes.push(`${trait === "earthshaker" ? "Earthshaker" : "Firebreath"} ${splashAmt} splash to Row ${ROWS - frontRow}`);
         }
       }
 
@@ -1811,9 +1893,15 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null, opts = {}) 
           for (let cc = 0; cc < COLS; cc++) {
             const tile = state.player[rr][cc];
             if (tile && tile.formationId === fid) {
-              tile.dmgPenalty = (tile.dmgPenalty || 0) + dealt;
-              tile.dmg = Math.max(1, (tile.dmg || 1) - dealt);
-              if (tile.fullDmg != null) tile.fullDmg = Math.max(1, tile.fullDmg - dealt);
+              if (UNIT_TYPES[tile.typeId]?.trait === "reckless_cleave") {
+                tile.bonusDmg = (tile.bonusDmg || 0) + 6;
+                tile.dmg = Math.max(1, (tile.dmg || 1) + 6);
+                if (tile.fullDmg != null) tile.fullDmg = Math.max(1, tile.fullDmg + 6);
+              } else {
+                tile.dmgPenalty = (tile.dmgPenalty || 0) + dealt;
+                tile.dmg = Math.max(1, (tile.dmg || 1) - dealt);
+                if (tile.fullDmg != null) tile.fullDmg = Math.max(1, tile.fullDmg - dealt);
+              }
               if (isArcaneSnipe && (tile.turnsLeft ?? 0) > 0) tile.turnsLeft += 1;
             }
           }
@@ -1952,21 +2040,44 @@ function resolveAiVolleys(state, steps) {
       trait === "divine_grace" ||
       trait === "wall_leap" ||
       trait === "supernova" ||
-      trait === "soul_devour";
-    const isShieldbreaker = trait === "shieldbreaker" || trait === "cleave";
+      trait === "soul_devour" ||
+      trait === "cairn_weaver" ||
+      trait === "raven_omen";
+    const isShieldbreaker =
+      trait === "shieldbreaker" ||
+      trait === "cleave" ||
+      trait === "reckless_cleave" ||
+      trait === "earthshaker";
     const isArcaneSnipe = trait === "arcane_snipe" || trait === "hex_delay";
     const isSoulDevour = trait === "soul_devour";
-    const atk = u.dmg || def.baseDmg;
+    const aiBloodFury = (trait === "blood_fury" && (state.enemyHp ?? 50) <= (state.enemyMaxHp ?? 50) * 0.6) ? 4 : 0;
+    const atk = (u.dmg || def.baseDmg) + aiBloodFury;
     const lanes = u.w === 2 ? [c, c + 1] : [c];
     const enemyAnchorR = ROWS - r - (u.h || 1);
 
     const perkNotes = [];
-    if (trait === "divine_grace") {
+    if (aiBloodFury > 0) perkNotes.push("AI Blood-Fury +4 DMG");
+    if (trait === "divine_grace" || trait === "cairn_weaver") {
+      const healAmt = trait === "cairn_weaver" ? 5 : 10;
       const before = state.enemyHp ?? 50;
       const maxHp = state.enemyMaxHp ?? before;
-      state.enemyHp = Math.min(maxHp, before + 10);
+      state.enemyHp = Math.min(maxHp, before + healAmt);
       const gained = state.enemyHp - before;
-      if (gained > 0) perkNotes.push(`AI Divine Grace +${gained} HP`);
+      if (gained > 0) perkNotes.push(`AI ${trait === "cairn_weaver" ? "Cairn Weaver" : "Divine Grace"} +${gained} HP`);
+    }
+    if (trait === "raven_omen") {
+      let delayed = 0;
+      const seen = new Set();
+      for (let pr = 0; pr < ROWS; pr++) {
+        for (let pc = 0; pc < COLS; pc++) {
+          const pTile = state.player[pr][pc];
+          if (pTile && pTile.state === "attack" && (pTile.turnsLeft ?? 0) > 0) {
+            pTile.turnsLeft += 1;
+            if (!seen.has(pTile.formationId)) { seen.add(pTile.formationId); delayed++; }
+          }
+        }
+      }
+      if (delayed > 0) perkNotes.push(`AI Omen of Dread +1⏳ (${delayed})`);
     }
     if (trait === "supernova") {
       const boosted = new Set();
@@ -1981,23 +2092,25 @@ function resolveAiVolleys(state, steps) {
       }
       if (boosted.size > 0) perkNotes.push(`AI Supernova +5 DMG (${boosted.size})`);
     }
-    if (trait === "rootwall") {
+    if (trait === "rootwall" || trait === "cairn_weaver") {
+      const wallBonus = trait === "cairn_weaver" ? 4 : (u.typeId === "CGC" ? 6 : 5);
       let count = 0;
       for (let wr = 0; wr < ROWS; wr++) {
         for (let wc = 0; wc < COLS; wc++) {
           const w = aiGrid[wr][wc];
           if (w && w.state === "wall") {
-            w.hp = (w.hp || WALL_BASE_HP) + 5;
+            w.hp = (w.hp || WALL_BASE_HP) + wallBonus;
             w.maxHp = Math.max(w.maxHp || 0, w.hp);
             w.wallTier = computeWallTier(w.hp, w.wallBaseHp || WALL_BASE_HP);
             count++;
           }
         }
       }
-      if (count > 0) perkNotes.push(`AI Rootwall +5 HP`);
+      if (count > 0) perkNotes.push(`AI ${trait === "cairn_weaver" ? "Cairn Weaver" : "Rootwall"} +${wallBonus} HP`);
     }
     let aiSplashDmg = 0;
-    if (trait === "firebreath") {
+    if (trait === "firebreath" || trait === "earthshaker") {
+      const splashAmt = trait === "earthshaker" ? 5 : 4;
       let frontPRow = -1;
       for (let pr = 0; pr < ROWS; pr++) {
         for (let pc = 0; pc < COLS; pc++) {
@@ -2014,7 +2127,7 @@ function resolveAiVolleys(state, steps) {
           if (key && hitUids.has(key)) continue;
           if (key) hitUids.add(key);
           if (pTarget.state === "wall") {
-            const dealt = Math.min(pTarget.hp, 4);
+            const dealt = Math.min(pTarget.hp, splashAmt);
             aiSplashDmg += dealt;
             pTarget.hp -= dealt;
             if (pTarget.hp <= 0) state.player[frontPRow][pc] = null;
@@ -2022,23 +2135,23 @@ function resolveAiVolleys(state, steps) {
           } else if (pTarget.state === "attack") {
             const fid = pTarget.formationId;
             const cur = pTarget.dmg || 1;
-            const dealt = Math.min(cur, 4);
+            const dealt = Math.min(cur, splashAmt);
             aiSplashDmg += dealt;
-            if (4 >= cur) {
+            if (splashAmt >= cur) {
               for (let rr = 0; rr < ROWS; rr++) for (let cc = 0; cc < COLS; cc++) if (state.player[rr][cc]?.formationId === fid) state.player[rr][cc] = null;
             } else {
               for (let rr = 0; rr < ROWS; rr++) for (let cc = 0; cc < COLS; cc++) {
                 const t = state.player[rr][cc];
-                if (t && t.formationId === fid) { t.dmgPenalty = (t.dmgPenalty || 0) + 4; t.dmg = Math.max(1, t.dmg - 4); if (t.fullDmg != null) t.fullDmg = Math.max(1, t.fullDmg - 4); }
+                if (t && t.formationId === fid) { t.dmgPenalty = (t.dmgPenalty || 0) + splashAmt; t.dmg = Math.max(1, t.dmg - splashAmt); if (t.fullDmg != null) t.fullDmg = Math.max(1, t.fullDmg - splashAmt); }
               }
             }
           } else {
             const curHp = pTarget.hp ?? IDLE_UNIT_HP[pTarget.tier] ?? 4;
-            aiSplashDmg += Math.min(curHp, 4);
+            aiSplashDmg += Math.min(curHp, splashAmt);
             removeUnitByUid(state.player, pTarget.uid);
           }
         }
-        perkNotes.push("AI Firebreath 4 splash");
+        perkNotes.push(`AI ${trait === "earthshaker" ? "Earthshaker" : "Firebreath"} ${splashAmt} splash`);
       }
     }
     if (trait === "hellfire") {
@@ -2449,22 +2562,54 @@ export function endTurn(state, { runAiTurn = null } = {}) {
     }
   }
 
-  // 3. Compact gaps, cascade any degraded same-tier wall fusions, advance turn, and refill moves
+  // 3. Compact gaps, cascade any degraded same-tier wall fusions, apply Commander Cairn Regrowth, advance turn
   compactPlayerGrid(state.player);
   let fuseGuard = 0;
   while (checkWallFusion(state, steps) && fuseGuard++ < 48) {
     // Cascades if enemy damage dropped a front wall to match a stacked wall behind it
   }
+
+  // Commander Wall Trait: Warchief Cormac's Cairn Regrowth (+2 HP to damaged walls each turn in Battle Mode)
+  const regenCells = [];
+  if (state.mode === "battle" && getCommander(state.playerCommander, state.playerFaction).wallTrait === "regrowth") {
+    for (let wr = 0; wr < ROWS; wr++) {
+      for (let wc = 0; wc < COLS; wc++) {
+        const w = state.player[wr][wc];
+        if (!w || w.state !== "wall") continue;
+        const maxCap = Math.max(w.maxHp || 0, w.wallBaseHp || WALL_BASE_HP);
+        if (w.hp < maxCap) {
+          w.hp = Math.min(maxCap, w.hp + 2);
+          w.wallTier = computeWallTier(w.hp, w.wallBaseHp || WALL_BASE_HP);
+          regenCells.push({ r: wr, c: wc });
+        }
+      }
+    }
+  }
+  if (state.mode === "battle" && state.aiEnabled && getCommander(state.enemyCommander, state.enemyFaction).wallTrait === "regrowth") {
+    for (let wr = 0; wr < ROWS; wr++) {
+      for (let wc = 0; wc < COLS; wc++) {
+        const w = state.enemy[wr][wc];
+        if (!w || w.state !== "wall") continue;
+        const maxCap = Math.max(w.maxHp || 0, w.wallBaseHp || WALL_BASE_HP);
+        if (w.hp < maxCap) {
+          w.hp = Math.min(maxCap, w.hp + 2);
+          w.wallTier = computeWallTier(w.hp, w.wallBaseHp || WALL_BASE_HP);
+        }
+      }
+    }
+  }
+
   recalcDamage(state);
   state.turn = (state.turn || 1) + 1;
   state.moves = state.movesPerTurn || 3;
   state.freeReinforceUsed = false;
   state.enemyFreeReinforceUsed = false;
+  const regenNote = regenCells.length > 0 ? ` [Cairn Regrowth: +2 HP to ${regenCells.length} wall${regenCells.length === 1 ? "" : "s"}]` : "";
   steps.push({
     type: "turn",
-    regenCells: [],
+    regenCells,
     snapshot: cloneState(state),
-    text: `Turn ${state.turn} begins! ${state.moves} moves ready.`
+    text: `Turn ${state.turn} begins! ${state.moves} moves ready.${regenNote}`
   });
 
   return steps;

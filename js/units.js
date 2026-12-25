@@ -202,6 +202,81 @@ export const UNIT_TYPES = freezeRegistry({
   },
 
   // ==========================================================================
+  // Highland Clans Faction (Warchief Cormac) — Core 1x1 Units
+  // ==========================================================================
+  CR: {
+    id: "CR", faction: "clans", color: "R", tier: "core", w: 1, h: 1,
+    name: "Red-Branch Axeman", baseDmg: 11, charge: 2, wallHp: WALL_BASE_HP,
+    trait: "blood_fury", traitLabel: "Blood-Fury",
+    traitDesc: "Fast 2T charge; deals +4 bonus DMG while Your Hero is at or below 60% HP.",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19L17 7"/><path d="M13 4c3 0 6 2 6 5-2 1-4 1-6 0l0-5z"/><path d="M7 13l4 4"/></svg>`
+  },
+  CB: {
+    id: "CB", faction: "clans", color: "B", tier: "core", w: 1, h: 1,
+    name: "Crag Slinger", baseDmg: 9, charge: 2, wallHp: WALL_BASE_HP,
+    trait: "indirect", traitLabel: "Indirect (½ Cover)",
+    traitDesc: "Fast 2T charge; arcs sling-stones over walls for 50% cover DMG; cannot bypass intact walls into Hero HP.",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="17" cy="7" r="2.5"/><path d="M5 18c3-6 7-9 10-10"/><path d="M7 19c4-3 8-7 9-10"/></svg>`
+  },
+  CG: {
+    id: "CG", faction: "clans", color: "G", tier: "core", w: 1, h: 1,
+    name: "Bog Spearman", baseDmg: 10, charge: 2, wallHp: WALL_BASE_HP,
+    trait: "link_mastery", traitLabel: "Link Mastery",
+    traitDesc: "Fast 2T charge; +5 DMG per same-turn link instead of +3.",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19L19 5"/><path d="M14 5h5v5"/><path d="M10 11l3 3"/></svg>`
+  },
+
+  // ==========================================================================
+  // Highland Clans Faction (Warchief Cormac) — Elite 1x2 Units
+  // ==========================================================================
+  CRE: {
+    id: "CRE", faction: "clans", color: "R", tier: "elite", w: 1, h: 2,
+    name: "Wolf-Pelt Berserker", baseDmg: 24, charge: 3, wallHp: WALL_BASE_HP,
+    trait: "reckless_cleave", traitLabel: "Reckless Cleave",
+    traitDesc: "1.5× DMG vs walls; if struck while charging (and survives), gains +6 DMG Fury instead of weakening!",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l3-5 4 3 4-3 3 5-2 7-5 4-5-4-2-7z"/><path d="M9 11h1M14 11h1"/><path d="M10 15l2-1 2 1"/></svg>`
+  },
+  CBE: {
+    id: "CBE", faction: "clans", color: "B", tier: "elite", w: 1, h: 2,
+    name: "Ogham Druid", baseDmg: 16, charge: 3, wallHp: WALL_BASE_HP,
+    trait: "cairn_weaver", traitLabel: "Cairn Weaver",
+    traitDesc: "True Indirect (ignores walls & cover) + heals all friendly walls +4 HP and Your Hero +5 HP on launch.",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M9 6h6M8 10h4M12 14h4M9 18h6"/></svg>`
+  },
+  CGE: {
+    id: "CGE", faction: "clans", color: "G", tier: "elite", w: 1, h: 2,
+    name: "War-Hound Pack", baseDmg: 17, charge: 2, wallHp: WALL_BASE_HP,
+    trait: "wall_leap", traitLabel: "Swift Pounce",
+    traitDesc: "Blazing 2T charge; leaps cleanly over intact enemy walls to strike units or Hero behind.",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15l3-6 4 2 4-5 4 4-2 6-5 2-4-2-4-1z"/><path d="M14 9h1"/></svg>`
+  },
+
+  // ==========================================================================
+  // Highland Clans Faction (Warchief Cormac) — Champion 2x2 Units
+  // ==========================================================================
+  CRC: {
+    id: "CRC", faction: "clans", color: "R", tier: "champion", w: 2, h: 2,
+    name: "Fomorian Giant", baseDmg: 62, charge: 5, wallHp: WALL_BASE_HP,
+    trait: "earthshaker", traitLabel: "Earthshaker",
+    traitDesc: "Colossal twin-lane smash (31/lane), 1.5× vs walls, +5 splash DMG across the frontmost occupied enemy row.",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><circle cx="12" cy="8" r="1.2" fill="currentColor"/><path d="M5 20l4-6h6l4 6"/><path d="M6 12l-3-4M18 12l3-4"/></svg>`
+  },
+  CBC: {
+    id: "CBC", faction: "clans", color: "B", tier: "champion", w: 2, h: 2,
+    name: "Morrígan's Great Raven", baseDmg: 50, charge: 5, wallHp: WALL_BASE_HP,
+    trait: "raven_omen", traitLabel: "Omen of Dread",
+    traitDesc: "True Indirect twin-lane strike (25/lane) + delays ALL enemy charging formations by +1⏳.",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8c4-3 7 0 10 3 3-3 6-6 10-3-2 4-5 6-10 8-5-2-8-4-10-8z"/><path d="M10 16l2 5 2-5"/></svg>`
+  },
+  CGC: {
+    id: "CGC", faction: "clans", color: "G", tier: "champion", w: 2, h: 2,
+    name: "Wicker Colossus", baseDmg: 52, charge: 5, wallHp: WALL_BASE_HP,
+    trait: "rootwall", traitLabel: "Living Cairn",
+    traitDesc: "Twin-lane smash (26/lane) + fortifies all friendly walls by +6 HP.",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3l2 4-3 2M17 3l-2 4 3 2"/><path d="M8 9h8l-1 11H9L8 9z"/><circle cx="12" cy="14" r="1.5"/></svg>`
+  },
+
+  // ==========================================================================
   // Static Puzzle Enemies
   // ==========================================================================
   E: {
@@ -245,6 +320,18 @@ export const FACTIONS = freezeRegistry({
       elites: { R: "NRE", B: "NBE", G: "NGE" },
       champions: { R: "NRC", B: "NBC", G: "NGC" }
     }
+  },
+  clans: {
+    id: "clans",
+    name: "Highland Clans",
+    defaultCommander: "cormac",
+    core: ["CR", "CB", "CG"],
+    elitesByColor: { R: ["CRE"], B: ["CBE"], G: ["CGE"] },
+    championsByColor: { R: ["CRC"], B: ["CBC"], G: ["CGC"] },
+    defaultLoadout: {
+      elites: { R: "CRE", B: "CBE", G: "CGE" },
+      champions: { R: "CRC", B: "CBC", G: "CGC" }
+    }
   }
 });
 
@@ -272,6 +359,18 @@ export const COMMANDERS = freezeRegistry({
     wallTraitLabel: "Soul Siphon",
     wallTraitDesc: "In Battle Mode, whenever one of Malakor's walls is destroyed, he siphons +4 MP.",
     bio: "Austere necromantic sovereign of the North Shadow Dominion. Bleeds foes dry with hex delays, mana drain, and obsidian ramparts that fuel his spells when broken."
+  },
+  cormac: {
+    id: "cormac",
+    name: "Warchief Cormac",
+    title: "Warchief of the Red Branch",
+    faction: "clans",
+    defaultSpellId: "rally",
+    wallName: "Ogham Cairn",
+    wallTrait: "regrowth",
+    wallTraitLabel: "Cairn Regrowth",
+    wallTraitDesc: "In Battle Mode, damaged Ogham Cairn walls regenerate +2 HP at the start of each turn.",
+    bio: "Scarred Celtic-Norse veteran of the Highland Clans. Breaks foes through regenerating cairn walls, blood-fury berserkers, and mythic highland beasts."
   }
 });
 
