@@ -1,22 +1,24 @@
+export const WALL_BASE_HP = 12;
+
 export const UNIT_TYPES = {
   // Core 1x1 Units
   R: {
     id: "R", color: "R", tier: "core", w: 1, h: 1,
-    name: "Crimson Guard", baseDmg: 12, charge: 1, wallHp: 14,
+    name: "Crimson Guard", baseDmg: 12, charge: 1, wallHp: WALL_BASE_HP,
     trait: "heavy", traitLabel: "Heavy",
-    traitDesc: "High damage (12) and sturdy 14 HP walls.",
+    traitDesc: "High base damage (12 DMG).",
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 17.5L3 6V3h3l11.5 11.5"/><path d="M13 19l6-6"/><path d="M16 16l4 4"/><path d="M19 21l2-2"/></svg>`
   },
   B: {
     id: "B", color: "B", tier: "core", w: 1, h: 1,
-    name: "Cobalt Archer", baseDmg: 9, charge: 1, wallHp: 10,
+    name: "Cobalt Archer", baseDmg: 9, charge: 1, wallHp: WALL_BASE_HP,
     trait: "indirect", traitLabel: "Indirect",
     traitDesc: "Volleys arc over enemy walls.",
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19L19 5"/><path d="M15 5h4v4"/><path d="M5 9c4 0 10 6 10 10"/></svg>`
   },
   G: {
     id: "G", color: "G", tier: "core", w: 1, h: 1,
-    name: "Emerald Lancer", baseDmg: 10, charge: 1, wallHp: 10,
+    name: "Emerald Lancer", baseDmg: 10, charge: 1, wallHp: WALL_BASE_HP,
     trait: "link_mastery", traitLabel: "Link Mastery",
     traitDesc: "+5 DMG per same-color link instead of +3.",
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M8 7l4-4 4 4"/><path d="M7 14h10"/></svg>`
@@ -87,6 +89,10 @@ export const UNIT_TYPES = {
 };
 
 export const WALL_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 12h18M9 5v7M15 12v7"/></svg>`;
+
+export const WALL_TIER2_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h3v2h3V7h3v2h3V7h3v2h3v10H3V7z"/><path d="M3 14h18M9 9v5M15 9v5M6 14v5M12 14v5M18 14v5"/></svg>`;
+
+export const WALL_TIER3_SVG = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h4v4h10V4h4v16H3V4z"/><path d="M3 10h18"/><path d="M9 20v-5a3 3 0 0 1 6 0v5"/><path d="M12 12v8"/></svg>`;
 
 export const ARTIFACTS = {
   none: {

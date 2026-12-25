@@ -1,4 +1,4 @@
-import { UNIT_TYPES, ARTIFACTS, HERO_SPELLS } from "./units.js";
+import { UNIT_TYPES, WALL_BASE_HP, ARTIFACTS, HERO_SPELLS } from "./units.js";
 
 export const COLS = 8;
 export const ROWS = 6;
@@ -323,8 +323,12 @@ function applyEnemyDamage(enemyGrid, r, c, dmg, { battleMode = false } = {}) {
     else enemyGrid[r][c] = null;
     return { dealt, killed: true, target, shatteredIdle: false };
   }
-  if (target.uid) setEnemyUnitFields(enemyGrid, target.uid, { hp: newHp });
-  else target.hp = newHp;
+  const patch = { hp: newHp };
+  if (target.state === "wall") {
+    patch.wallTier = computeWallTier(newHp, target.wallBaseHp || WALL_BASE_HP);
+  }
+  if (target.uid) setEnemyUnitFields(enemyGrid, target.uid, patch);
+  else Object.assign(target, patch);
   return { dealt, killed: false, target, shatteredIdle: false };
 }
 
@@ -422,6 +426,7 @@ export function compactPlayerGrid(grid) {
         hp: cell.hp,
         maxHp: cell.maxHp,
         wallTier: cell.wallTier,
+        wallBaseHp: cell.wallBaseHp,
         formationId: cell.formationId,
         isHead: cell.isHead,
         fusionCount: cell.fusionCount,
@@ -473,6 +478,17 @@ export function recalcDamage(state) {
   }
 }
 
+export function computeWallTier(hp, baseHp = WALL_BASE_HP) {
+  const base = Math.max(1, baseHp || WALL_BASE_HP);
+  let tier = 1;
+  let cap = base;
+  while (hp > cap && tier < 5) {
+    tier++;
+    cap *= 2;
+  }
+  return tier;
+}
+
 function checkWallFusion(state, steps) {
   for (let c = 0; c < COLS; c++) {
     for (let r = 0; r < ROWS - 1; r++) {
@@ -480,18 +496,25 @@ function checkWallFusion(state, steps) {
       const rear = state.player[r + 1][c];
       if (!front || !rear) continue;
       if (front.state !== "wall" || rear.state !== "wall") continue;
-      if (front.color !== rear.color) continue;
+      const frontTier = front.wallTier || computeWallTier(front.hp || WALL_BASE_HP, front.wallBaseHp || WALL_BASE_HP);
+      const rearTier = rear.wallTier || computeWallTier(rear.hp || WALL_BASE_HP, rear.wallBaseHp || WALL_BASE_HP);
+      // Standardized walls fuse in a cascading manner whenever stacked walls share the same tier
+      if (frontTier !== rearTier) continue;
 
-      const frontMax = front.maxHp ?? front.hp ?? 10;
-      const rearMax = rear.maxHp ?? rear.hp ?? 10;
+      const baseHp = Math.min(front.wallBaseHp || WALL_BASE_HP, rear.wallBaseHp || WALL_BASE_HP);
+      const frontMax = front.maxHp ?? front.hp ?? baseHp;
+      const rearMax = rear.maxHp ?? rear.hp ?? baseHp;
       front.hp = (front.hp || 0) + (rear.hp || 0);
-      front.maxHp = frontMax + rearMax;
-      front.wallTier = Math.min(3, (front.wallTier || 1) + (rear.wallTier || 1));
+      front.maxHp = Math.max(front.hp, frontMax + rearMax);
+      front.wallBaseHp = baseHp;
+      front.wallTier = computeWallTier(front.hp, baseHp);
       state.player[r + 1][c] = null;
 
       compactPlayerGrid(state.player);
       addPlayerMp(state, 10);
-      const tierLabel = front.wallTier === 3 ? "III" : "II";
+      const roman = ["I", "II", "III", "IV", "V"];
+      const tierLabel = roman[Math.min(roman.length - 1, (front.wallTier || 1) - 1)];
+      const upgraded = front.wallTier > frontTier;
       steps.push({
         type: "wall_fuse",
         r,
@@ -499,8 +522,11 @@ function checkWallFusion(state, steps) {
         color: front.color,
         hp: front.hp,
         wallTier: front.wallTier,
+        upgraded,
         snapshot: cloneState(state),
-        text: `Wall Upgraded to Tier ${tierLabel} (${front.hp} HP) in Col ${c + 1}!`
+        text: upgraded
+          ? `Wall Upgraded to Tier ${tierLabel} (${front.hp} HP) in Col ${c + 1}!`
+          : `Walls merged into ${front.hp} HP (Tier ${tierLabel}) in Col ${c + 1}!`
       });
       return true;
     }
@@ -774,11 +800,10 @@ export function resolveBoard(state, actionType) {
         });
       }
 
-      // 4. Convert Horizontal Walls (preserving overlapping Core Attack tiles by spawning
-      //    the shared column's wall segment into an open slot in that column!)
+      // 4. Convert Horizontal Walls (standardized base HP across all Core units)
       const leafBonus = (state.mode === "battle" && state.artifact === "leaf_plate") ? 4 : 0;
       for (const wall of detectedWalls) {
-        const wallHp = UNIT_TYPES[wall.typeId].wallHp + leafBonus;
+        const wallHp = WALL_BASE_HP + leafBonus;
         const len = wall.endCol - wall.startCol;
         for (let k = wall.startCol; k < wall.endCol; k++) {
           const key = coordKey(wall.r, k);
@@ -790,6 +815,7 @@ export function resolveBoard(state, actionType) {
               tile.state = "wall";
               tile.hp = wallHp;
               tile.maxHp = wallHp;
+              tile.wallBaseHp = wallHp;
               tile.wallTier = 1;
               claimedByWall.add(key);
             }
@@ -799,7 +825,7 @@ export function resolveBoard(state, actionType) {
         pendingEvents.unshift({
           type: "wall",
           color: wall.color,
-          text: `Wall formed (${len} ${UNIT_TYPES[wall.typeId].name}s, ${wallHp} HP each)!`
+          text: `Wall formed (${len} segment${len === 1 ? "" : "s"}, ${wallHp} HP each)!`
         });
       }
 
@@ -825,6 +851,7 @@ export function resolveBoard(state, actionType) {
             state: "wall",
             hp: ew.wallHp,
             maxHp: ew.wallHp,
+            wallBaseHp: ew.wallHp,
             wallTier: 1
           });
         }
@@ -1090,15 +1117,9 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
             continue;
           }
 
-          // AI Blue Wall Ward (-2 incoming strike DMG, min 1)
-          let incomingDmg = remainingDmg;
-          if (state.mode === "battle" && enemy.state === "wall" && enemy.color === "B" && incomingDmg > 1) {
-            incomingDmg -= Math.min(2, incomingDmg - 1);
-          }
-
-          const { dealt, killed } = applyEnemyDamage(state.enemy, er, lane, incomingDmg, { battleMode: state.mode === "battle" });
+          const { dealt, killed } = applyEnemyDamage(state.enemy, er, lane, remainingDmg, { battleMode: state.mode === "battle" });
           totalDmgDealt += dealt;
-          remainingDmg = Math.max(0, incomingDmg - dealt);
+          remainingDmg = Math.max(0, remainingDmg - dealt);
 
           if (!killed && isArcaneSnipe && !targetIsWall) {
             if (enemy.timer != null) {
@@ -1198,44 +1219,23 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null, opts = {}) 
     if (target.state === "wall") {
       if (isIndirect) continue;
 
-      // Blue Wall perk (Ward): reduces incoming strike damage by 2 (min 1) & grants +6 Hero MP
-      let incoming = rem;
-      if (state.mode === "battle" && target.color === "B") {
-        if (incoming > 1) {
-          const reduced = Math.min(2, incoming - 1);
-          incoming -= reduced;
-          wardReduced += reduced;
-        }
-        mpGained += addPlayerMp(state, 6);
-      }
-
       if (isShieldbreaker) {
-        const boosted = Math.floor(incoming * 1.5);
+        const boosted = Math.floor(rem * 1.5);
         if (boosted >= target.hp) {
           const cost = Math.ceil(target.hp / 1.5);
           state.player[pr][col] = null;
-          rem = Math.max(0, incoming - cost);
+          rem = Math.max(0, rem - cost);
         } else {
           target.hp -= boosted;
+          target.wallTier = computeWallTier(target.hp, target.wallBaseHp || WALL_BASE_HP);
           rem = 0;
         }
       } else {
-        const dealt = Math.min(target.hp, incoming);
+        const dealt = Math.min(target.hp, rem);
         target.hp -= dealt;
-        rem = Math.max(0, incoming - dealt);
+        rem = Math.max(0, rem - dealt);
         if (target.hp <= 0) state.player[pr][col] = null;
-      }
-
-      // Red Wall perk (Thorns): retaliates 3 DMG back to the attacking enemy (or Enemy Hero in Skirmish)
-      if (state.mode === "battle" && target.color === "R") {
-        if (attackerPos && state.enemy[attackerPos.r]?.[attackerPos.c]) {
-          const { dealt: refl } = applyEnemyDamage(state.enemy, attackerPos.r, attackerPos.c, 3, { battleMode: true });
-          thornsDealt += refl;
-        } else if (state.aiEnabled) {
-          const refl = Math.min(3, state.enemyHp ?? 50);
-          state.enemyHp = Math.max(0, (state.enemyHp ?? 50) - refl);
-          thornsDealt += refl;
-        }
+        else target.wallTier = computeWallTier(target.hp, target.wallBaseHp || WALL_BASE_HP);
       }
       continue;
     }
@@ -1388,6 +1388,7 @@ function resolveAiVolleys(state, steps) {
             if (pTarget.state === "wall") {
               pTarget.hp -= 4;
               if (pTarget.hp <= 0) state.player[frontPRow][pc] = null;
+              else pTarget.wallTier = computeWallTier(pTarget.hp, pTarget.wallBaseHp || WALL_BASE_HP);
             } else if (pTarget.state === "attack") {
               const fid = pTarget.formationId;
               const cur = pTarget.dmg || 1;
@@ -1552,15 +1553,6 @@ export function endTurn(state, { runAiTurn = null } = {}) {
 
     const aiClean = flipGridRows(state.enemy);
     compactPlayerGrid(aiClean);
-    for (let r = 0; r < ROWS; r++) {
-      for (let c = 0; c < COLS; c++) {
-        const w = aiClean[r][c];
-        if (w && w.state === "wall" && w.color === "G") {
-          const cap = w.maxHp ?? Math.max(w.hp || 10, UNIT_TYPES.G.wallHp);
-          if ((w.hp || 0) < cap) w.hp = Math.min(cap, (w.hp || 0) + 2);
-        }
-      }
-    }
     state.enemy = flipGridRows(aiClean);
 
     if (typeof runAiTurn === "function") {
@@ -1664,32 +1656,17 @@ export function endTurn(state, { runAiTurn = null } = {}) {
     }
   }
 
-  // 3. Green Wall perk (Regenerate +2 HP up to maxHp), compact gaps, advance turn, refill moves
-  const regenCells = [];
-  for (let r = 0; r < ROWS; r++) {
-    for (let c = 0; c < COLS; c++) {
-      const w = state.player[r][c];
-      if (w && w.state === "wall" && w.color === "G") {
-        const cap = w.maxHp ?? Math.max(w.hp || 10, UNIT_TYPES.G.wallHp);
-        if ((w.hp || 0) < cap) {
-          w.hp = Math.min(cap, (w.hp || 0) + 2);
-          regenCells.push({ r, c });
-        }
-      }
-    }
-  }
-
+  // 3. Compact gaps, advance turn, and refill moves
   compactPlayerGrid(state.player);
   recalcDamage(state);
   state.turn = (state.turn || 1) + 1;
   state.moves = state.movesPerTurn || 3;
   state.freeReinforceUsed = false;
-  const regenNote = regenCells.length ? ` (Green Walls regenerated +2 HP)` : "";
   steps.push({
     type: "turn",
-    regenCells,
+    regenCells: [],
     snapshot: cloneState(state),
-    text: `Turn ${state.turn} begins! ${state.moves} moves ready.${regenNote}`
+    text: `Turn ${state.turn} begins! ${state.moves} moves ready.`
   });
 
   return steps;

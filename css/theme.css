@@ -740,20 +740,14 @@ body[data-style="pixel"] .unit.has-art.is-fused {
   box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.45);
 }
 
+.unit.is-wall:not(.enemy-wall):not(.has-art) {
+  background: linear-gradient(145deg, #8b7b6b, #5e5145);
+  border-color: #2f261e;
+}
+
 .unit.is-wall-fused {
   outline: 2px solid #ffe08a;
   box-shadow: inset 0 0 0 2px rgba(255, 238, 170, 0.7), 0 0 10px rgba(229, 154, 36, 0.55);
-}
-
-.badge-wall-tier {
-  top: -5px;
-  left: -4px;
-  bottom: auto;
-  right: auto;
-  background: #3d2c12;
-  color: #ffe394;
-  border-color: #ffd56b;
-  font-size: 0.62rem;
 }
 
 .unit.enemy-wall {
@@ -822,6 +816,17 @@ body[data-style="pixel"] .unit.has-art.is-fused {
   background: var(--accent-crimson);
   color: #fff;
   border-color: #241d17;
+}
+
+.badge.badge-wall-tier {
+  top: -5px;
+  left: -4px;
+  bottom: auto;
+  right: auto;
+  background: #3d2c12;
+  color: #ffe394;
+  border-color: #ffd56b;
+  font-size: 0.62rem;
 }
 
 /* Right Panel: Log & Rules */

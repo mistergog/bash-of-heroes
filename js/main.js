@@ -1,4 +1,4 @@
-import { UNIT_TYPES, WALL_SVG, ARTIFACTS, HERO_SPELLS } from "./units.js";
+import { UNIT_TYPES, WALL_SVG, WALL_TIER2_SVG, WALL_TIER3_SVG, ARTIFACTS, HERO_SPELLS } from "./units.js";
 import {
   COLS, ROWS, createEmptyGrid, cloneState, normalizeState, setBattleArtifact, setHeroSpell,
   placePlayerUnit, placeEnemyUnit, removeUnitByUid, resolveBoard,
@@ -30,15 +30,21 @@ const ART_FILES = {
   EE: "enemy_ee.webp",
   EC: "enemy_ec.webp",
   EW: "enemy_w.webp",
-  WALL: "wall_w.webp"
+  WALL: "wall_w.webp",
+  WALL2: "wall_w2.webp",
+  WALL3: "wall_w3.webp"
 };
 
 function getArtSrc(style, unit, isEnemy = false) {
   if (style === "classic") return null;
   let key;
   if (isEnemy && !unit.state && (unit.isWall || unit.typeId === "EW")) key = "EW";
-  else if (unit.state === "wall") key = "WALL";
-  else key = unit.typeId || unit.color;
+  else if (unit.state === "wall") {
+    const tier = unit.wallTier || 1;
+    key = tier >= 3 ? "WALL3" : tier === 2 ? "WALL2" : "WALL";
+  } else {
+    key = unit.typeId || unit.color;
+  }
   const file = ART_FILES[key];
   return file ? `assets/art/${style}/${file}` : null;
 }
@@ -780,6 +786,11 @@ function render(snapshot = state) {
   $("formations-summary").textContent = `${formations} Formation${formations === 1 ? "" : "s"} (${totalDmg} DMG)`;
 }
 
+function wallTierLabel(tier) {
+  const roman = ["I", "II", "III", "IV", "V"];
+  return roman[Math.min(roman.length - 1, Math.max(0, (tier || 1) - 1))];
+}
+
 function getUnitTooltip(u, isEnemy, levelMode = "puzzle") {
   if (isEnemy && !u.state) {
     if (u.isWall) return `Enemy Wall (${u.hp} HP) — Blocks direct shots; bypassed by Indirect.`;
@@ -792,14 +803,9 @@ function getUnitTooltip(u, isEnemy, levelMode = "puzzle") {
   if (!def) return "";
   const prefix = isEnemy ? "AI " : "";
   if (u.state === "wall") {
-    const tierStr = (u.wallTier || 1) > 1 ? ` Tier ${u.wallTier === 3 ? "III" : "II"}` : "";
-    const perk = u.color === "R"
-      ? "Thorns: retaliates 3 DMG when hit"
-      : u.color === "G"
-        ? "Regenerate: +2 HP/turn"
-        : "Ward: -2 ATK & +6 Hero MP when hit";
+    const tierStr = (u.wallTier || 1) > 1 ? ` Tier ${wallTierLabel(u.wallTier)}` : "";
     const dismissHint = isEnemy ? "" : " (Right-click/Dismiss to remove)";
-    return `${prefix}${def.name}${tierStr} Wall (${u.hp} HP) — ${perk}${dismissHint}`;
+    return `${prefix}Wall${tierStr} (${u.hp} HP) — Blocks incoming attacks; fuses with adjacent same-tier walls${dismissHint}`;
   }
   const traitStr = def.traitLabel ? ` — ${def.traitLabel}: ${def.traitDesc}` : "";
   if (levelMode === "battle" && u.state === "attack" && u.fullDmg && u.dmg < u.fullDmg) {
@@ -843,9 +849,11 @@ function renderGrid(container, grid, isEnemy, levelMode = "puzzle") {
         if (u.state === "attack" && (u.fusionCount || 1) > 1) div.classList.add("is-fused");
         if (!isEnemy && selectedUid && u.uid === selectedUid) div.classList.add("selected");
 
-        const fallbackSvg = (u.state === "wall" || (isEnemy && u.isWall))
-          ? WALL_SVG
-          : (UNIT_TYPES[u.typeId || u.color] || UNIT_TYPES.E).svg;
+        const fallbackSvg = (u.state === "wall")
+          ? ((u.wallTier || 1) >= 3 ? WALL_TIER3_SVG : (u.wallTier || 1) === 2 ? WALL_TIER2_SVG : WALL_SVG)
+          : (isEnemy && u.isWall)
+            ? WALL_SVG
+            : (UNIT_TYPES[u.typeId || u.color] || UNIT_TYPES.E).svg;
         const artSrc = getArtSrc(artStyle, u, isEnemy);
 
         if (artSrc) {
@@ -900,7 +908,7 @@ function renderGrid(container, grid, isEnemy, levelMode = "puzzle") {
           if (u.state === "wall" && (u.wallTier || 1) > 1) {
             const wt = document.createElement("span");
             wt.className = "badge badge-wall-tier";
-            wt.textContent = u.wallTier === 3 ? "III" : "II";
+            wt.textContent = wallTierLabel(u.wallTier);
             div.appendChild(wt);
           }
         } else if (u.state === "attack" && u.isHead) {
@@ -1523,17 +1531,28 @@ async function playSteps(steps, preSnapshot, kind = "board") {
       await delay(170, myRunId);
       if (myRunId !== animRunId) return;
 
+      const getEnemyEffectiveHp = (e) => {
+        if (!e) return 0;
+        if (e.state === "attack") return e.dmg ?? 1;
+        if (e.hp != null) return e.hp;
+        return e.state === "idle" ? 4 : 9;
+      };
+
       let anyHit = false;
       for (let er = 0; er < ROWS; er++) {
         for (let ec = 0; ec < COLS; ec++) {
           const beforeEnemy = prev.enemy[er][ec];
           const afterEnemy = step.snapshot.enemy[er][ec];
-          if (beforeEnemy && beforeEnemy.isAnchor !== false && (!afterEnemy || afterEnemy.hp < beforeEnemy.hp)) {
+          const beforeVal = getEnemyEffectiveHp(beforeEnemy);
+          const afterVal = getEnemyEffectiveHp(afterEnemy);
+          if (beforeEnemy && beforeEnemy.isAnchor !== false && (!afterEnemy || afterVal < beforeVal)) {
             anyHit = true;
-            const dealt = beforeEnemy.hp - (afterEnemy ? afterEnemy.hp : 0);
+            const dealt = Math.max(1, beforeVal - afterVal);
             const cell = getCellEl($("enemy-grid"), er, ec);
             cell?.querySelector(".unit")?.classList.add("anim-hit");
-            spawnCallout($("enemy-grid"), er, ec, `-${dealt}`, "dmg");
+            const isShatteredAiBoss = !afterEnemy && beforeEnemy.state === "idle"
+              && (beforeEnemy.tier === "elite" || beforeEnemy.tier === "champion");
+            spawnCallout($("enemy-grid"), er, ec, isShatteredAiBoss ? "SHATTERED!" : `-${dealt}`, "dmg");
           }
         }
       }
@@ -1755,7 +1774,8 @@ async function playSteps(steps, preSnapshot, kind = "board") {
         triggerClassPulse(wallEl, "vfx-wall-glow", 360);
         triggerClassPulse(wallEl.querySelector(".badge"), "anim-badge-bulge", 240);
       }
-      spawnCallout($("player-grid"), step.r, step.c, `WALL ${step.wallTier === 3 ? "III" : "II"}!`, "blue");
+      const fuseLabel = step.upgraded === false ? `WALL ${step.hp}!` : `WALL ${wallTierLabel(step.wallTier)}!`;
+      spawnCallout($("player-grid"), step.r, step.c, fuseLabel, "blue");
       setToast(step.text);
       logEvent(step.text);
       await delay(300, myRunId);
