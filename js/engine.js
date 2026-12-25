@@ -398,6 +398,23 @@ export function addEnemyMp(state, baseAmount) {
   return state.enemyMp - before;
 }
 
+/**
+ * Commander Wall Trait: Arch-Sovereign Malakor's Soul Siphon (Battle Mode only).
+ * Whenever a faction wall segment is destroyed, that commander siphons +4 MP.
+ */
+function triggerWallBrokenTrait(state, ownerSide, brokenCount) {
+  if (!state || state.mode !== "battle" || brokenCount <= 0) return { mpGained: 0, label: "" };
+  const cmd = ownerSide === "enemy"
+    ? getCommander(state.enemyCommander, state.enemyFaction)
+    : getCommander(state.playerCommander, state.playerFaction);
+  if (cmd.wallTrait !== "soul_siphon") return { mpGained: 0, label: "" };
+  const baseMp = brokenCount * 4;
+  const mpGained = ownerSide === "enemy"
+    ? addEnemyMp(state, baseMp)
+    : addPlayerMp(state, baseMp);
+  return { mpGained, label: cmd.wallTraitLabel || "Soul Siphon" };
+}
+
 function countColorFormations(grid, color) {
   let count = 0;
   for (let r = 0; r < ROWS; r++) {
@@ -1454,6 +1471,7 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
       const heroShieldedCols = [];
       const snipedCells = [];
       const impactCells = [];
+      let enemyWallsBroken = 0;
 
       lanes.forEach((lane, idx) => {
         let remainingDmg = lanes.length === 2
@@ -1527,7 +1545,8 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
               const cost = Math.ceil(enemy.hp / 1.5);
               totalDmgDealt += enemy.hp;
               wallDmgDealt += enemy.hp;
-              applyEnemyDamage(state.enemy, er, lane, enemy.hp, { battleMode: state.mode === "battle" });
+              const sbRes = applyEnemyDamage(state.enemy, er, lane, enemy.hp, { battleMode: state.mode === "battle" });
+              if (sbRes.killed && enemy.state === "wall") enemyWallsBroken++;
               remainingDmg = Math.max(0, remainingDmg - cost);
             } else {
               totalDmgDealt += boosted;
@@ -1540,7 +1559,10 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
 
           const { dealt, killed, shatteredIdle } = applyEnemyDamage(state.enemy, er, lane, remainingDmg, { battleMode: state.mode === "battle" });
           totalDmgDealt += dealt;
-          if (targetIsWall) wallDmgDealt += dealt;
+          if (targetIsWall) {
+            wallDmgDealt += dealt;
+            if (killed && enemy.state === "wall") enemyWallsBroken++;
+          }
           remainingDmg = Math.max(0, remainingDmg - dealt);
           if (shatteredIdle && trait === "soul_devour") {
             devouredCount++;
@@ -1591,6 +1613,10 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
       }
       if (state.aiEnabled && enemyComebackMp > 0) {
         traitNotes.push(`AI +${enemyComebackMp} MP`);
+      }
+      if (enemyWallsBroken > 0) {
+        const siphon = triggerWallBrokenTrait(state, "enemy", enemyWallsBroken);
+        if (siphon.mpGained > 0) traitNotes.push(`AI ${siphon.label} +${siphon.mpGained} MP`);
       }
 
       if (state.mode === "battle" && trait === "mana_siphon" && totalDmgDealt > 0) {
@@ -1732,6 +1758,7 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null, opts = {}) 
       if (skipWalls) continue;
       impactCells.push({ r: pr, c: col });
 
+      let brokenPlayerWall = false;
       if (isShieldbreaker) {
         const boosted = Math.floor(rem * 1.5);
         if (boosted >= target.hp) {
@@ -1739,6 +1766,7 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null, opts = {}) 
           totalDmgDealt += target.hp;
           wallDmgDealt += target.hp;
           state.player[pr][col] = null;
+          brokenPlayerWall = true;
           rem = Math.max(0, rem - cost);
         } else {
           totalDmgDealt += boosted;
@@ -1753,9 +1781,14 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null, opts = {}) 
         wallDmgDealt += dealt;
         target.hp -= dealt;
         rem = Math.max(0, rem - dealt);
-        if (target.hp <= 0) state.player[pr][col] = null;
-        else target.wallTier = computeWallTier(target.hp, target.wallBaseHp || WALL_BASE_HP);
+        if (target.hp <= 0) {
+          state.player[pr][col] = null;
+          brokenPlayerWall = true;
+        } else {
+          target.wallTier = computeWallTier(target.hp, target.wallBaseHp || WALL_BASE_HP);
+        }
       }
+      if (brokenPlayerWall) triggerWallBrokenTrait(state, "player", 1);
       continue;
     }
 
@@ -2853,16 +2886,20 @@ export function castHeroSpell(state, targetCol = null) {
   } else if (spellId === "shatter") {
     const shatteredCells = [];
     const behindCoords = [];
+    let brokenAiWalls = 0;
     for (let er = ROWS - 1; er >= 0; er--) {
       for (let ec = 0; ec < COLS; ec++) {
         const cell = state.enemy[er][ec];
         if (cell && (cell.isWall || cell.state === "wall")) {
+          if (cell.state === "wall") brokenAiWalls++;
           shatteredCells.push({ r: er, c: ec });
           state.enemy[er][ec] = null;
           if (er - 1 >= 0) behindCoords.push({ r: er - 1, c: ec });
         }
       }
     }
+    const siphon = triggerWallBrokenTrait(state, "enemy", brokenAiWalls);
+    const siphonNote = siphon.mpGained > 0 ? ` [AI ${siphon.label} +${siphon.mpGained} MP]` : "";
     const impactCells = [];
     const hitUids = new Set();
     for (const pos of behindCoords) {
@@ -2882,7 +2919,7 @@ export function castHeroSpell(state, targetCol = null) {
       impactCells,
       snapshot: cloneState(state),
       text: shatteredCells.length
-        ? `⚡ Wallbreaker shatters ${shatteredCells.length} wall${shatteredCells.length === 1 ? "" : "s"}${impactCells.length ? ` and blasts ${impactCells.length} unit${impactCells.length === 1 ? "" : "s"} behind for 4 DMG` : ""}!`
+        ? `⚡ Wallbreaker shatters ${shatteredCells.length} wall${shatteredCells.length === 1 ? "" : "s"}${impactCells.length ? ` and blasts ${impactCells.length} unit${impactCells.length === 1 ? "" : "s"} behind for 4 DMG` : ""}!${siphonNote}`
         : "⚡ Wallbreaker shakes the enemy line (no enemy walls stood)."
     });
   } else if (spellId === "chrono") {

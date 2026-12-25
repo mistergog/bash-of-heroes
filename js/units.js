@@ -237,13 +237,13 @@ export const FACTIONS = freezeRegistry({
   north: {
     id: "north",
     name: "Shadow Dominion (North)",
-    defaultCommander: "shadow_sovereign",
+    defaultCommander: "malakor",
     core: ["NR", "NB", "NG"],
     elitesByColor: { R: ["NRE"], B: ["NBE"], G: ["NGE"] },
     championsByColor: { R: ["NRC"], B: ["NBC"], G: ["NGC"] },
     defaultLoadout: {
       elites: { R: "NRE", B: "NBE", G: "NGE" },
-      champions: { R: ["NRC"], B: ["NBC"], G: ["NGC"] }
+      champions: { R: "NRC", B: "NBC", G: "NGC" }
     }
   }
 });
@@ -261,23 +261,24 @@ export const COMMANDERS = freezeRegistry({
     wallTraitDesc: "In Battle Mode, upgrading a wall to Tier II+ grants +2 HP to orthogonally adjacent friendly walls.",
     bio: "Veteran commander of the South Vanguard. Holds the line with layered Sunshield fortifications and disciplined counter-strikes."
   },
-  shadow_sovereign: {
-    id: "shadow_sovereign",
-    name: "Shadow Dominion",
-    title: "Lord of the Ash Wastes",
+  malakor: {
+    id: "malakor",
+    name: "Arch-Sovereign Malakor",
+    title: "Sovereign of the Ash Crown",
     faction: "north",
     defaultSpellId: "smite",
-    wallName: "Dominion Barricade",
-    wallTrait: "none",
-    wallTraitLabel: "",
-    wallTraitDesc: "Standard 12 HP barricades.",
-    bio: "Commander of the North Shadow Dominion."
+    wallName: "Obsidian Rampart",
+    wallTrait: "soul_siphon",
+    wallTraitLabel: "Soul Siphon",
+    wallTraitDesc: "In Battle Mode, whenever one of Malakor's walls is destroyed, he siphons +4 MP.",
+    bio: "Austere necromantic sovereign of the North Shadow Dominion. Bleeds foes dry with hex delays, mana drain, and obsidian ramparts that fuel his spells when broken."
   }
 });
 
 export function getCommander(commanderId, factionId = "south") {
-  if (typeof commanderId === "string" && Object.prototype.hasOwnProperty.call(COMMANDERS, commanderId)) {
-    return COMMANDERS[commanderId];
+  const normalizedId = commanderId === "shadow_sovereign" ? "malakor" : commanderId;
+  if (typeof normalizedId === "string" && Object.prototype.hasOwnProperty.call(COMMANDERS, normalizedId)) {
+    return COMMANDERS[normalizedId];
   }
   const fac = (typeof factionId === "string" && Object.prototype.hasOwnProperty.call(FACTIONS, factionId))
     ? FACTIONS[factionId]

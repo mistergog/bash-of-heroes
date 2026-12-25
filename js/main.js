@@ -57,6 +57,7 @@ const ART_FILES = {
   WALL: "wall_w.webp",
   WALL2: "wall_w2.webp",
   WALL3: "wall_w3.webp",
+  NWALL: "north_wall_w.webp",
   NWALL2: "north_wall_w2.webp",
   NWALL3: "north_wall_w3.webp"
 };
@@ -70,7 +71,7 @@ function getArtSrc(style, unit, isEnemy = false) {
   else if (unit.state === "wall") {
     const tier = unit.wallTier || 1;
     if (isEnemy) {
-      key = tier >= 3 ? "NWALL3" : tier === 2 ? "NWALL2" : "EW";
+      key = tier >= 3 ? "NWALL3" : tier === 2 ? "NWALL2" : "NWALL";
     } else {
       key = tier >= 3 ? "WALL3" : tier === 2 ? "WALL2" : "WALL";
     }
@@ -1114,9 +1115,14 @@ function render(snapshot = state) {
   $("enemy-reserves-card")?.classList.toggle("hidden", !isSkirmish);
 
   if ($("enemy-nameplate")) {
-    $("enemy-nameplate").textContent = isSkirmish
-      ? (snapshot.enemyFaction === "south" ? "North Vanguard" : "Shadow Dominion")
-      : "Enemy Garrison";
+    const eCmd = getCommander(snapshot.enemyCommander, snapshot.enemyFaction);
+    $("enemy-nameplate").textContent = isSkirmish ? eCmd.name : "Enemy Garrison";
+    const eWrap = $("enemy-portrait-wrap");
+    if (eWrap) {
+      eWrap.title = isSkirmish && eCmd.wallTraitLabel
+        ? `${eCmd.name} (${eCmd.title}) — ${eCmd.wallTraitLabel}: ${eCmd.wallTraitDesc}`
+        : eCmd.name;
+    }
   }
 
   // Tactile Bottom-Right Move Crest & Top-Baseline Enemy Turn Crest
@@ -1433,12 +1439,17 @@ function getUnitTooltip(u, isEnemy, levelMode = "puzzle") {
   if (u.state === "wall") {
     const tierStr = (u.wallTier || 1) > 1 ? ` Tier ${wallTierLabel(u.wallTier)}` : "";
     const dismissHint = isEnemy ? "" : " (Right-click/Dismiss to remove)";
-    const cmd = !isEnemy ? getCommander(state?.playerCommander, state?.playerFaction || "south") : null;
+    const cmd = isEnemy
+      ? getCommander(state?.enemyCommander, state?.enemyFaction || "north")
+      : getCommander(state?.playerCommander, state?.playerFaction || "south");
     const wallName = cmd ? cmd.wallName : `${prefix}Wall`;
-    const auraHint = (!isEnemy && levelMode === "battle" && cmd?.wallTrait === "fortify_aura")
-      ? ` · ${cmd.wallTraitLabel}: Tier II+ upgrades grant +2 HP to adjacent walls`
-      : "";
-    return `${wallName}${tierStr} (${u.hp} HP) — Blocks incoming attacks; fuses with adjacent same-tier walls${auraHint}${dismissHint}`;
+    let traitHint = "";
+    if (levelMode === "battle" && cmd?.wallTrait === "fortify_aura") {
+      traitHint = ` · ${cmd.wallTraitLabel}: Tier II+ upgrades grant +2 HP to adjacent walls`;
+    } else if (levelMode === "battle" && cmd?.wallTrait === "soul_siphon") {
+      traitHint = ` · ${cmd.wallTraitLabel}: Grants +4 MP when destroyed`;
+    }
+    return `${wallName}${tierStr} (${u.hp} HP) — Blocks incoming attacks; fuses with adjacent same-tier walls${traitHint}${dismissHint}`;
   }
   const traitStr = def.traitLabel ? ` — ${def.traitLabel}: ${def.traitDesc}` : "";
   if (levelMode === "battle" && u.state === "attack" && u.fullDmg && u.dmg < u.fullDmg) {
