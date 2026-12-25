@@ -597,6 +597,8 @@ let warRoomPreviewCmdId = null;
 let pvpHandoffOpen = false;
 let pvpPendingNextState = null;
 let pvpTurnHighlights = [];
+let outcomeOverlayDismissed = false;
+let lastOutcomeSubtitle = "";
 
 function isWarRoomEditable(snapshot = state) {
   return snapshot?.mode === "battle" && !snapshot.outcome && (snapshot.turn || 1) === 1 && history.length === 0;
@@ -1184,38 +1186,36 @@ function render(snapshot = state) {
   const spellSel = $("hero-spell-select");
   const spellDesc = $("hero-spell-desc");
   const castBtn = $("btn-cast-spell");
-  if (spellSection) {
-    spellSection.classList.toggle("hidden", !isBattle);
-    if (isBattle) {
-      const spellId = HERO_SPELLS[snapshot.heroSpellId] ? snapshot.heroSpellId : "smite";
-      const spell = HERO_SPELLS[spellId];
-      const mp = Math.max(0, snapshot.playerMp ?? 0);
-      const mpMax = Math.max(1, snapshot.playerMaxMp || 100);
-      const ready = canCastHeroSpell(snapshot);
-      if (!ready && isAimingSpell) isAimingSpell = false;
-      if (spellSel) {
-        spellSel.value = spellId;
-        spellSel.disabled = Boolean(snapshot.outcome) || (snapshot.turn || 1) > 1 || history.length > 0;
-      }
-      if (spellDesc) spellDesc.textContent = spell.desc;
-      if (castBtn) {
-        const mpPct = Math.round((mp / mpMax) * 100);
-        castBtn.disabled = !ready;
-        castBtn.classList.toggle("is-ready", ready && !isAimingSpell);
-        castBtn.classList.toggle("is-aiming", isAimingSpell);
-        castBtn.style.setProperty("--charge-pct", `${mpPct}%`);
-        castBtn.title = isAimingSpell
-          ? `Aiming ${spell.name} — click any enemy column (or click again to cancel)`
-          : `${spell.name} (${mp}/${mpMax} MP) — ${spell.desc}`;
-        const labelEl = $("spell-btn-label");
-        const nextLabel = isAimingSpell
-          ? "AIM"
-          : ready
-            ? "CAST!"
-            : `${mpPct}%`;
-        if (labelEl) labelEl.textContent = nextLabel;
-        else castBtn.textContent = nextLabel;
-      }
+  if (spellSection) spellSection.classList.toggle("hidden", !isBattle);
+  if (isBattle) {
+    const spellId = HERO_SPELLS[snapshot.heroSpellId] ? snapshot.heroSpellId : "smite";
+    const spell = HERO_SPELLS[spellId];
+    const mp = Math.max(0, snapshot.playerMp ?? 0);
+    const mpMax = Math.max(1, snapshot.playerMaxMp || 100);
+    const ready = canCastHeroSpell(snapshot);
+    if (!ready && isAimingSpell) isAimingSpell = false;
+    if (spellSel) {
+      spellSel.value = spellId;
+      spellSel.disabled = Boolean(snapshot.outcome) || (snapshot.turn || 1) > 1 || history.length > 0;
+    }
+    if (spellDesc) spellDesc.textContent = spell.desc;
+    if (castBtn) {
+      const mpPct = Math.round((mp / mpMax) * 100);
+      castBtn.disabled = !ready;
+      castBtn.classList.toggle("is-ready", ready && !isAimingSpell);
+      castBtn.classList.toggle("is-aiming", isAimingSpell);
+      castBtn.style.setProperty("--charge-pct", `${mpPct}%`);
+      castBtn.title = isAimingSpell
+        ? `Aiming ${spell.name} — click any enemy column (or click again to cancel)`
+        : `${spell.name} (${mp}/${mpMax} MP) — ${spell.desc}`;
+      const labelEl = $("spell-btn-label");
+      const nextLabel = isAimingSpell
+        ? "AIM"
+        : ready
+          ? "CAST!"
+          : `${mpPct}%`;
+      if (labelEl) labelEl.textContent = nextLabel;
+      else castBtn.textContent = nextLabel;
     }
   }
 
@@ -1319,9 +1319,9 @@ function render(snapshot = state) {
   const victoryBanner = $("victory-banner");
   const nextLevelBtn = $("btn-next-level");
   const victoryLabel = $("victory-label");
+  const hasNext = activeStarterIndex !== null && activeStarterIndex >= 0 && activeStarterIndex < STARTER_PUZZLES.length - 1;
   if (victoryBanner) {
     const isVictory = mode === "play" && snapshot.outcome === "victory";
-    const hasNext = activeStarterIndex !== null && activeStarterIndex >= 0 && activeStarterIndex < STARTER_PUZZLES.length - 1;
     victoryBanner.classList.toggle("hidden", !isVictory);
     if (nextLevelBtn) nextLevelBtn.classList.toggle("hidden", !hasNext);
     if (victoryLabel) {
@@ -1333,6 +1333,8 @@ function render(snapshot = state) {
         : baseWin;
     }
   }
+
+  renderOutcomeOverlay(snapshot, hasNext);
 
   let formations = 0;
   let totalDmg = 0;
@@ -1565,16 +1567,11 @@ function renderGrid(container, grid, isEnemy, levelMode = "puzzle") {
           b.textContent = curIdle;
           div.appendChild(b);
         } else if (u.state === "attack" && u.isHead) {
-          const crest = document.createElement("span");
-          crest.className = "charge-crest";
-          crest.textContent = isEnemy ? "▼▼" : "▲▲";
-          crest.setAttribute("aria-hidden", "true");
-          div.appendChild(crest);
-
+          const dirArrow = isEnemy ? "▼" : "▲";
           const isRamping = levelMode === "battle" && u.fullDmg && u.dmg < u.fullDmg;
           const b = document.createElement("span");
           b.className = isRamping ? "badge badge-top badge-ramping" : "badge badge-top";
-          b.textContent = isRamping ? `${u.dmg}→${u.fullDmg}⚔` : `${u.dmg}⚔`;
+          b.textContent = isRamping ? `${dirArrow}${u.dmg}→${u.fullDmg}⚔` : `${dirArrow}${u.dmg}⚔`;
           div.appendChild(b);
 
           const lKey = isBattle ? `${u.color}_${u.turnsLeft ?? 0}` : u.color;
@@ -2774,9 +2771,13 @@ async function playSteps(steps, preSnapshot, kind = "board") {
         spawnCallout($("player-grid"), rc.r, rc.c, "+2", "green");
       });
     } else if (step.type === "victory") {
+      outcomeOverlayDismissed = false;
+      lastOutcomeSubtitle = step.text || "Enemy Hero defeated!";
       sfx.playVictory();
       handleLevelVictory(activeStarterIndex, state);
     } else if (step.type === "defeat") {
+      outcomeOverlayDismissed = false;
+      lastOutcomeSubtitle = step.text || "Your Hero has fallen.";
       sfx.playDefeat();
     }
 
@@ -3268,7 +3269,10 @@ function init() {
   attachGridEvents($("enemy-grid"), true);
   document.addEventListener?.("keydown", (e) => {
     if (e.key === "Escape") {
-      if (pvpHandoffOpen) closePvpHandoffModal();
+      if (!$("outcome-overlay")?.classList.contains("hidden")) {
+        outcomeOverlayDismissed = true;
+        $("outcome-overlay")?.classList.add("hidden");
+      } else if (pvpHandoffOpen) closePvpHandoffModal();
       else if (warRoomOpen) closeWarRoomModal();
       else if (isAimingSpell) cancelSpellAim();
       else if (activeDrawerTab !== null) { activeDrawerTab = null; syncDrawerUI(); }
@@ -3547,6 +3551,8 @@ function init() {
     if (activeAnimKind === "board") flushAnimations();
     if (history.length) {
       state = history.pop();
+      outcomeOverlayDismissed = false;
+      lastOutcomeSubtitle = "";
       selectedUid = null;
       isAimingSpell = false;
       clearSpellAim();
@@ -3602,15 +3608,50 @@ function init() {
     const completed = await playSteps(steps, preSnapshot, "combat");
     if (!completed) return;
     const remaining = countEnemies(state.enemy);
+    outcomeOverlayDismissed = false;
     if (remaining === 0) {
       state.outcome = "victory";
+      lastOutcomeSubtitle = "All enemies cleared in a single volley!";
       sfx.playVictory();
       handleLevelVictory(activeStarterIndex, state);
       render(state);
+    } else {
+      state.outcome = "defeat";
+      lastOutcomeSubtitle = `${remaining} ${remaining === 1 ? "enemy" : "enemies"} still standing. Undo or Reset to try another line!`;
+      sfx.playDefeat();
+      render(state);
     }
-    const msg = remaining === 0 ? "VICTORY! All enemies cleared!" : `${remaining} enemies left. Try Reset!`;
+    const msg = remaining === 0 ? "VICTORY! All enemies cleared!" : `${remaining} enemies left. Try Undo or Reset!`;
     setToast(msg);
     logEvent(msg);
+  });
+
+  $("btn-outcome-next")?.addEventListener("click", () => {
+    $("btn-next-level")?.click();
+  });
+  $("btn-outcome-retry")?.addEventListener("click", () => {
+    outcomeOverlayDismissed = false;
+    $("btn-reset")?.click();
+  });
+  $("btn-outcome-undo")?.addEventListener("click", () => {
+    outcomeOverlayDismissed = false;
+    $("btn-undo")?.click();
+  });
+  $("btn-outcome-pvp-link")?.addEventListener("click", () => {
+    outcomeOverlayDismissed = true;
+    $("outcome-overlay")?.classList.add("hidden");
+    const finalNext = pvpPendingNextState || flipPerspective(state);
+    openPvpHandoffModal(finalNext);
+  });
+  $("btn-outcome-inspect")?.addEventListener("click", () => {
+    outcomeOverlayDismissed = true;
+    $("outcome-overlay")?.classList.add("hidden");
+  });
+  $("outcome-overlay")?.addEventListener("click", (e) => {
+    if (e.target === $("outcome-overlay")) {
+      outcomeOverlayDismissed = true;
+      $("outcome-overlay")?.classList.add("hidden");
+    }
   });
 
   $("btn-test-draft").addEventListener("click", () => {
@@ -3959,12 +4000,114 @@ async function openPvpHandoffModal(nextState) {
   }
 }
 
+function renderOutcomeOverlay(snapshot, hasNext) {
+  const overlay = $("outcome-overlay");
+  const card = $("outcome-card");
+  if (!overlay || !card) return;
+  const shouldShow = mode === "play"
+    && (snapshot.outcome === "victory" || snapshot.outcome === "defeat")
+    && !outcomeOverlayDismissed
+    && !pvpHandoffOpen
+    && activeAnimKind !== "combat";
+  overlay.classList.toggle("hidden", !shouldShow);
+  if (!shouldShow) return;
+
+  const isVictory = snapshot.outcome === "victory";
+  const isBattle = snapshot.mode === "battle";
+  const isSymmetric = isBattle && Boolean(snapshot.aiEnabled || snapshot.pvpEnabled);
+  card.classList.toggle("is-victory", isVictory);
+  card.classList.toggle("is-defeat", !isVictory);
+
+  const pCmd = getCommander(snapshot.playerCommander, snapshot.playerFaction || "south");
+  const eCmd = getCommander(snapshot.enemyCommander, snapshot.enemyFaction || "north");
+  const showEnemyPortrait = !isVictory && isSymmetric;
+  const portraitWrap = $("outcome-portrait-wrap");
+  const portraitImg = $("outcome-portrait-img");
+  if (portraitWrap) portraitWrap.classList.toggle("is-fallen", !isVictory && !showEnemyPortrait);
+  if (portraitImg) {
+    const side = showEnemyPortrait ? "north" : "south";
+    const cmd = showEnemyPortrait ? eCmd : pCmd;
+    const pFile = side === "north" ? (cmd.portraitNorth || "hero_north.webp") : (cmd.portraitSouth || "hero_south.webp");
+    const src = getHudAssetPath(pFile, artStyle);
+    const fallbackSrc = getHudAssetPath(pFile, "chiaroscuro");
+    portraitImg.alt = cmd.name;
+    portraitImg.onerror = () => {
+      if (portraitImg.src !== fallbackSrc && !portraitImg.src.endsWith(fallbackSrc)) {
+        portraitImg.src = fallbackSrc;
+      }
+    };
+    if (!portraitImg.src.endsWith(src)) portraitImg.src = src;
+  }
+
+  if ($("outcome-kicker")) {
+    $("outcome-kicker").textContent = isVictory
+      ? (snapshot.pvpEnabled ? `Player ${snapshot.activePlayer === 2 ? 2 : 1} Triumphs` : `${pCmd.name} Triumphs`)
+      : (showEnemyPortrait ? `${eCmd.name} Claims the Field` : `${pCmd.name} Overwhelmed`);
+  }
+  if ($("outcome-title")) {
+    $("outcome-title").textContent = isVictory ? "⚔ VICTORY ⚔" : "💀 DEFEAT";
+  }
+  if ($("outcome-subtitle")) {
+    const cleanSub = (lastOutcomeSubtitle || "")
+      .replace(/^VICTORY!\s*/i, "")
+      .replace(/^DEFEAT!\s*/i, "")
+      .trim();
+    $("outcome-subtitle").textContent = cleanSub
+      || (isVictory ? "The battlefield is yours!" : "Your Hero has fallen. Regroup and strike back!");
+  }
+
+  const xpPill = $("outcome-xp-pill");
+  if (xpPill) {
+    const showXp = isVictory && Boolean(lastVictoryXpNote);
+    xpPill.classList.toggle("hidden", !showXp);
+    if (showXp) xpPill.textContent = `⭐ ${lastVictoryXpNote}`;
+  }
+
+  const statsEl = $("outcome-stats");
+  if (statsEl) {
+    statsEl.innerHTML = "";
+    const statItems = isBattle
+      ? [
+        ["Turn", String(snapshot.turn || 1)],
+        ["Your HP", `${Math.max(0, snapshot.playerHp ?? 0)}/${snapshot.playerMaxHp || 50}`],
+        [isSymmetric ? "Rival HP" : "Enemy HP", `${Math.max(0, snapshot.enemyHp ?? 0)}/${snapshot.enemyMaxHp || 50}`]
+      ]
+      : [
+        ["Stage", snapshot.title ? snapshot.title.split(".")[0] : "Puzzle"],
+        ["Moves Left", String(snapshot.moves ?? 0)],
+        ["Enemies Left", String(countEnemies(snapshot.enemy))]
+      ];
+    for (const [lbl, val] of statItems) {
+      const box = document.createElement("div");
+      box.className = "outcome-stat-box";
+      const lSpan = document.createElement("span");
+      lSpan.className = "outcome-stat-label";
+      lSpan.textContent = lbl;
+      const vSpan = document.createElement("span");
+      vSpan.className = "outcome-stat-val";
+      vSpan.textContent = val;
+      box.appendChild(lSpan);
+      box.appendChild(vSpan);
+      statsEl.appendChild(box);
+    }
+  }
+
+  $("btn-outcome-next")?.classList.toggle("hidden", !(isVictory && hasNext));
+  if ($("btn-outcome-retry")) {
+    $("btn-outcome-retry").textContent = isVictory ? "↻ Play Again" : "↻ Retry Stage";
+  }
+  $("btn-outcome-undo")?.classList.toggle("hidden", !(!isVictory && history.length > 0 && !snapshot.pvpEnabled));
+  $("btn-outcome-pvp-link")?.classList.toggle("hidden", !snapshot.pvpEnabled);
+}
+
 function loadPuzzle(puzzle, starterIdx = null) {
   cancelActiveAnimations();
   closeWarRoomModal();
   closePvpHandoffModal();
   activeStarterIndex = starterIdx;
   lastVictoryXpNote = "";
+  outcomeOverlayDismissed = false;
+  lastOutcomeSubtitle = "";
   pvpPendingNextState = null;
   pvpTurnHighlights = [];
   currentPuzzle = normalizeState(puzzle);

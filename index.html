@@ -530,6 +530,34 @@
     </div>
   </div>
 
+  <!-- DRAMATIC CENTER-STAGE VICTORY / DEFEAT OVERLAY -->
+  <div id="outcome-overlay" class="outcome-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="outcome-title">
+    <div id="outcome-card" class="outcome-card">
+      <div class="outcome-glow" aria-hidden="true"></div>
+      <div class="outcome-crest-row">
+        <div id="outcome-portrait-wrap" class="outcome-portrait-wrap">
+          <img id="outcome-portrait-img" class="outcome-portrait-img" src="assets/art/chiaroscuro/hud/hero_south.webp" alt="Commander" />
+        </div>
+        <div class="outcome-headings">
+          <span id="outcome-kicker" class="outcome-kicker">Battle Concluded</span>
+          <h2 id="outcome-title" class="outcome-title">VICTORY</h2>
+          <p id="outcome-subtitle" class="outcome-subtitle">Enemy Hero defeated!</p>
+        </div>
+      </div>
+
+      <div id="outcome-xp-pill" class="outcome-xp-pill hidden"></div>
+      <div id="outcome-stats" class="outcome-stats"></div>
+
+      <div class="outcome-actions">
+        <button id="btn-outcome-next" class="btn btn-outcome-primary hidden" type="button">Next Stage →</button>
+        <button id="btn-outcome-retry" class="btn btn-outcome-retry" type="button">↻ Play Again</button>
+        <button id="btn-outcome-undo" class="btn hidden" type="button">↩ Undo</button>
+        <button id="btn-outcome-pvp-link" class="btn btn-accent hidden" type="button">🔗 Send Final Link</button>
+        <button id="btn-outcome-inspect" class="btn btn-outcome-ghost" type="button">👁 Inspect Board</button>
+      </div>
+    </div>
+  </div>
+
   <script type="module" src="js/main.js"></script>
 </body>
 </html>
