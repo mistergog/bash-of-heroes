@@ -315,8 +315,8 @@ function evaluateBoard(aiGrid, profile, state, { bonusMoves = 0, casual = false 
       const isTrueIndirect = isTrueIndirectTrait(trait);
       const isIndirect = isCoreArcher || isTrueIndirect;
       const isShieldbreaker = isShieldbreakerTrait(trait);
-      const isDelayTrait = trait === "arcane_snipe" || trait === "hex_delay" || trait === "raven_omen";
-      const dmg = (u.fullDmg ?? u.dmg ?? def.baseDmg) + (bloodFuryActive && trait === "blood_fury" ? 4 : 0);
+      const isDelayTrait = trait === "arcane_snipe" || trait === "hex_delay" || trait === "raven_omen" || trait === "soul_harvest" || trait === "spell_mirror" || trait === "time_lock";
+      const dmg = (u.fullDmg ?? u.dmg ?? def.baseDmg) + (bloodFuryActive && (trait === "blood_fury" || trait === "blood_charge") ? 4 : 0);
       const tl = u.turnsLeft ?? def.charge ?? 1;
       const mult = u.fusionCount || 1;
       const syncKey = `${u.color}_${tl}`;
@@ -330,26 +330,27 @@ function evaluateBoard(aiGrid, profile, state, { bonusMoves = 0, casual = false 
       else if (u.tier === "elite") score += 15;
 
       // Sustain & Faction-Signature Combo Valuations
-      if (lowHp && (trait === "lifesteal" || trait === "mending_aura" || trait === "divine_grace" || trait === "sanctuary" || trait === "cairn_weaver")) {
+      if (lowHp && (trait === "lifesteal" || trait === "mending_aura" || trait === "divine_grace" || trait === "sanctuary" || trait === "sanctuary_ward" || trait === "cairn_weaver" || trait === "tidal_surge")) {
         score += 14 * personality.lifestealMult;
       }
-      if (trait === "mana_siphon" && (state.playerMp ?? 0) >= 20) {
-        score += personality.siphonBonus;
+      if ((trait === "mana_siphon" || trait === "soul_leech" || trait === "soul_harvest" || trait === "spell_mirror") && (state.playerMp ?? 0) >= 20) {
+        const mult = trait === "soul_harvest" ? 1.8 : (trait === "soul_leech" ? 1.4 : 1);
+        score += Math.round(Math.max(10, personality.siphonBonus) * mult);
       }
-      if ((trait === "arcane_surge" || trait === "siege_conduit" || trait === "starfall") && (state.enemyMp ?? 0) < 100) {
+      if ((trait === "arcane_surge" || trait === "arcane_blitz" || trait === "siege_conduit" || trait === "starfall") && (state.enemyMp ?? 0) < 100) {
         score += personality.mpBatteryBonus;
       }
-      if ((trait === "chrono_haste" || trait === "storm_conduit" || trait === "supernova") && totalAiCharging >= 2) {
+      if ((trait === "chrono_haste" || trait === "time_lock" || trait === "storm_conduit" || trait === "supernova" || trait === "war_chant" || trait === "solar_flare") && totalAiCharging >= 2) {
         score += Math.max(12, personality.chronoComboBonus);
       }
-      if (trait === "raven_omen" && profile.activeChargingCount >= 1) {
+      if ((trait === "raven_omen" || trait === "soul_harvest" || trait === "time_lock") && profile.activeChargingCount >= 1) {
         score += 14 * profile.activeChargingCount;
       }
-      if (trait === "blood_fury" && bloodFuryActive) {
+      if ((trait === "blood_fury" || trait === "blood_charge") && bloodFuryActive) {
         score += 10;
       }
-      if ((trait === "bulwark" || trait === "bulwark_ward" || trait === "reckless_cleave") && profile.imminentDmg[c] > 0) {
-        score += 10; // Armored/Fury elites shrug off early chip!
+      if ((trait === "bulwark" || trait === "bulwark_ward" || trait === "war_chant" || trait === "reckless_cleave" || trait === "feral_blitz") && profile.imminentDmg[c] > 0) {
+        score += 10; // Armored/Fury elites & champions shrug off early chip!
       }
 
       if (!casual) {
@@ -368,7 +369,7 @@ function evaluateBoard(aiGrid, profile, state, { bonusMoves = 0, casual = false 
           }
           if (isShieldbreaker && pWall >= 12) score += 24 * personality.shieldbreakerMult;
           if (isDelayTrait && (pImm > 0 || pInc > 0)) score += 24 * personality.delayMult;
-          if (trait === "dread_drain" && (pImm > 0 || pInc > 0)) score += 18 * personality.delayMult;
+          if ((trait === "dread_drain" || trait === "venom_coil") && (pImm > 0 || pInc > 0)) score += 18 * personality.delayMult;
 
           // Predatory lane targeting
           if (profile.exposedIdleBoss[lane] && (isIndirect || pWall === 0)) {

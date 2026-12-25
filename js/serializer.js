@@ -85,8 +85,9 @@ export function encodePuzzle(puzzle) {
       payload.sp = puzzle.heroSpellId;
     }
     if (puzzle.playerLoadout) {
-      const ld = normalizeLoadout(puzzle.playerLoadout, puzzle.playerFaction || "south");
-      const defLd = normalizeLoadout(null, "south");
+      const pFac = puzzle.playerFaction || "south";
+      const ld = normalizeLoadout(puzzle.playerLoadout, pFac);
+      const defLd = normalizeLoadout(null, pFac);
       if (JSON.stringify(ld) !== JSON.stringify(defLd)) {
         payload.ld = [ld.elites.R, ld.elites.B, ld.elites.G, ld.champions.R, ld.champions.B, ld.champions.G];
       }

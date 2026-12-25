@@ -469,7 +469,33 @@ export const STARTER_PUZZLES = [
     { playerFaction: "north", playerCommander: "malakor" }
   ),
   buildPuzzle(
-    "33. Earthshaker & Swift Pounce (Cormac)",
+    "33. Dread Harvest (Malakor Variants)",
+    2,
+    [
+      [0,0,"NR"],
+      [0,1,"NRE2"], [2,1,"NR"],
+      [0,2,"NBE2"], [2,2,"NB"], [3,2,"NG"], [4,2,"NB"],
+      [0,3,"NR"],
+      [0,4,"NRC2"], [2,4,"NR"], [3,4,"NR"], [2,5,"NR"],
+      [0,6,"NBC2"], [2,6,"NB"], [3,6,"NB"],
+      [2,7,"NB"], [3,7,"NR"], [4,7,"NB"]
+    ],
+    [
+      [5,1,{ hp: 24, isWall: true }],
+      [4,1,6],
+      [5,2,{ hp: 30, isWall: true }],
+      [4,2,21],
+      [5,4,{ hp: 30, isWall: true }],
+      [5,5,{ hp: 30, isWall: true }],
+      [3,4,{ typeId: "EC", hp: 25 }],
+      [5,6,{ hp: 30, isWall: true }],
+      [5,7,{ hp: 30, isWall: true }],
+      [3,6,{ typeId: "EC", hp: 51 }]
+    ],
+    { playerFaction: "north", playerCommander: "malakor" }
+  ),
+  buildPuzzle(
+    "34. Earthshaker & Swift Pounce (Cormac)",
     1,
     [
       [0,2,"CRC"], [2,2,"CR"], [3,2,"CG"], [4,2,"CR"],
@@ -489,7 +515,29 @@ export const STARTER_PUZZLES = [
     { playerFaction: "clans", playerCommander: "cormac" }
   ),
   buildPuzzle(
-    "34. Rune Blast & Starfall (Zarek)",
+    "35. Blood & Song (Cormac Variants)",
+    2,
+    [
+      [0,0,"CGE2"], [2,0,"CG"],
+      [0,1,"CRE2"], [2,1,"CR"], [3,1,"CB"], [4,1,"CR"],
+      [0,3,"CB"], [1,3,"CG"],
+      [0,4,"CRC2"], [2,4,"CR"], [3,4,"CR"],
+      [2,5,"CR"], [3,5,"CG"], [4,5,"CR"],
+      [0,6,"CBC2"], [2,6,"CB"], [3,6,"CB"], [2,7,"CB"]
+    ],
+    [
+      [5,0,21],
+      [5,1,26],
+      [5,2,3],
+      [3,4,{ typeId: "EC", hp: 61 }],
+      [5,6,{ hp: 30, isWall: true }],
+      [5,7,{ hp: 30, isWall: true }],
+      [3,6,{ typeId: "EC", hp: 56 }]
+    ],
+    { playerFaction: "clans", playerCommander: "cormac" }
+  ),
+  buildPuzzle(
+    "36. Rune Blast & Starfall (Zarek)",
     2,
     [
       [0,1,"ARE"], [2,1,"AR"], [3,1,"AB"], [4,1,"AR"],
@@ -513,7 +561,29 @@ export const STARTER_PUZZLES = [
     { playerFaction: "arcane", playerCommander: "zarek" }
   ),
   buildPuzzle(
-    "35. Chrono-Haste & Conduit (Zarek Drill · Battle)",
+    "37. Time Lock & Solar Flare (Zarek Variants)",
+    2,
+    [
+      [0,1,"AGE2"], [2,1,"AG"],
+      [0,2,"AB"], [1,2,"AG"],
+      [0,3,"ARC2"], [2,3,"AR"], [3,3,"AR"],
+      [2,4,"AR"], [3,4,"AG"], [4,4,"AR"],
+      [0,6,"ABC2"], [2,6,"AB"], [3,6,"AB"], [2,7,"AB"]
+    ],
+    [
+      [5,0,5],
+      [5,1,{ hp: 30, isWall: true }],
+      [4,1,16],
+      [4,3,{ typeId: "EC", hp: 61 }],
+      [5,5,5],
+      [5,6,{ hp: 30, isWall: true }],
+      [5,7,{ hp: 30, isWall: true }],
+      [3,6,{ typeId: "EC", hp: 53 }]
+    ],
+    { playerFaction: "arcane", playerCommander: "zarek" }
+  ),
+  buildPuzzle(
+    "38. Chrono-Haste & Conduit (Zarek Drill · Battle)",
     3,
     [
       [0,0,"AR"], [1,0,"AR"], [2,0,"AB"],
@@ -536,27 +606,27 @@ export const STARTER_PUZZLES = [
   ),
 
   // ==========================================================================
-  // Act IV (36–43): Active AI Skirmish Arena (Casual -> Diabolical Commanders)
+  // Act IV (39–46): Active AI Skirmish Arena (Casual -> Diabolical Commanders)
   // ==========================================================================
-  buildSkirmishLevel("36. Skirmish: Casual Duel (vs AI)", 1337, {
+  buildSkirmishLevel("39. Skirmish: Casual Duel (vs AI)", 1337, {
     aiDifficulty: "casual",
     playerHp: 75,
     enemyHp: 75
   }),
-  buildSkirmishLevel("37. Skirmish: Tactician's Clash (vs AI)", 4242, {
+  buildSkirmishLevel("40. Skirmish: Tactician's Clash (vs AI)", 4242, {
     aiDifficulty: "tactician",
     playerHp: 75,
     enemyHp: 80,
     enemySpellId: "smite"
   }),
-  buildSkirmishLevel("38. Skirmish: Diabolical Warlord (vs AI)", 7777, {
+  buildSkirmishLevel("41. Skirmish: Diabolical Warlord (vs AI)", 7777, {
     aiDifficulty: "diabolical",
     playerHp: 75,
     enemyHp: 85,
     enemyArtifact: "swift_boots",
     enemySpellId: "smite"
   }),
-  buildSkirmishLevel("39. Skirmish: Grandmaster's Crucible (vs AI)", 9001, {
+  buildSkirmishLevel("42. Skirmish: Grandmaster's Crucible (vs AI)", 9001, {
     aiDifficulty: "diabolical",
     playerHp: 80,
     enemyHp: 95,
@@ -566,7 +636,7 @@ export const STARTER_PUZZLES = [
     enemyArtifact: "crown_of_elrath",
     enemySpellId: "shatter"
   }),
-  buildSkirmishLevel("40. Skirmish: Red Branch Rising (Cormac)", 31042, {
+  buildSkirmishLevel("43. Skirmish: Red Branch Rising (Cormac)", 31042, {
     aiDifficulty: "tactician",
     playerFaction: "clans",
     enemyFaction: "north",
@@ -579,7 +649,7 @@ export const STARTER_PUZZLES = [
     enemySpellId: "smite",
     enemyArtifact: "vampiric_fang"
   }),
-  buildSkirmishLevel("41. Skirmish: Warchief's Reckoning (vs Cormac)", 31043, {
+  buildSkirmishLevel("44. Skirmish: Warchief's Reckoning (vs Cormac)", 31043, {
     aiDifficulty: "diabolical",
     playerFaction: "south",
     enemyFaction: "clans",
@@ -592,7 +662,7 @@ export const STARTER_PUZZLES = [
     enemySpellId: "rally",
     enemyArtifact: "leaf_plate"
   }),
-  buildSkirmishLevel("42. Skirmish: Astral Spire (Zarek)", 31049, {
+  buildSkirmishLevel("45. Skirmish: Astral Spire (Zarek)", 31049, {
     aiDifficulty: "tactician",
     playerFaction: "arcane",
     enemyFaction: "north",
@@ -605,7 +675,7 @@ export const STARTER_PUZZLES = [
     enemySpellId: "smite",
     enemyArtifact: "vampiric_fang"
   }),
-  buildSkirmishLevel("43. Skirmish: The Grand Conclave (vs Zarek)", 31050, {
+  buildSkirmishLevel("46. Skirmish: The Grand Conclave (vs Zarek)", 31050, {
     aiDifficulty: "diabolical",
     playerFaction: "south",
     enemyFaction: "arcane",

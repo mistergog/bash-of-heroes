@@ -50,29 +50,47 @@ const ART_FILES = {
   NB: "north_core_b.webp",
   NG: "north_core_g.webp",
   NRE: "north_elite_re.webp",
+  NRE2: "north_elite_r2.webp",
   NBE: "north_elite_be.webp",
+  NBE2: "north_elite_b2.webp",
   NGE: "north_elite_ge.webp",
+  NGE2: "north_elite_g2.webp",
   NRC: "north_champ_rc.webp",
+  NRC2: "north_champ_r2.webp",
   NBC: "north_champ_bc.webp",
+  NBC2: "north_champ_b2.webp",
   NGC: "north_champ_gc.webp",
+  NGC2: "north_champ_g2.webp",
   CR: "clans_core_r.webp",
   CB: "clans_core_b.webp",
   CG: "clans_core_g.webp",
   CRE: "clans_elite_re.webp",
+  CRE2: "clans_elite_r2.webp",
   CBE: "clans_elite_be.webp",
+  CBE2: "clans_elite_b2.webp",
   CGE: "clans_elite_ge.webp",
+  CGE2: "clans_elite_g2.webp",
   CRC: "clans_champ_rc.webp",
+  CRC2: "clans_champ_r2.webp",
   CBC: "clans_champ_bc.webp",
+  CBC2: "clans_champ_b2.webp",
   CGC: "clans_champ_gc.webp",
+  CGC2: "clans_champ_g2.webp",
   AR: "arcane_core_r.webp",
   AB: "arcane_core_b.webp",
   AG: "arcane_core_g.webp",
   ARE: "arcane_elite_re.webp",
+  ARE2: "arcane_elite_r2.webp",
   ABE: "arcane_elite_be.webp",
+  ABE2: "arcane_elite_b2.webp",
   AGE: "arcane_elite_ge.webp",
+  AGE2: "arcane_elite_g2.webp",
   ARC: "arcane_champ_rc.webp",
+  ARC2: "arcane_champ_r2.webp",
   ABC: "arcane_champ_bc.webp",
+  ABC2: "arcane_champ_b2.webp",
   AGC: "arcane_champ_gc.webp",
+  AGC2: "arcane_champ_g2.webp",
   E: "enemy_e.webp",
   EE: "enemy_ee.webp",
   EC: "enemy_ec.webp",
@@ -749,7 +767,20 @@ function renderWarRoomModal(snapshot = state) {
         const img = document.createElement("img");
         img.className = "wr-unit-thumb";
         img.alt = def.name;
-        setImgWithFallback(img, artSrc, getArtSrc("chiaroscuro", { typeId: def.id, state: "idle" }, false));
+        const fbSrc = getArtSrc("chiaroscuro", { typeId: def.id, state: "idle" }, false);
+        img.onerror = () => {
+          if (!img.dataset.triedFallback && fbSrc && img.src !== fbSrc && !img.src.endsWith(fbSrc)) {
+            img.dataset.triedFallback = "1";
+            img.src = fbSrc;
+            return;
+          }
+          img.remove();
+          const svgSpan = document.createElement("span");
+          svgSpan.className = "wr-unit-svg";
+          svgSpan.innerHTML = def.svg;
+          thumbWrap.appendChild(svgSpan);
+        };
+        img.src = artSrc;
         thumbWrap.appendChild(img);
       } else {
         const svgSpan = document.createElement("span");
@@ -1198,14 +1229,44 @@ function render(snapshot = state) {
         const lc = col.toLowerCase();
         const eSel = $(`loadout-elite-${lc}`);
         const cSel = $(`loadout-champ-${lc}`);
-        if (eSel) { eSel.value = ld.elites[col]; eSel.disabled = locked; }
-        if (cSel) { cSel.value = ld.champions[col]; cSel.disabled = locked; }
+        if (eSel) {
+          if (eSel.dataset.faction !== pFac) {
+            eSel.dataset.faction = pFac;
+            eSel.innerHTML = "";
+            facObj.elitesByColor[col].forEach((id) => {
+              const d = UNIT_TYPES[id];
+              const opt = document.createElement("option");
+              opt.value = id;
+              opt.textContent = `${d.name.split(" ").slice(-1)[0]} (${d.charge}T)`;
+              opt.title = `${d.name} (${d.baseDmg} DMG, ${d.charge}T) — ${d.traitDesc}`;
+              eSel.appendChild(opt);
+            });
+          }
+          eSel.value = ld.elites[col];
+          eSel.disabled = locked;
+        }
+        if (cSel) {
+          if (cSel.dataset.faction !== pFac) {
+            cSel.dataset.faction = pFac;
+            cSel.innerHTML = "";
+            facObj.championsByColor[col].forEach((id) => {
+              const d = UNIT_TYPES[id];
+              const opt = document.createElement("option");
+              opt.value = id;
+              opt.textContent = `${d.name.split(" ").slice(-1)[0]} (${d.charge}T)`;
+              opt.title = `${d.name} (${d.baseDmg} DMG, ${d.charge}T) — ${d.traitDesc}`;
+              cSel.appendChild(opt);
+            });
+          }
+          cSel.value = ld.champions[col];
+          cSel.disabled = locked;
+        }
       }
       const hint = $("loadout-hint");
       if (hint) {
         hint.textContent = locked
           ? "Army Loadout locked for this battle."
-          : "Swap South Elites & Champions before Turn 1 move 1.";
+          : `Swap ${facObj.name} Elites & Champions before Turn 1 move 1.`;
       }
     }
   }
@@ -3042,7 +3103,8 @@ function init() {
       });
       eSel.addEventListener("change", () => {
         if (state.mode !== "battle" || state.outcome || (state.turn || 1) > 1 || history.length > 0) return;
-        const nextLd = normalizeLoadout(state.playerLoadout, "south");
+        const pFac = state.playerFaction || "south";
+        const nextLd = normalizeLoadout(state.playerLoadout, pFac);
         nextLd.elites[col] = eSel.value;
         setPlayerLoadout(state, nextLd);
         setPlayerLoadout(currentPuzzle, nextLd);
@@ -3062,7 +3124,8 @@ function init() {
       });
       cSel.addEventListener("change", () => {
         if (state.mode !== "battle" || state.outcome || (state.turn || 1) > 1 || history.length > 0) return;
-        const nextLd = normalizeLoadout(state.playerLoadout, "south");
+        const pFac = state.playerFaction || "south";
+        const nextLd = normalizeLoadout(state.playerLoadout, pFac);
         nextLd.champions[col] = cSel.value;
         setPlayerLoadout(state, nextLd);
         setPlayerLoadout(currentPuzzle, nextLd);
@@ -3196,13 +3259,19 @@ function init() {
     ["RC2", "Swrdmstr 2×2"], ["BC2", "Phoenix 2×2"], ["GC2", "Unicorn 2×2"],
     ["NR", "N·Imp 1×1"], ["NB", "N·BoneArch 1×1"], ["NG", "N·Ghoul 1×1"],
     ["NRE", "N·Fiend 1×2"], ["NBE", "N·Vampire 1×2"], ["NGE", "N·Necro 1×2"],
+    ["NRE2", "N·Hound 1×2"], ["NBE2", "N·Wraith 1×2"], ["NGE2", "N·Gargyl 1×2"],
     ["NRC", "N·PitFiend 2×2"], ["NBC", "N·BoneDrg 2×2"], ["NGC", "N·DthKnt 2×2"],
+    ["NRC2", "N·Juggern 2×2"], ["NBC2", "N·Lich 2×2"], ["NGC2", "N·Behem 2×2"],
     ["CR", "C·Axeman 1×1"], ["CB", "C·Slinger 1×1"], ["CG", "C·Spearman 1×1"],
     ["CRE", "C·Berserk 1×2"], ["CBE", "C·Druid 1×2"], ["CGE", "C·Hounds 1×2"],
+    ["CRE2", "C·Chariot 1×2"], ["CBE2", "C·Banshee 1×2"], ["CGE2", "C·Skald 1×2"],
     ["CRC", "C·Fomorian 2×2"], ["CBC", "C·Raven 2×2"], ["CGC", "C·Wicker 2×2"],
+    ["CRC2", "C·Fenrir 2×2"], ["CBC2", "C·Kelpie 2×2"], ["CGC2", "C·Wyrm 2×2"],
     ["AR", "A·Splblade 1×1"], ["AB", "A·Acolyte 1×1"], ["AG", "A·Automat 1×1"],
     ["ARE", "A·PyroArt 1×2"], ["ABE", "A·Chrono 1×2"], ["AGE", "A·PrismGol 1×2"],
-    ["ARC", "A·Colossus 2×2"], ["ABC", "A·Archon 2×2"], ["AGC", "A·Djinn 2×2"]
+    ["ARE2", "A·BldDncr 1×2"], ["ABE2", "A·SplMirr 1×2"], ["AGE2", "A·Falcon 1×2"],
+    ["ARC", "A·Colossus 2×2"], ["ABC", "A·Archon 2×2"], ["AGC", "A·Djinn 2×2"],
+    ["ARC2", "A·SolarEng 2×2"], ["ABC2", "A·ChrnTitn 2×2"], ["AGC2", "A·Sentinel 2×2"]
   ];
   brushes.forEach(([code, label]) => {
     const def = UNIT_TYPES[code];

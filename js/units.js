@@ -161,6 +161,13 @@ export const UNIT_TYPES = freezeRegistry({
     traitDesc: "Deals 3 bonus splash DMG to adjacent enemy lanes on impact (4T charge).",
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2c2 4 6 6 6 11a6 6 0 1 1-12 0c0-3 2-6 4-8 0 2 1 3 2 3 0-2 0-4 0-6z"/></svg>`
   },
+  NRE2: {
+    id: "NRE2", faction: "north", color: "R", tier: "elite", w: 1, h: 2,
+    name: "Hellhound Pack", baseDmg: 19, charge: 2,
+    trait: "shieldbreaker", traitLabel: "Swift Breacher",
+    traitDesc: "Blazing 2T Elite rush; deals 1.5× DMG to enemy walls.",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M4 16l3-6 4 2 4-6 4 4-1 7-6 3-5-2-3-2z"/><path d="M10 11l1 1M15 9l1 1M9 16l3-1 3 1"/></svg>`
+  },
   NBE: {
     id: "NBE", faction: "north", color: "B", tier: "elite", w: 1, h: 2,
     name: "Vampire Lord", baseDmg: 20, charge: 3,
@@ -168,12 +175,26 @@ export const UNIT_TYPES = freezeRegistry({
     traitDesc: "Heals its Hero for 40% of total DMG dealt (3T charge).",
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10l5-4 4 4 4-4 5 4-4 10-5-4-5 4-4-10z"/></svg>`
   },
+  NBE2: {
+    id: "NBE2", faction: "north", color: "B", tier: "elite", w: 1, h: 2,
+    name: "Ash Wraith", baseDmg: 18, charge: 3,
+    trait: "soul_leech", traitLabel: "Soul Leech",
+    traitDesc: "True Indirect (ignores walls & cover); steals 12 Hero MP from the opposing Hero on hit (3T charge).",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c-4 0-7 3.5-7 8v9l3.5-2.5L12 20l3.5-2.5L19 20v-9c0-4.5-3-8-7-8z"/><path d="M9.5 10.5h.01M14.5 10.5h.01"/></svg>`
+  },
   NGE: {
     id: "NGE", faction: "north", color: "G", tier: "elite", w: 1, h: 2,
     name: "Blight Necromancer", baseDmg: 16, charge: 2,
     trait: "hex_delay", traitLabel: "Hex Delay",
     traitDesc: "Fast 2T disruptor; adds +1⏳ to hit charging formations.",
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><circle cx="12" cy="7" r="3"/><path d="M7 13l5 3 5-3"/></svg>`
+  },
+  NGE2: {
+    id: "NGE2", faction: "north", color: "G", tier: "elite", w: 1, h: 2,
+    name: "Obsidian Gargoyle", baseDmg: 22, charge: 3,
+    trait: "bulwark_ward", traitLabel: "Obsidian Bulwark",
+    traitDesc: "Starts at 75% charging power + fortifies all friendly walls by +3 HP on launch (3T charge).",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 10l5-3 4 3 4-3 5 3-3 6-6 5-6-5-3-6z"/><path d="M9 12l3 2 3-2"/></svg>`
   },
 
   // ==========================================================================
@@ -186,6 +207,13 @@ export const UNIT_TYPES = freezeRegistry({
     traitDesc: "Massive 30/lane strike + 4 splash DMG to the frontmost occupied enemy row (5T charge).",
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5l4 4 4-5 4 5 4-4-2 10-6 5-6-5L4 5z"/></svg>`
   },
+  NRC2: {
+    id: "NRC2", faction: "north", color: "R", tier: "champion", w: 2, h: 2,
+    name: "Abyssal Juggernaut", baseDmg: 62, charge: 5,
+    trait: "cleave", traitLabel: "Colossal Cleave",
+    traitDesc: "Massive 31/lane cleave dealing 1.5× DMG to enemy walls (5T charge).",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M6 4l6 4 6-4-2 7 3 9H5l3-9-2-7z"/><path d="M9 13h6M12 10v8"/></svg>`
+  },
   NBC: {
     id: "NBC", faction: "north", color: "B", tier: "champion", w: 2, h: 2,
     name: "Bone Dragon", baseDmg: 52, charge: 5,
@@ -193,12 +221,26 @@ export const UNIT_TYPES = freezeRegistry({
     traitDesc: "True Indirect (ignores walls & cover); gains +6 bonus DMG for each idle unit shattered (5T charge).",
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14l5-8 4 4 4-4 5 8-5 4-4-2-4 2-5-4z"/><path d="M9 12h.01M15 12h.01"/></svg>`
   },
+  NBC2: {
+    id: "NBC2", faction: "north", color: "B", tier: "champion", w: 2, h: 2,
+    name: "Dread Lich", baseDmg: 48, charge: 5,
+    trait: "soul_harvest", traitLabel: "Soul Harvest",
+    traitDesc: "True Indirect (24/lane); steals 20 Hero MP and delays ALL enemy charging formations by +1⏳ (5T charge).",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M6 3l3 3M18 3l-3 3M8 14l4 7 4-7M5 17h14"/></svg>`
+  },
   NGC: {
     id: "NGC", faction: "north", color: "G", tier: "champion", w: 2, h: 2,
     name: "Death Knight", baseDmg: 50, charge: 5,
     trait: "dread_drain", traitLabel: "Dread Drain",
     traitDesc: "While charging, saps 2 DMG/turn from opposing charging formations in its lanes to boost itself (5T charge).",
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l7 4v5c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6l7-4z"/><path d="M9 10l6 6M15 10l-6 6"/></svg>`
+  },
+  NGC2: {
+    id: "NGC2", faction: "north", color: "G", tier: "champion", w: 2, h: 2,
+    name: "Bone Behemoth", baseDmg: 54, charge: 5,
+    trait: "sanctuary", traitLabel: "Ossuary Shield",
+    traitDesc: "While charging, friendly walls & units in adjacent columns take 35% less DMG (5T charge).",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M5 7l4-3h6l4 3-1 9-6 5-6-5-1-9z"/><path d="M8 11h8M9 15h6"/></svg>`
   },
 
   // ==========================================================================
@@ -236,6 +278,13 @@ export const UNIT_TYPES = freezeRegistry({
     traitDesc: "1.5× DMG vs walls; if struck while charging (and survives), gains +6 DMG Fury instead of weakening!",
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9l3-5 4 3 4-3 3 5-2 7-5 4-5-4-2-7z"/><path d="M9 11h1M14 11h1"/><path d="M10 15l2-1 2 1"/></svg>`
   },
+  CRE2: {
+    id: "CRE2", faction: "clans", color: "R", tier: "elite", w: 1, h: 2,
+    name: "Red-Branch Charioteer", baseDmg: 19, charge: 2, wallHp: WALL_BASE_HP,
+    trait: "blood_charge", traitLabel: "Blood Charge",
+    traitDesc: "Fast 2T Elite; +4 Blood-Fury DMG at ≤60% Hero HP + 3 splash DMG to both adjacent enemy columns.",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="17" r="3"/><circle cx="17" cy="17" r="3"/><path d="M4 13h16l-2-6H8l-4 6z"/><path d="M12 7V3l4 2"/></svg>`
+  },
   CBE: {
     id: "CBE", faction: "clans", color: "B", tier: "elite", w: 1, h: 2,
     name: "Ogham Druid", baseDmg: 16, charge: 3, wallHp: WALL_BASE_HP,
@@ -243,12 +292,26 @@ export const UNIT_TYPES = freezeRegistry({
     traitDesc: "True Indirect (ignores walls & cover) + heals all friendly walls +4 HP and Your Hero +5 HP on launch.",
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18"/><path d="M9 6h6M8 10h4M12 14h4M9 18h6"/></svg>`
   },
+  CBE2: {
+    id: "CBE2", faction: "clans", color: "B", tier: "elite", w: 1, h: 2,
+    name: "Banshee Wailer", baseDmg: 18, charge: 3, wallHp: WALL_BASE_HP,
+    trait: "arcane_snipe", traitLabel: "Banshee Wail",
+    traitDesc: "True Indirect (ignores walls & cover); adds +1⏳ to hit enemy's timer (3T charge).",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M6 20c1-4 3-7 6-7s5 3 6 7"/><path d="M4 8c1-2 2-3 4-3M20 8c-1-2-2-3-4-3"/></svg>`
+  },
   CGE: {
     id: "CGE", faction: "clans", color: "G", tier: "elite", w: 1, h: 2,
     name: "War-Hound Pack", baseDmg: 17, charge: 2, wallHp: WALL_BASE_HP,
     trait: "wall_leap", traitLabel: "Swift Pounce",
     traitDesc: "Blazing 2T charge; leaps cleanly over intact enemy walls to strike units or Hero behind.",
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 15l3-6 4 2 4-5 4 4-2 6-5 2-4-2-4-1z"/><path d="M14 9h1"/></svg>`
+  },
+  CGE2: {
+    id: "CGE2", faction: "clans", color: "G", tier: "elite", w: 1, h: 2,
+    name: "Hearth-Skald", baseDmg: 18, charge: 3, wallHp: WALL_BASE_HP,
+    trait: "war_chant", traitLabel: "War Chant",
+    traitDesc: "Starts at 75% charging power + empowers all other friendly charging formations by +4 DMG on launch (3T charge).",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 18c2-3 4-9 6-13l3 2c-1 4 1 8 5 10"/><path d="M9 12h6M8 16h8"/></svg>`
   },
 
   // ==========================================================================
@@ -261,6 +324,13 @@ export const UNIT_TYPES = freezeRegistry({
     traitDesc: "Colossal twin-lane smash (31/lane), 1.5× vs walls, +5 splash DMG across the frontmost occupied enemy row.",
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><circle cx="12" cy="8" r="1.2" fill="currentColor"/><path d="M5 20l4-6h6l4 6"/><path d="M6 12l-3-4M18 12l3-4"/></svg>`
   },
+  CRC2: {
+    id: "CRC2", faction: "clans", color: "R", tier: "champion", w: 2, h: 2,
+    name: "Fenrir Alpha", baseDmg: 54, charge: 4, wallHp: WALL_BASE_HP,
+    trait: "feral_blitz", traitLabel: "Feral Blitz",
+    traitDesc: "Fast 4T Champion (27/lane); if struck while charging (and survives), gains +8 Fury DMG instead of weakening!",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10l3-6 5 4 5-4 3 6-3 8-5 3-5-3-3-8z"/><path d="M8 12l2 1M16 12l-2 1M9 17l3-2 3 2"/></svg>`
+  },
   CBC: {
     id: "CBC", faction: "clans", color: "B", tier: "champion", w: 2, h: 2,
     name: "Morrígan's Great Raven", baseDmg: 50, charge: 5, wallHp: WALL_BASE_HP,
@@ -268,12 +338,26 @@ export const UNIT_TYPES = freezeRegistry({
     traitDesc: "True Indirect twin-lane strike (25/lane) + delays ALL enemy charging formations by +1⏳.",
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 8c4-3 7 0 10 3 3-3 6-6 10-3-2 4-5 6-10 8-5-2-8-4-10-8z"/><path d="M10 16l2 5 2-5"/></svg>`
   },
+  CBC2: {
+    id: "CBC2", faction: "clans", color: "B", tier: "champion", w: 2, h: 2,
+    name: "Kelpie Storm-Mare", baseDmg: 52, charge: 5, wallHp: WALL_BASE_HP,
+    trait: "tidal_surge", traitLabel: "Tidal Surge",
+    traitDesc: "True Indirect (26/lane); heals Your Hero +10 HP and fortifies all friendly walls by +4 HP on launch (5T charge).",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 17c2-6 5-10 10-12l3 4-3 3c2 2 2 5 0 7H5z"/><path d="M3 20c3-1 6 1 9 0s6 1 9 0"/></svg>`
+  },
   CGC: {
     id: "CGC", faction: "clans", color: "G", tier: "champion", w: 2, h: 2,
     name: "Wicker Colossus", baseDmg: 52, charge: 5, wallHp: WALL_BASE_HP,
     trait: "rootwall", traitLabel: "Living Cairn",
     traitDesc: "Twin-lane smash (26/lane) + fortifies all friendly walls by +6 HP.",
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3l2 4-3 2M17 3l-2 4 3 2"/><path d="M8 9h8l-1 11H9L8 9z"/><circle cx="12" cy="14" r="1.5"/></svg>`
+  },
+  CGC2: {
+    id: "CGC2", faction: "clans", color: "G", tier: "champion", w: 2, h: 2,
+    name: "Highland Wyrm", baseDmg: 54, charge: 5, wallHp: WALL_BASE_HP,
+    trait: "venom_coil", traitLabel: "Venom Coil",
+    traitDesc: "While charging, saps 2 DMG/turn from opposing formations in its lanes + deals 4 front-row splash DMG on launch (5T charge).",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 18c0-4 3-6 7-6s7-2 7-6c0-2-2-3-4-2l-2 2"/><path d="M5 18c2 2 6 2 9 0s5-4 5-7"/><circle cx="15" cy="5.5" r="0.8" fill="currentColor"/></svg>`
   },
 
   // ==========================================================================
@@ -311,6 +395,13 @@ export const UNIT_TYPES = freezeRegistry({
     traitDesc: "1.5× DMG vs enemy walls + 4 arcane-fire splash DMG to both adjacent enemy columns (3T charge).",
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c2 3 5 5 5 9a5 5 0 0 1-10 0c0-3 2-5 3-7 0 2 1 3 2 3z"/><circle cx="12" cy="14" r="2"/><path d="M6 20h12"/></svg>`
   },
+  ARE2: {
+    id: "ARE2", faction: "arcane", color: "R", tier: "elite", w: 1, h: 2,
+    name: "Aether Blade-Dancer", baseDmg: 18, charge: 2, wallHp: WALL_BASE_HP,
+    trait: "arcane_blitz", traitLabel: "Arcane Blitz",
+    traitDesc: "Blazing 2T Elite; grants +10 bonus Hero MP on launch in Battle Mode.",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20L19 5M5 5l15 15"/><circle cx="12" cy="12" r="3"/></svg>`
+  },
   ABE: {
     id: "ABE", faction: "arcane", color: "B", tier: "elite", w: 1, h: 2,
     name: "Chrono-Weaver", baseDmg: 17, charge: 3, wallHp: WALL_BASE_HP,
@@ -318,12 +409,26 @@ export const UNIT_TYPES = freezeRegistry({
     traitDesc: "True Indirect (ignores walls & cover); accelerates all other friendly charging formations by -1⏳ (min 1T) on launch!",
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h10M7 21h10M8 3l4 8 4-8M8 21l4-8 4 8"/></svg>`
   },
+  ABE2: {
+    id: "ABE2", faction: "arcane", color: "B", tier: "elite", w: 1, h: 2,
+    name: "Spell-Mirror Savant", baseDmg: 19, charge: 3, wallHp: WALL_BASE_HP,
+    trait: "spell_mirror", traitLabel: "Spell Mirror",
+    traitDesc: "True Indirect (ignores walls & cover); adds +1⏳ to hit enemy timer and steals 8 Hero MP (3T charge).",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 20 12 12 22 4 12"/><circle cx="12" cy="12" r="3"/></svg>`
+  },
   AGE: {
     id: "AGE", faction: "arcane", color: "G", tier: "elite", w: 1, h: 2,
     name: "Prism Golem", baseDmg: 20, charge: 3, wallHp: WALL_BASE_HP,
     trait: "bulwark_ward", traitLabel: "Bulwark Ward",
     traitDesc: "Starts at 75% charging power instead of 50% + fortifies all friendly walls by +3 HP on launch (3T charge).",
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 3 20 9 17 20 7 20 4 9"/><path d="M12 3v17M4 9h16"/></svg>`
+  },
+  AGE2: {
+    id: "AGE2", faction: "arcane", color: "G", tier: "elite", w: 1, h: 2,
+    name: "Clockwork Falcon", baseDmg: 16, charge: 2, wallHp: WALL_BASE_HP,
+    trait: "wall_leap", traitLabel: "Swift Swoop",
+    traitDesc: "Fast 2T Elite; swoops cleanly over intact enemy walls at full 100% DMG.",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 10l6-3 4 4 4-4 6 3-5 5-5 6-5-6-5-5z"/><circle cx="12" cy="12" r="1.5"/></svg>`
   },
 
   // ==========================================================================
@@ -336,6 +441,13 @@ export const UNIT_TYPES = freezeRegistry({
     traitDesc: "Twin-lane smash (29/lane), 1.5× vs walls + grants +15 bonus Hero MP on launch (5T charge).",
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="5"/><path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.8 2.8M15.6 15.6l2.8 2.8M18.4 5.6l-2.8 2.8M8.4 15.6l-2.8 2.8"/></svg>`
   },
+  ARC2: {
+    id: "ARC2", faction: "arcane", color: "R", tier: "champion", w: 2, h: 2,
+    name: "Solar Engine", baseDmg: 56, charge: 5, wallHp: WALL_BASE_HP,
+    trait: "solar_flare", traitLabel: "Solar Flare",
+    traitDesc: "Twin-lane beam (28/lane), deals 5 front-row splash DMG + empowers all other charging allies by +5 DMG on launch (5T charge).",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg>`
+  },
   ABC: {
     id: "ABC", faction: "arcane", color: "B", tier: "champion", w: 2, h: 2,
     name: "Astral Archon", baseDmg: 52, charge: 5, wallHp: WALL_BASE_HP,
@@ -343,12 +455,26 @@ export const UNIT_TYPES = freezeRegistry({
     traitDesc: "True Indirect (26/lane) + 4 piercing splash across frontmost occupied enemy row + +10 bonus Hero MP (5T charge).",
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="7"/><path d="M12 2l2 7 7 3-7 3-2 7-2-7-7-3 7-3 2-7z"/></svg>`
   },
+  ABC2: {
+    id: "ABC2", faction: "arcane", color: "B", tier: "champion", w: 2, h: 2,
+    name: "Chronos Titan", baseDmg: 48, charge: 5, wallHp: WALL_BASE_HP,
+    trait: "time_lock", traitLabel: "Time Lock",
+    traitDesc: "True Indirect (24/lane); accelerates all other charging allies by -1⏳ (min 1T) AND delays ALL enemy charges by +1⏳ (5T charge).",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 3"/><path d="M4 4l3 3M20 4l-3 3"/></svg>`
+  },
   AGC: {
     id: "AGC", faction: "arcane", color: "G", tier: "champion", w: 2, h: 2,
     name: "Tempest Djinn", baseDmg: 48, charge: 4, wallHp: WALL_BASE_HP,
     trait: "storm_conduit", traitLabel: "Storm Conduit",
     traitDesc: "Fast 4T Champion! True Indirect (24/lane) + empowers all other friendly charging formations by +6 DMG on launch.",
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L4 14h7l-1 8 9-12h-7l1-8z"/></svg>`
+  },
+  AGC2: {
+    id: "AGC2", faction: "arcane", color: "G", tier: "champion", w: 2, h: 2,
+    name: "Runic Sentinel", baseDmg: 52, charge: 5, wallHp: WALL_BASE_HP,
+    trait: "sanctuary_ward", traitLabel: "Sanctuary Ward",
+    traitDesc: "While charging, adjacent friendly columns take 35% less DMG + fortifies all friendly walls by +6 HP on launch (5T charge).",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6l8-4z"/><polygon points="12 7 16 12 12 17 8 12"/></svg>`
   },
 
   // ==========================================================================
@@ -389,8 +515,8 @@ export const FACTIONS = freezeRegistry({
     name: "Shadow Dominion (North)",
     defaultCommander: "malakor",
     core: ["NR", "NB", "NG"],
-    elitesByColor: { R: ["NRE"], B: ["NBE"], G: ["NGE"] },
-    championsByColor: { R: ["NRC"], B: ["NBC"], G: ["NGC"] },
+    elitesByColor: { R: ["NRE", "NRE2"], B: ["NBE", "NBE2"], G: ["NGE", "NGE2"] },
+    championsByColor: { R: ["NRC", "NRC2"], B: ["NBC", "NBC2"], G: ["NGC", "NGC2"] },
     defaultLoadout: {
       elites: { R: "NRE", B: "NBE", G: "NGE" },
       champions: { R: "NRC", B: "NBC", G: "NGC" }
@@ -401,8 +527,8 @@ export const FACTIONS = freezeRegistry({
     name: "Highland Clans",
     defaultCommander: "cormac",
     core: ["CR", "CB", "CG"],
-    elitesByColor: { R: ["CRE"], B: ["CBE"], G: ["CGE"] },
-    championsByColor: { R: ["CRC"], B: ["CBC"], G: ["CGC"] },
+    elitesByColor: { R: ["CRE", "CRE2"], B: ["CBE", "CBE2"], G: ["CGE", "CGE2"] },
+    championsByColor: { R: ["CRC", "CRC2"], B: ["CBC", "CBC2"], G: ["CGC", "CGC2"] },
     defaultLoadout: {
       elites: { R: "CRE", B: "CBE", G: "CGE" },
       champions: { R: "CRC", B: "CBC", G: "CGC" }
@@ -413,8 +539,8 @@ export const FACTIONS = freezeRegistry({
     name: "Arcane Conclave",
     defaultCommander: "zarek",
     core: ["AR", "AB", "AG"],
-    elitesByColor: { R: ["ARE"], B: ["ABE"], G: ["AGE"] },
-    championsByColor: { R: ["ARC"], B: ["ABC"], G: ["AGC"] },
+    elitesByColor: { R: ["ARE", "ARE2"], B: ["ABE", "ABE2"], G: ["AGE", "AGE2"] },
+    championsByColor: { R: ["ARC", "ARC2"], B: ["ABC", "ABC2"], G: ["AGC", "AGC2"] },
     defaultLoadout: {
       elites: { R: "ARE", B: "ABE", G: "AGE" },
       champions: { R: "ARC", B: "ABC", G: "AGC" }
@@ -608,6 +734,18 @@ export const CUSTOM_UNIT_TRAITS = freezeRegistry({
   blood_fury:      { id: "blood_fury",      label: "Blood-Fury",         desc: "Deals +4 bonus DMG when Hero is at or below 60% HP." },
   reckless_cleave: { id: "reckless_cleave", label: "Reckless Cleave",    desc: "1.5× DMG vs walls; gains +6 Fury DMG if chipped while charging." },
   soul_devour:     { id: "soul_devour",     label: "Soul Devour",        desc: "True Indirect + gains +6 DMG per idle unit shattered." },
+  soul_leech:      { id: "soul_leech",      label: "Soul Leech",         desc: "True Indirect + steals 12 Hero MP from the opposing Hero on hit." },
+  soul_harvest:    { id: "soul_harvest",    label: "Soul Harvest",       desc: "True Indirect + steals 20 Hero MP and delays ALL enemy charges by +1⏳." },
+  blood_charge:    { id: "blood_charge",    label: "Blood Charge",       desc: "+4 Blood-Fury DMG at ≤60% Hero HP + 3 splash DMG to adjacent columns." },
+  war_chant:       { id: "war_chant",       label: "War Chant",          desc: "75% Bulwark charge + empowers other charging allies by +4 DMG." },
+  feral_blitz:     { id: "feral_blitz",     label: "Feral Blitz",        desc: "Gains +8 Fury DMG if chipped while charging instead of weakening." },
+  tidal_surge:     { id: "tidal_surge",     label: "Tidal Surge",        desc: "True Indirect + heals Hero +10 HP and fortifies all walls +4 HP." },
+  venom_coil:      { id: "venom_coil",      label: "Venom Coil",         desc: "Saps 2 DMG/turn from opposing lanes while charging + 4 front-row splash." },
+  arcane_blitz:    { id: "arcane_blitz",    label: "Arcane Blitz",       desc: "Grants +10 bonus Hero MP on launch in Battle Mode." },
+  spell_mirror:    { id: "spell_mirror",    label: "Spell Mirror",       desc: "True Indirect + adds +1⏳ to hit enemy timer and steals 8 Hero MP." },
+  solar_flare:     { id: "solar_flare",     label: "Solar Flare",        desc: "Deals 5 front-row splash DMG + empowers other charging allies +5 DMG." },
+  time_lock:       { id: "time_lock",       label: "Time Lock",          desc: "True Indirect + -1⏳ all charging allies AND +1⏳ all enemy charges." },
+  sanctuary_ward:  { id: "sanctuary_ward",  label: "Sanctuary Ward",     desc: "Adjacent friendly cols take 35% less DMG while charging + +6 HP walls." },
   raven_omen:      { id: "raven_omen",      label: "Omen of Dread",      desc: "True Indirect + delays ALL enemy charging formations by +1⏳." }
 });
 
