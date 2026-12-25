@@ -50,6 +50,7 @@
         <button id="btn-toggle-log" class="btn btn-hud-toggle" title="Toggle Battle Log" aria-pressed="false" aria-controls="info-drawer">📜 Log</button>
         <button id="btn-toggle-rules" class="btn btn-hud-toggle" title="Toggle Tactical Rules &amp; Unit Traits" aria-pressed="false" aria-controls="info-drawer">📖 Rules</button>
       </div>
+      <button id="btn-start-pvp" class="btn" title="Start a 2-player Async PvP (Play-by-Link) match">⚔️ PvP</button>
       <button id="btn-import" class="btn">Import</button>
       <button id="btn-share" class="btn btn-accent">Share</button>
       <button id="btn-feedback" class="btn btn-feedback" title="Report a bug or idea on GitHub">Issue</button>
@@ -496,6 +497,35 @@
       <footer class="war-room-footer">
         <span id="war-room-wall-summary" class="war-room-wall-summary"></span>
         <button id="btn-war-room-done" class="btn btn-accent" type="button">Enter Battle</button>
+      </footer>
+    </div>
+  </div>
+
+  <!-- ASYNC PVP (PLAY-BY-LINK) TURN HANDOFF MODAL -->
+  <div id="pvp-handoff-modal" class="war-room-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="pvp-handoff-title">
+    <div class="pvp-handoff-dialog">
+      <header class="war-room-header">
+        <div class="war-room-title-wrap">
+          <h2 id="pvp-handoff-title">🔗 Turn Complete — Send to Opponent</h2>
+          <span id="pvp-handoff-badge" class="war-room-status-pill">Async PvP</span>
+        </div>
+        <button id="btn-close-pvp-handoff" class="btn btn-audio-icon" type="button" title="Close (Esc)" aria-label="Close">✕</button>
+      </header>
+      <div class="pvp-handoff-body">
+        <p id="pvp-handoff-subtitle" class="pvp-handoff-subtitle">Send this link to your opponent. When they open it, the battlefield automatically flips to their perspective!</p>
+        <div id="pvp-recap-wrap" class="pvp-recap-box">
+          <div class="field-label">Turn Recap</div>
+          <ul id="pvp-recap-list" class="pvp-recap-list"></ul>
+        </div>
+        <div class="pvp-link-row">
+          <input id="pvp-link-input" class="input pvp-link-input" type="text" readonly aria-label="Async PvP turn link" />
+          <button id="btn-pvp-copy-link" class="btn btn-accent" type="button">📋 Copy Link</button>
+        </div>
+        <p id="pvp-copy-status" class="pvp-copy-status"></p>
+      </div>
+      <footer class="war-room-footer">
+        <button id="btn-pvp-hotseat" class="btn" type="button" title="Flip the board right here for 2-player local pass-and-play">🪑 Pass Device (Hotseat)</button>
+        <button id="btn-pvp-done" class="btn btn-primary" type="button">Done</button>
       </footer>
     </div>
   </div>

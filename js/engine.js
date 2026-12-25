@@ -23,6 +23,10 @@ const SHIELDBREAKER_TRAITS = new Set([
   "rune_blast", "siege_conduit"
 ]);
 
+export function isSymmetricDuel(state) {
+  return Boolean(state && (state.aiEnabled || state.pvpEnabled));
+}
+
 export function isTrueIndirectTrait(trait) {
   return TRUE_INDIRECT_TRAITS.has(trait);
 }
@@ -130,10 +134,16 @@ export function normalizeState(raw) {
   s.enemyFreeReinforceUsed = Boolean(s.enemyFreeReinforceUsed);
   s.artifactHpApplied = Boolean(s.artifactHpApplied);
   s.enemyArtifactHpApplied = Boolean(s.enemyArtifactHpApplied);
-  s.aiEnabled = Boolean(s.aiEnabled);
+  s.pvpEnabled = s.mode === "battle" && Boolean(s.pvpEnabled);
+  s.aiEnabled = !s.pvpEnabled && Boolean(s.aiEnabled);
+  s.activePlayer = s.activePlayer === 2 ? 2 : 1;
+  s.lastTurnSummary = Array.isArray(s.lastTurnSummary)
+    ? s.lastTurnSummary.filter((x) => typeof x === "string" && x.trim()).slice(0, 6).map((x) => x.trim().slice(0, 140))
+    : [];
+  const symDuel = s.aiEnabled || s.pvpEnabled;
   s.aiDifficulty = (s.aiDifficulty === "casual" || s.aiDifficulty === "diabolical") ? s.aiDifficulty : "tactician";
   s.playerFaction = hasOwn(FACTIONS, s.playerFaction) ? s.playerFaction : "south";
-  s.enemyFaction = hasOwn(FACTIONS, s.enemyFaction) ? s.enemyFaction : (s.aiEnabled ? "north" : "south");
+  s.enemyFaction = hasOwn(FACTIONS, s.enemyFaction) ? s.enemyFaction : (symDuel ? "north" : "south");
   s.playerCommander = hasOwn(COMMANDERS, s.playerCommander)
     ? s.playerCommander
     : getCommander(null, s.playerFaction).id;
@@ -149,7 +159,7 @@ export function normalizeState(raw) {
     s.playerHp = Math.min(s.playerMaxHp, s.playerHp + 15);
     s.artifactHpApplied = true;
   }
-  if (s.mode === "battle" && s.aiEnabled && s.enemyArtifact === "leaf_plate" && !s.enemyArtifactHpApplied) {
+  if (s.mode === "battle" && symDuel && s.enemyArtifact === "leaf_plate" && !s.enemyArtifactHpApplied) {
     s.enemyMaxHp = s.baseEnemyMaxHp + 15;
     s.enemyHp = Math.min(s.enemyMaxHp, s.enemyHp + 15);
     s.enemyArtifactHpApplied = true;
@@ -226,8 +236,8 @@ export function normalizeState(raw) {
       if (!e) continue;
       if (!e.uid) e.uid = nextUid();
       if (!hasOwn(UNIT_TYPES, e.typeId)) e.typeId = "E";
-      // In Skirmish AI mode, every enemy grid cell must be a valid roster army tile (idle/wall/attack)
-      if (s.aiEnabled) {
+      // In Skirmish AI / Async PvP mode, every enemy grid cell must be a valid roster army tile (idle/wall/attack)
+      if (symDuel) {
         const validAiState = e.state === "idle" || e.state === "wall" || e.state === "attack";
         const isStaticType = e.typeId === "E" || e.typeId === "EE" || e.typeId === "EC";
         if (!validAiState || isStaticType) {
@@ -430,7 +440,7 @@ export function setPlayerCommander(state, commanderId) {
 }
 
 export function setEnemyCommander(state, commanderId) {
-  if (!state || !state.aiEnabled) return state;
+  if (!state || !isSymmetricDuel(state)) return state;
   const cmd = getCommander(commanderId, state.enemyFaction || "north");
   const nextFaction = cmd.faction || "north";
   const fac = FACTIONS[nextFaction] || FACTIONS.north;
@@ -487,7 +497,7 @@ export function addPlayerMp(state, baseAmount) {
 }
 
 export function addEnemyMp(state, baseAmount) {
-  if (!state || state.mode !== "battle" || !state.aiEnabled || baseAmount <= 0) return 0;
+  if (!state || state.mode !== "battle" || !isSymmetricDuel(state) || baseAmount <= 0) return 0;
   const mult = state.enemyArtifact === "crown_of_elrath" ? 1.5 : 1;
   const gain = Math.round(baseAmount * mult);
   const maxMp = state.enemyMaxMp ?? 100;
@@ -1662,7 +1672,7 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
         let remainingDmg = lanes.length === 2
           ? (idx === 0 ? Math.ceil(u.dmg / 2) : Math.floor(u.dmg / 2))
           : u.dmg;
-        if (state.aiEnabled && isColumnProtectedBySanctuary(state.enemy, lane)) {
+        if (isSymmetricDuel(state) && isColumnProtectedBySanctuary(state.enemy, lane)) {
           remainingDmg = Math.max(1, Math.round(remainingDmg * 0.65));
           traitNotes.push("Enemy Sanctuary -35%");
         }
@@ -1784,7 +1794,7 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
             totalHeroDmg += remainingDmg;
             totalDmgDealt += remainingDmg;
             state.enemyHp = Math.max(0, (state.enemyHp ?? 50) - remainingDmg);
-            if (state.aiEnabled) enemyComebackMp += addEnemyMp(state, remainingDmg * 2);
+            if (isSymmetricDuel(state)) enemyComebackMp += addEnemyMp(state, remainingDmg * 2);
             if (!laneFirstHit) laneFirstHit = { r: 0, c: lane, isHero: true };
           }
         }
@@ -1801,12 +1811,12 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
         const gained = addPlayerMp(state, bonusMp);
         if (gained > 0) traitNotes.push(`${def.traitLabel} +${gained} MP`);
       }
-      if (state.aiEnabled && enemyComebackMp > 0) {
-        traitNotes.push(`AI +${enemyComebackMp} MP`);
+      if (isSymmetricDuel(state) && enemyComebackMp > 0) {
+        traitNotes.push(`${state.pvpEnabled ? "Opponent" : "AI"} +${enemyComebackMp} MP`);
       }
-      if (wallDmgDealt > 0 && state.aiEnabled) {
+      if (wallDmgDealt > 0 && isSymmetricDuel(state)) {
         const conduit = triggerWallHitTrait(state, "enemy", 1);
-        if (conduit.mpGained > 0) traitNotes.push(`AI ${conduit.label} +${conduit.mpGained} MP`);
+        if (conduit.mpGained > 0) traitNotes.push(`${state.pvpEnabled ? "Opponent" : "AI"} ${conduit.label} +${conduit.mpGained} MP`);
       }
       if (enemyWallsBroken > 0) {
         const siphon = triggerWallBrokenTrait(state, "enemy", enemyWallsBroken);
@@ -2583,8 +2593,8 @@ export function endTurn(state, { runAiTurn = null } = {}) {
     recalcDamage(state);
   }
 
-  // Check Victory right after player volleys (in Skirmish AI mode, win by defeating Enemy Hero!)
-  const enemyBoardCleared = !state.aiEnabled && countEnemies(state.enemy) === 0;
+  // Check Victory right after player volleys (in Skirmish AI / PvP mode, win by defeating Enemy Hero!)
+  const enemyBoardCleared = !isSymmetricDuel(state) && countEnemies(state.enemy) === 0;
   if ((state.enemyHp ?? 50) <= 0 || enemyBoardCleared) {
     state.outcome = "victory";
     steps.push({
@@ -3120,7 +3130,7 @@ export function castHeroSpell(state, targetCol = null) {
   if (spell.targeted && (targetCol == null || targetCol < 0 || targetCol >= COLS)) return steps;
 
   const syncAiEnemyGrid = () => {
-    if (!state.aiEnabled) return;
+    if (!isSymmetricDuel(state)) return;
     const aiClean = flipGridRows(state.enemy);
     compactPlayerGrid(aiClean);
     recalcDamage({ mode: "battle", player: aiClean, artifact: state.enemyArtifact || "none" });
@@ -3161,7 +3171,7 @@ export function castHeroSpell(state, targetCol = null) {
     if (rem > 0) {
       heroDmg = rem;
       state.enemyHp = Math.max(0, (state.enemyHp ?? 50) - heroDmg);
-      if (state.aiEnabled) addEnemyMp(state, heroDmg * 2);
+      if (isSymmetricDuel(state)) addEnemyMp(state, heroDmg * 2);
     }
     syncAiEnemyGrid();
     const heroNote = heroDmg > 0 ? ` (${heroDmg} to Enemy Hero)` : "";
@@ -3258,7 +3268,7 @@ export function castHeroSpell(state, targetCol = null) {
       }
     }
     recalcDamage(state);
-    if (state.aiEnabled) {
+    if (isSymmetricDuel(state)) {
       const aiFlip = flipGridRows(state.enemy);
       recalcDamage({ mode: "battle", player: aiFlip, artifact: state.enemyArtifact || "none" });
       state.enemy = flipGridRows(aiFlip);
@@ -3298,7 +3308,7 @@ export function castHeroSpell(state, targetCol = null) {
     });
   }
 
-  if ((state.enemyHp ?? 50) <= 0 || (!state.aiEnabled && countEnemies(state.enemy) === 0)) {
+  if ((state.enemyHp ?? 50) <= 0 || (!isSymmetricDuel(state) && countEnemies(state.enemy) === 0)) {
     state.outcome = "victory";
     steps.push({
       type: "victory",
@@ -3543,6 +3553,222 @@ export function flipPerspective(state) {
 
   recalcDamage(s);
   return s;
+}
+
+/**
+ * Builds a fresh, symmetric Turn-1 Async PvP (Play-by-Link) match between two human players.
+ */
+export function createPvpMatch(opts = {}) {
+  const seed = (opts.seed != null && Number.isFinite(Number(opts.seed)))
+    ? (Number(opts.seed) >>> 0)
+    : ((Math.floor(Math.random() * 0x7fffffff) >>> 0) || 1337);
+  const pFac = hasOwn(FACTIONS, opts.playerFaction) ? opts.playerFaction : "south";
+  const eFac = hasOwn(FACTIONS, opts.enemyFaction) ? opts.enemyFaction : "north";
+  const pCmd = getCommander(opts.playerCommander, pFac);
+  const eCmd = getCommander(opts.enemyCommander, eFac);
+  const targetTiles = opts.targetTiles ?? 20;
+  const startElites = opts.startElites ?? 2;
+  const startChamps = opts.startChamps ?? 0;
+
+  const pSeed = { rngSeed: (seed ^ 0x13579bdf) >>> 0 };
+  const eSeed = { rngSeed: (seed ^ 0x2468ace1) >>> 0 };
+  const player = createSkirmishGrid(pSeed, { targetTiles, elites: startElites, champions: startChamps, faction: pFac });
+  const enemy = flipGridRows(createSkirmishGrid(eSeed, { targetTiles, elites: startElites, champions: startChamps, faction: eFac }));
+
+  return normalizeState({
+    title: opts.title || "Async PvP Duel",
+    mode: "battle",
+    pvpEnabled: true,
+    aiEnabled: false,
+    activePlayer: 1,
+    turn: 1,
+    moves: opts.movesPerTurn ?? 3,
+    movesPerTurn: opts.movesPerTurn ?? 3,
+    enemyMovesPerTurn: opts.movesPerTurn ?? 3,
+    playerHp: opts.playerHp ?? 80,
+    enemyHp: opts.enemyHp ?? 80,
+    rngSeed: seed,
+    playerFaction: pFac,
+    enemyFaction: eFac,
+    playerCommander: pCmd.id,
+    enemyCommander: eCmd.id,
+    heroSpellId: opts.heroSpellId || pCmd.defaultSpellId || "smite",
+    enemySpellId: opts.enemySpellId || eCmd.defaultSpellId || "smite",
+    artifact: opts.artifact || "none",
+    enemyArtifact: opts.enemyArtifact || "none",
+    reserves: opts.reserves || { elites: 6, champions: 3 },
+    enemyReserves: opts.enemyReserves || { elites: 6, champions: 3 },
+    lastTurnSummary: [],
+    player,
+    enemy
+  });
+}
+
+/**
+ * Resolves the active player's end-of-turn volleys in Async PvP (Play-by-Link),
+ * builds a concise Opponent Turn Recap, and returns `{ steps, nextState }` where
+ * `nextState` is flipped to the opponent's bottom-of-board perspective ready to
+ * serialize into a `#p=` turn link (or load directly in local Hotseat mode).
+ */
+export function endPvpTurn(state, extraRecap = []) {
+  const steps = [];
+  if (!state || !state.pvpEnabled) return { steps, nextState: null };
+  if (state.outcome) {
+    return { steps, nextState: flipPerspective(state) };
+  }
+
+  // 1. Tick active player's charging formations, apply charging auras & power ramp
+  let tickedFormations = 0;
+  const rampedCells = [];
+  const chargeAuraNotes = [];
+  for (let r = 0; r < ROWS; r++) {
+    for (let c = 0; c < COLS; c++) {
+      const u = state.player[r][c];
+      if (u && u.state === "attack") {
+        const prevDmg = u.dmg;
+        u.turnsLeft = Math.max(0, (u.turnsLeft ?? 1) - 1);
+        if (u.isHead && u.isAnchor) {
+          tickedFormations++;
+          if ((u.chargeTotal ?? 1) >= 2) rampedCells.push({ r, c, prevDmg });
+          const uDef = getUnitDef(u.typeId, state.customUnits);
+          if (uDef?.trait === "mending_aura" && (u.turnsLeft ?? 0) > 0) {
+            const before = state.playerHp ?? 50;
+            const maxHp = state.playerMaxHp ?? before;
+            state.playerHp = Math.min(maxHp, before + 3);
+            if (state.playerHp > before) chargeAuraNotes.push(`Priestess Mending +${state.playerHp - before} HP`);
+          }
+          if ((uDef?.trait === "dread_drain" || uDef?.trait === "venom_coil") && (u.turnsLeft ?? 0) > 0) {
+            const lanes = u.w === 2 ? [c, c + 1] : [c];
+            let sapped = 0;
+            const sappedFids = new Set();
+            for (const lane of lanes) {
+              for (let er = ROWS - 1; er >= 0; er--) {
+                const et = state.enemy[er][lane];
+                if (et && et.state === "attack" && !sappedFids.has(et.formationId)) {
+                  sappedFids.add(et.formationId);
+                  for (let rr = 0; rr < ROWS; rr++) {
+                    for (let cc = 0; cc < COLS; cc++) {
+                      const tile = state.enemy[rr][cc];
+                      if (tile && tile.formationId === et.formationId) {
+                        tile.dmgPenalty = (tile.dmgPenalty || 0) + 2;
+                        tile.dmg = Math.max(1, (tile.dmg || 1) - 2);
+                        if (tile.fullDmg != null) tile.fullDmg = Math.max(1, tile.fullDmg - 2);
+                      }
+                    }
+                  }
+                  sapped += 2;
+                }
+              }
+            }
+            if (sapped > 0) {
+              for (let pr = 0; pr < ROWS; pr++) {
+                for (let pc = 0; pc < COLS; pc++) {
+                  const tile = state.player[pr][pc];
+                  if (tile && tile.formationId === u.formationId) {
+                    tile.bonusDmg = (tile.bonusDmg || 0) + sapped;
+                  }
+                }
+              }
+              chargeAuraNotes.push(`${uDef.name} drained ${sapped} DMG`);
+            }
+          }
+        }
+      }
+    }
+  }
+  if (tickedFormations > 0) {
+    recalcDamage(state);
+    const boostedCells = rampedCells.filter(({ r, c, prevDmg }) => {
+      const u = state.player[r][c];
+      return u && u.dmg > prevDmg;
+    }).map(({ r, c }) => ({ r, c }));
+    const auraText = chargeAuraNotes.length ? ` [${chargeAuraNotes.join(" · ")}]` : "";
+    steps.push({
+      type: "charge",
+      rampedCells: boostedCells,
+      snapshot: cloneState(state),
+      text: `Attack formations advance their charge...${auraText}`
+    });
+  }
+
+  // 2. Fire ready formations (turnsLeft === 0)
+  const volleySteps = resolveVolley(state, { onlyReady: true });
+  steps.push(...volleySteps);
+
+  // 3. Compact both grids cleanly after combat
+  if (volleySteps.length > 0) {
+    compactPlayerGrid(state.player);
+    let fuseGuard = 0;
+    while (checkWallFusion(state, steps) && fuseGuard++ < 48) {}
+    recalcDamage(state);
+
+    const enemyClean = flipGridRows(state.enemy);
+    compactPlayerGrid(enemyClean);
+    recalcDamage({ mode: "battle", player: enemyClean, artifact: state.enemyArtifact || "none", customUnits: state.customUnits });
+    state.enemy = flipGridRows(enemyClean);
+  }
+
+  // Build concise Opponent Turn Recap (up to 6 highlights)
+  const actorTag = `P${state.activePlayer || 1}`;
+  const summary = [];
+  if (Array.isArray(extraRecap)) {
+    for (const line of extraRecap) {
+      if (typeof line === "string" && line.trim()) summary.push(`${actorTag}: ${line.trim().slice(0, 125)}`);
+    }
+  }
+  for (const st of volleySteps) {
+    if (st.text) summary.push(`${actorTag}: ${st.text.slice(0, 125)}`);
+  }
+  if (!summary.length) summary.push(`${actorTag} ended Turn ${state.turn || 1}.`);
+  const trimmedSummary = summary.slice(-6);
+
+  // 4. Check Victory (Enemy Hero at 0 HP)
+  if ((state.enemyHp ?? 50) <= 0) {
+    state.outcome = "victory";
+    state.lastTurnSummary = trimmedSummary;
+    steps.push({
+      type: "victory",
+      snapshot: cloneState(state),
+      text: `VICTORY! Player ${state.activePlayer || 1} defeated the opposing Hero!`
+    });
+    const nextState = flipPerspective(state);
+    nextState.lastTurnSummary = trimmedSummary;
+    return { steps, nextState };
+  }
+
+  // 5. Flip perspective cleanly to opponent's turn
+  const nextState = flipPerspective(state);
+  nextState.activePlayer = state.activePlayer === 2 ? 1 : 2;
+  if (nextState.activePlayer === 1) {
+    nextState.turn = (state.turn || 1) + 1;
+  }
+
+  // Apply Commander Cairn Regrowth (+2 HP to damaged walls) for the newly active player
+  if (getCommander(nextState.playerCommander, nextState.playerFaction).wallTrait === "regrowth") {
+    let regened = 0;
+    for (let wr = 0; wr < ROWS; wr++) {
+      for (let wc = 0; wc < COLS; wc++) {
+        const w = nextState.player[wr][wc];
+        if (!w || w.state !== "wall") continue;
+        const maxCap = Math.max(w.maxHp || 0, w.wallBaseHp || WALL_BASE_HP);
+        if (w.hp < maxCap) {
+          w.hp = Math.min(maxCap, w.hp + 2);
+          w.wallTier = computeWallTier(w.hp, w.wallBaseHp || WALL_BASE_HP);
+          regened++;
+        }
+      }
+    }
+    if (regened > 0) {
+      trimmedSummary.push(`Cairn Regrowth: +2 HP to ${regened} wall${regened === 1 ? "" : "s"}.`);
+    }
+  }
+
+  nextState.moves = nextState.movesPerTurn || 3;
+  nextState.freeReinforceUsed = false;
+  nextState.lastTurnSummary = trimmedSummary.slice(-6);
+  recalcDamage(nextState);
+
+  return { steps, nextState };
 }
 
 

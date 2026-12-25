@@ -10,7 +10,7 @@ import {
   getBackMostIdleUid, findUnitAnchorByUid, findDropRow,
   countEnemies, countOccupiedTiles, resolveVolley, endTurn, callReinforcements, canCallReinforcements,
   isFreeReinforceAvailable, getReinforceSummary, canCastHeroSpell, castHeroSpell,
-  flipGridRows, createSkirmishGrid
+  flipGridRows, createSkirmishGrid, createPvpMatch, endPvpTurn, flipPerspective
 } from "./engine.js";
 import {
   getHeroProgressInfo, getLevelXpReward, computeRetroactiveXp,
@@ -540,7 +540,7 @@ function syncHudArt(snapshot = state) {
   if (enemyWrap) {
     const eMp = Math.max(0, snapshot.enemyMp ?? 0);
     const eMpMax = Math.max(1, snapshot.enemyMaxMp || 100);
-    enemyWrap.classList.toggle("is-mp-ready", isBattle && Boolean(snapshot.aiEnabled) && eMp >= eMpMax && !snapshot.outcome);
+    enemyWrap.classList.toggle("is-mp-ready", isBattle && Boolean(snapshot.aiEnabled || snapshot.pvpEnabled) && eMp >= eMpMax && !snapshot.outcome);
     const eCmd = getCommander(snapshot.enemyCommander, snapshot.enemyFaction || "north");
     const northFile = getCommanderPortraitFile(eCmd.id, "north");
     const northImg = $("hero-north-portrait");
@@ -594,6 +594,9 @@ function syncHudArt(snapshot = state) {
 
 let warRoomOpen = false;
 let warRoomPreviewCmdId = null;
+let pvpHandoffOpen = false;
+let pvpPendingNextState = null;
+let pvpTurnHighlights = [];
 
 function isWarRoomEditable(snapshot = state) {
   return snapshot?.mode === "battle" && !snapshot.outcome && (snapshot.turn || 1) === 1 && history.length === 0;
@@ -946,7 +949,11 @@ function closeWarRoomModal() {
 function render(snapshot = state) {
   cancelLongPress();
   const isBattle = snapshot.mode === "battle";
+  const isPvp = isBattle && Boolean(snapshot.pvpEnabled);
   const isSkirmish = isBattle && Boolean(snapshot.aiEnabled);
+  const isSymmetric = isSkirmish || isPvp;
+  const activeSeat = snapshot.activePlayer === 2 ? 2 : 1;
+  const oppSeat = activeSeat === 1 ? 2 : 1;
   const enemiesLeft = countEnemies(snapshot.enemy);
   renderGrid($("enemy-grid"), snapshot.enemy, true, snapshot.mode);
   renderGrid($("player-grid"), snapshot.player, false, snapshot.mode);
@@ -960,22 +967,27 @@ function render(snapshot = state) {
   $("enemy-hero-cluster")?.classList.toggle("hidden", !isBattle);
   $("puzzle-target-card")?.classList.toggle("hidden", isBattle);
   $("player-reserves-card")?.classList.toggle("hidden", !isBattle);
-  $("enemy-reserves-card")?.classList.toggle("hidden", !isSkirmish);
+  $("enemy-reserves-card")?.classList.toggle("hidden", !isSymmetric);
 
   const wrBtnLabel = $("war-room-btn-label");
   if (wrBtnLabel) {
     const pCmd = getCommander(snapshot.playerCommander, snapshot.playerFaction || "south");
+    const seatPrefix = isPvp ? `P${activeSeat} · ` : "";
     wrBtnLabel.textContent = isWarRoomEditable(snapshot)
-      ? `👑 ${pCmd.name} · Army`
-      : `👑 ${pCmd.name} · Codex`;
+      ? `👑 ${seatPrefix}${pCmd.name} · Army`
+      : `👑 ${seatPrefix}${pCmd.name} · Codex`;
   }
 
   if ($("enemy-nameplate")) {
     const eCmd = getCommander(snapshot.enemyCommander, snapshot.enemyFaction);
-    $("enemy-nameplate").textContent = isSkirmish ? eCmd.name : "Enemy Garrison";
+    $("enemy-nameplate").textContent = isPvp
+      ? `P${oppSeat} · ${eCmd.name}`
+      : isSkirmish
+        ? eCmd.name
+        : "Enemy Garrison";
     const eWrap = $("enemy-portrait-wrap");
     if (eWrap) {
-      eWrap.title = isSkirmish && eCmd.wallTraitLabel
+      eWrap.title = isSymmetric && eCmd.wallTraitLabel
         ? `${eCmd.name} (${eCmd.title}) — ${eCmd.wallTraitLabel}: ${eCmd.wallTraitDesc}`
         : eCmd.name;
     }
@@ -1019,18 +1031,24 @@ function render(snapshot = state) {
   if (eDiamond) {
     const enemyTurnActive = isBattle && !snapshot.outcome && activeAnimKind === "combat";
     eDiamond.classList.toggle("is-active", enemyTurnActive);
-    eDiamond.classList.toggle("hidden", !isSkirmish && !enemyTurnActive);
+    eDiamond.classList.toggle("hidden", !isSymmetric && !enemyTurnActive);
     if (eDiamondVal) {
-      eDiamondVal.textContent = isSkirmish ? `AI · ${snapshot.enemyMovesPerTurn || 3}` : String(enemiesLeft);
+      eDiamondVal.textContent = isPvp
+        ? `P${oppSeat} · ${snapshot.enemyMovesPerTurn || 3}`
+        : isSkirmish
+          ? `AI · ${snapshot.enemyMovesPerTurn || 3}`
+          : String(enemiesLeft);
     }
-    eDiamond.title = isSkirmish
-      ? `Enemy AI Moves / Turn: ${snapshot.enemyMovesPerTurn || 3}`
-      : `Enemies Remaining: ${enemiesLeft}`;
+    eDiamond.title = isPvp
+      ? `Player ${oppSeat} Moves / Turn: ${snapshot.enemyMovesPerTurn || 3}`
+      : isSkirmish
+        ? `Enemy AI Moves / Turn: ${snapshot.enemyMovesPerTurn || 3}`
+        : `Enemies Remaining: ${enemiesLeft}`;
   }
 
   $("enemy-hp-wrap")?.classList.toggle("hidden", !isBattle);
-  $("enemy-mp-wrap")?.classList.toggle("hidden", !isSkirmish);
-  $("enemy-spell-gauge")?.classList.toggle("hidden", !isSkirmish);
+  $("enemy-mp-wrap")?.classList.toggle("hidden", !isSymmetric);
+  $("enemy-spell-gauge")?.classList.toggle("hidden", !isSymmetric);
   $("player-hp-wrap")?.classList.toggle("hidden", !isBattle);
   $("player-hp-digits")?.classList.toggle("hidden", !isBattle);
   $("player-mp-wrap")?.classList.toggle("hidden", !isBattle);
@@ -1056,9 +1074,11 @@ function render(snapshot = state) {
 
     const enemyLvEl = $("enemy-lv-crest");
     if (enemyLvEl) {
-      enemyLvEl.textContent = isSkirmish
-        ? (snapshot.aiDifficulty === "diabolical" ? "LV 10" : snapshot.aiDifficulty === "casual" ? "LV 4" : "LV 7")
-        : "BOSS";
+      enemyLvEl.textContent = isPvp
+        ? `PVP · P${oppSeat}`
+        : isSkirmish
+          ? (snapshot.aiDifficulty === "diabolical" ? "LV 10" : snapshot.aiDifficulty === "casual" ? "LV 4" : "LV 7")
+          : "BOSS";
     }
 
     const mpMax = Math.max(1, snapshot.playerMaxMp || 100);
@@ -1070,7 +1090,7 @@ function render(snapshot = state) {
     $("player-mp-wrap")?.setAttribute?.("aria-valuemax", String(mpMax));
     $("player-mp-wrap")?.setAttribute?.("aria-valuenow", String(mp));
 
-    if (isSkirmish) {
+    if (isSymmetric) {
       const eMpMax = Math.max(1, snapshot.enemyMaxMp || 100);
       const eMp = Math.max(0, Math.min(eMpMax, snapshot.enemyMp ?? 0));
       const eMpPct = Math.round((eMp / eMpMax) * 100);
@@ -1086,7 +1106,7 @@ function render(snapshot = state) {
         const eSpell = HERO_SPELLS[snapshot.enemySpellId] || HERO_SPELLS.smite;
         eGauge.style.setProperty("--charge-pct", `${eMpPct}%`);
         eGauge.classList.toggle("is-ready", eReady);
-        eGauge.title = `AI Spell: ${eSpell.name} (${eMp}/${eMpMax} MP) — ${eSpell.desc}`;
+        eGauge.title = `${isPvp ? `P${oppSeat}` : "AI"} Spell: ${eSpell.name} (${eMp}/${eMpMax} MP) — ${eSpell.desc}`;
         if ($("enemy-spell-label")) $("enemy-spell-label").textContent = eReady ? "READY" : `${eMpPct}%`;
       }
 
@@ -1105,10 +1125,14 @@ function render(snapshot = state) {
   const launchBtn = $("btn-launch");
   const launchLabel = $("btn-launch-label");
   if (launchBtn) {
-    const btnText = isBattle ? "End Turn" : "Launch Attack!";
+    const btnText = isPvp
+      ? (snapshot.outcome ? "Send Final Link" : "End Turn & Link")
+      : isBattle
+        ? "End Turn"
+        : "Launch Attack!";
     if (launchLabel) launchLabel.textContent = btnText;
     else launchBtn.textContent = btnText;
-    launchBtn.disabled = Boolean(snapshot.outcome);
+    launchBtn.disabled = isPvp ? false : Boolean(snapshot.outcome);
     launchBtn.classList.toggle("is-turn-ready", isBattle && !snapshot.outcome && movesLeft === 0);
   }
 
@@ -2847,7 +2871,13 @@ async function onCellClick(r, c, isEnemy) {
       render();
       return;
     }
+    if (state.pvpEnabled && steps[0]?.text) pvpTurnHighlights.push(steps[0].text);
     await playSteps(steps, preSnapshot, "combat");
+    if (state.pvpEnabled && state.outcome) {
+      const fin = flipPerspective(state);
+      fin.lastTurnSummary = pvpTurnHighlights.slice(-6);
+      openPvpHandoffModal(fin);
+    }
     return;
   }
 
@@ -3189,7 +3219,13 @@ function init() {
       history.pop();
       return;
     }
+    if (state.pvpEnabled && steps[0]?.text) pvpTurnHighlights.push(steps[0].text);
     await playSteps(steps, preSnapshot, "combat");
+    if (state.pvpEnabled && state.outcome) {
+      const fin = flipPerspective(state);
+      fin.lastTurnSummary = pvpTurnHighlights.slice(-6);
+      openPvpHandoffModal(fin);
+    }
   });
 
   const drawerEl = $("info-drawer");
@@ -3232,7 +3268,8 @@ function init() {
   attachGridEvents($("enemy-grid"), true);
   document.addEventListener?.("keydown", (e) => {
     if (e.key === "Escape") {
-      if (warRoomOpen) closeWarRoomModal();
+      if (pvpHandoffOpen) closePvpHandoffModal();
+      else if (warRoomOpen) closeWarRoomModal();
       else if (isAimingSpell) cancelSpellAim();
       else if (activeDrawerTab !== null) { activeDrawerTab = null; syncDrawerUI(); }
     }
@@ -3530,6 +3567,25 @@ function init() {
       return;
     }
     if (activeAnimKind === "board") flushAnimations();
+    if (state.pvpEnabled) {
+      if (state.outcome) {
+        const finalNext = pvpPendingNextState || flipPerspective(state);
+        openPvpHandoffModal(finalNext);
+        return;
+      }
+      const preSnapshot = cloneState(state);
+      selectedUid = null;
+      const { steps, nextState } = endPvpTurn(state, pvpTurnHighlights);
+      pvpPendingNextState = nextState;
+      history = [];
+      if (steps.length) {
+        await playSteps(steps, preSnapshot, "combat");
+      } else {
+        render();
+      }
+      openPvpHandoffModal(nextState);
+      return;
+    }
     if (state.outcome) return;
     const preSnapshot = cloneState(state);
 
@@ -3581,8 +3637,43 @@ function init() {
 
   $("btn-clear-log").addEventListener("click", () => ($("combat-log").innerHTML = ""));
 
+  $("btn-start-pvp")?.addEventListener("click", () => {
+    const pvpMatch = createPvpMatch();
+    setMode("play");
+    loadPuzzle(pvpMatch, null);
+    setToast("⚔️ Async PvP started! Player 1's Turn — open War Room to pick Commander/Army or take 3 moves, then click End Turn & Link.");
+    logEvent("⚔️ Started new Async PvP (Play-by-Link) duel! Player 1 moves first.");
+  });
+
+  $("btn-close-pvp-handoff")?.addEventListener("click", closePvpHandoffModal);
+  $("btn-pvp-done")?.addEventListener("click", closePvpHandoffModal);
+  $("pvp-handoff-modal")?.addEventListener("click", (e) => {
+    if (e.target === $("pvp-handoff-modal")) closePvpHandoffModal();
+  });
+  $("btn-pvp-copy-link")?.addEventListener("click", async () => {
+    const url = $("pvp-link-input")?.value || "";
+    if (!url) return;
+    const ok = await copyTextToClipboard(url);
+    const statusEl = $("pvp-copy-status");
+    if (statusEl) {
+      statusEl.textContent = ok
+        ? "✓ Turn link copied! Paste it to your opponent."
+        : "Select and copy the URL above to send to your opponent.";
+    }
+    sfx.playSelect();
+  });
+  $("btn-pvp-hotseat")?.addEventListener("click", () => {
+    if (!pvpPendingNextState) return;
+    const next = cloneState(pvpPendingNextState);
+    closePvpHandoffModal();
+    loadPuzzle(next, null);
+  });
+
   $("btn-share").addEventListener("click", async () => {
-    const code = encodePuzzle(mode === "edit" ? buildEditorDraft() : currentPuzzle);
+    const shareTarget = mode === "edit"
+      ? buildEditorDraft()
+      : (state.pvpEnabled ? state : currentPuzzle);
+    const code = encodePuzzle(shareTarget);
     const url = `${location.origin}${location.pathname}#p=${code}`;
     try {
       window.history?.replaceState?.(null, "", `#p=${code}`);
@@ -3786,13 +3877,98 @@ function setMode(next) {
   render();
 }
 
+function closePvpHandoffModal() {
+  pvpHandoffOpen = false;
+  $("pvp-handoff-modal")?.classList.add("hidden");
+}
+
+async function copyTextToClipboard(text) {
+  let copied = false;
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      copied = true;
+    }
+  } catch {}
+  if (!copied && typeof document !== "undefined" && typeof document.execCommand === "function") {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.className = "sr-only";
+      document.body.appendChild(ta);
+      ta.select();
+      copied = document.execCommand("copy");
+      ta.remove();
+    } catch {}
+  }
+  return copied;
+}
+
+async function openPvpHandoffModal(nextState) {
+  const modal = $("pvp-handoff-modal");
+  if (!modal || !nextState) return;
+  pvpHandoffOpen = true;
+  pvpPendingNextState = cloneState(nextState);
+  const code = encodePuzzle(nextState);
+  const url = `${location.origin}${location.pathname}#p=${code}`;
+  try {
+    window.history?.replaceState?.(null, "", `#p=${code}`);
+  } catch {}
+  const nextSeat = nextState.activePlayer === 2 ? 2 : 1;
+  const isOver = Boolean(nextState.outcome);
+  if ($("pvp-handoff-title")) {
+    $("pvp-handoff-title").textContent = isOver
+      ? "🏆 Match Over — Send Final Link"
+      : `🔗 Turn Complete — Send to Player ${nextSeat}`;
+  }
+  if ($("pvp-handoff-badge")) {
+    $("pvp-handoff-badge").textContent = isOver
+      ? "Match Complete"
+      : `Turn ${nextState.turn || 1} · P${nextSeat}'s Turn`;
+  }
+  if ($("pvp-handoff-subtitle")) {
+    $("pvp-handoff-subtitle").textContent = isOver
+      ? "Send this final link so your opponent can view the deciding blow!"
+      : `Send this link to Player ${nextSeat}. When they open it, the board flips automatically to their perspective!`;
+  }
+  const listEl = $("pvp-recap-list");
+  if (listEl) {
+    listEl.innerHTML = "";
+    const items = nextState.lastTurnSummary?.length
+      ? nextState.lastTurnSummary
+      : ["Turn completed."];
+    for (const line of items) {
+      const li = document.createElement("li");
+      li.textContent = line;
+      listEl.appendChild(li);
+    }
+  }
+  const inputEl = $("pvp-link-input");
+  if (inputEl) inputEl.value = url;
+  const hotseatBtn = $("btn-pvp-hotseat");
+  if (hotseatBtn) {
+    hotseatBtn.textContent = isOver ? "👀 View Opponent's Board" : `🪑 Pass Device to Player ${nextSeat} (Hotseat)`;
+  }
+  modal.classList.remove("hidden");
+  const copied = await copyTextToClipboard(url);
+  if ($("pvp-copy-status")) {
+    $("pvp-copy-status").textContent = copied
+      ? "✓ Turn link auto-copied to clipboard!"
+      : "Copy the link above and send it to your opponent.";
+  }
+}
+
 function loadPuzzle(puzzle, starterIdx = null) {
   cancelActiveAnimations();
   closeWarRoomModal();
+  closePvpHandoffModal();
   activeStarterIndex = starterIdx;
   lastVictoryXpNote = "";
+  pvpPendingNextState = null;
+  pvpTurnHighlights = [];
   currentPuzzle = normalizeState(puzzle);
-  if (currentPuzzle.mode === "battle") {
+  if (currentPuzzle.mode === "battle" && !currentPuzzle.pvpEnabled) {
     applyHeroLevelCaps(currentPuzzle, getHeroProgressInfo(heroXp).caps);
   }
   state = cloneState(currentPuzzle);
@@ -3816,14 +3992,24 @@ function loadPuzzle(puzzle, starterIdx = null) {
     }
   }
   const gearSuffix = aiGear.length ? ` · AI: ${aiGear.join(" + ")}` : "";
-  const modeTag = currentPuzzle.aiEnabled
-    ? `Skirmish vs AI (${diffLabel}${gearSuffix})`
-    : currentPuzzle.mode === "battle"
-      ? "Multi-Turn Battle"
-      : "1-Turn Puzzle";
+  const modeTag = currentPuzzle.pvpEnabled
+    ? `Async PvP · Turn ${currentPuzzle.turn || 1} · Player ${currentPuzzle.activePlayer === 2 ? 2 : 1}'s Turn`
+    : currentPuzzle.aiEnabled
+      ? `Skirmish vs AI (${diffLabel}${gearSuffix})`
+      : currentPuzzle.mode === "battle"
+        ? "Multi-Turn Battle"
+        : "1-Turn Puzzle";
   $("puzzle-meta").textContent = `${currentPuzzle.title} · ${modeTag}`;
   renderCustomUnitList();
-  setToast("");
+  if (currentPuzzle.pvpEnabled && currentPuzzle.lastTurnSummary?.length) {
+    for (const line of currentPuzzle.lastTurnSummary) logEvent(`📨 ${line}`);
+    const latest = currentPuzzle.lastTurnSummary[currentPuzzle.lastTurnSummary.length - 1];
+    setToast(currentPuzzle.outcome
+      ? `Match complete! ${latest}`
+      : `Player ${currentPuzzle.activePlayer === 2 ? 2 : 1}'s Turn (Turn ${currentPuzzle.turn || 1}) · Last turn: ${latest}`);
+  } else {
+    setToast("");
+  }
   render();
 }
 
