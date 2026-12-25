@@ -4,7 +4,7 @@ import {
   setBattleArtifact, setHeroSpell, setPlayerLoadout, applyHeroLevelCaps,
   placePlayerUnit, placeEnemyUnit, removeUnitByUid, resolveBoard,
   getBackMostIdleUid, findUnitAnchorByUid, findDropRow,
-  countEnemies, resolveVolley, endTurn, callReinforcements, canCallReinforcements,
+  countEnemies, countOccupiedTiles, resolveVolley, endTurn, callReinforcements, canCallReinforcements,
   isFreeReinforceAvailable, getReinforceSummary, canCastHeroSpell, castHeroSpell,
   flipGridRows, createSkirmishGrid
 } from "./engine.js";
@@ -19,6 +19,8 @@ import * as audio from "./audio.js";
 import { playSpellAnimation, playSpellColumns, preloadSpellVfx, clearSpellAnimations } from "./vfx.js";
 
 const REPO_ISSUES_URL = "https://github.com/mistergog/bash-of-heroes/issues/new";
+const PUBLIC_SITE_BASE_URL = "https://mistergog.github.io/bash-of-heroes/";
+const MAX_ISSUE_CODE_LENGTH = 3500;
 const LONG_PRESS_MS = 450;
 const STYLE_STORAGE_KEY = "boh_art_style";
 const THEME_STORAGE_KEY = "boheroes_theme";
@@ -926,10 +928,20 @@ const SPELL_ICON_FILES = {
 };
 
 const HUD_PACK_STYLES = new Set(["wood", "tactical", "storybook", "pixel", "chiaroscuro"]);
+let statViewEnabled = false;
+
+/**
+ * Cross-style HUD asset resolver:
+ * Uses the active art style's bespoke HUD pack (`assets/art/<style>/hud/<file>`),
+ * falling back cleanly to `assets/art/chiaroscuro/hud/<file>` for `classic` or missing overrides.
+ */
+function getHudAssetPath(fileName, currentStyle = artStyle) {
+  const pack = HUD_PACK_STYLES.has(currentStyle) ? currentStyle : "chiaroscuro";
+  return `assets/art/${pack}/hud/${fileName}`;
+}
 
 function getHudArtSrc(style, fileName) {
-  const pack = HUD_PACK_STYLES.has(style) ? style : "chiaroscuro";
-  return `assets/art/${pack}/hud/${fileName}`;
+  return getHudAssetPath(fileName, style);
 }
 
 function setImgWithFallback(imgEl, src, fallbackSrc) {
@@ -945,95 +957,187 @@ function setImgWithFallback(imgEl, src, fallbackSrc) {
   imgEl.src = src;
 }
 
+function syncReserveThumb(imgEl, svgEl, typeId, isEnemy) {
+  if (!imgEl || !svgEl) return;
+  const artSrc = getArtSrc(artStyle, { typeId, state: "idle" }, isEnemy);
+  if (artSrc) {
+    imgEl.classList.remove("hidden");
+    svgEl.classList.add("hidden");
+    setImgWithFallback(imgEl, artSrc, `assets/art/chiaroscuro/${isEnemy ? "north_core_r.webp" : "core_r.webp"}`);
+  } else {
+    imgEl.classList.add("hidden");
+    svgEl.classList.remove("hidden");
+    const def = hasOwn(UNIT_TYPES, typeId) ? UNIT_TYPES[typeId] : UNIT_TYPES.R;
+    if (svgEl.dataset.svgId !== typeId) {
+      svgEl.dataset.svgId = typeId;
+      svgEl.innerHTML = def.svg;
+    }
+  }
+}
+
 function syncHudArt(snapshot = state) {
   const isBattle = snapshot.mode === "battle";
   const southImg = $("hero-south-portrait");
   setImgWithFallback(
     southImg,
-    getHudArtSrc(artStyle, "hero_south.webp"),
+    getHudAssetPath("hero_south.webp", artStyle),
     "assets/art/chiaroscuro/hud/hero_south.webp"
   );
 
   const enemyWrap = $("enemy-portrait-wrap");
   if (enemyWrap) {
-    enemyWrap.classList.toggle("hidden", !isBattle);
     const eMp = Math.max(0, snapshot.enemyMp ?? 0);
     const eMpMax = Math.max(1, snapshot.enemyMaxMp || 100);
     enemyWrap.classList.toggle("is-mp-ready", isBattle && Boolean(snapshot.aiEnabled) && eMp >= eMpMax && !snapshot.outcome);
     const northImg = $("hero-north-portrait");
     setImgWithFallback(
       northImg,
-      getHudArtSrc(artStyle, "hero_north.webp"),
+      getHudAssetPath("hero_north.webp", artStyle),
       "assets/art/chiaroscuro/hud/hero_north.webp"
     );
   }
 
-  const spellId = HERO_SPELLS[snapshot.heroSpellId] ? snapshot.heroSpellId : "smite";
+  const spellId = hasOwn(HERO_SPELLS, snapshot.heroSpellId) ? snapshot.heroSpellId : "smite";
   const spellFile = SPELL_ICON_FILES[spellId] || "spell_solar_smite.webp";
   setImgWithFallback(
     $("spell-btn-icon"),
-    getHudArtSrc(artStyle, spellFile),
+    getHudAssetPath(spellFile, artStyle),
     `assets/art/chiaroscuro/hud/${spellFile}`
   );
 
+  const enemySpellId = hasOwn(HERO_SPELLS, snapshot.enemySpellId) ? snapshot.enemySpellId : "smite";
+  const enemySpellFile = SPELL_ICON_FILES[enemySpellId] || "spell_solar_smite.webp";
+  setImgWithFallback(
+    $("enemy-spell-icon"),
+    getHudAssetPath(enemySpellFile, artStyle),
+    `assets/art/chiaroscuro/hud/${enemySpellFile}`
+  );
+
   const artIcon = $("artifact-icon");
+  const artBadge = $("player-artifact-badge");
+  const artId = snapshot.artifact || "none";
+  const showArt = isBattle && artId !== "none" && hasOwn(ARTIFACTS, artId);
   if (artIcon) {
-    const artId = snapshot.artifact || "none";
-    const showArt = isBattle && artId !== "none" && Boolean(ARTIFACTS[artId]);
     artIcon.classList.toggle("hidden", !showArt);
     if (showArt) {
       artIcon.alt = ARTIFACTS[artId]?.name || "";
       setImgWithFallback(artIcon, `assets/art/hud/artifact_${artId}.webp`, "");
     }
   }
+  if (artBadge) {
+    artBadge.classList.toggle("hidden", !showArt);
+    if (showArt) artBadge.textContent = `🏺 ${ARTIFACTS[artId].name}`;
+  }
+
+  // Reserve corner thumbnails match the active art style automatically
+  syncReserveThumb($("player-reserve-thumb"), $("player-reserve-svg"), "R", false);
+  const northType = snapshot.enemyFaction === "south" ? "R" : "NR";
+  syncReserveThumb($("enemy-reserve-thumb"), $("enemy-reserve-svg"), northType, true);
 }
 
 function render(snapshot = state) {
   cancelLongPress();
   const isBattle = snapshot.mode === "battle";
+  const isSkirmish = isBattle && Boolean(snapshot.aiEnabled);
+  const enemiesLeft = countEnemies(snapshot.enemy);
   renderGrid($("enemy-grid"), snapshot.enemy, true, snapshot.mode);
   renderGrid($("player-grid"), snapshot.player, false, snapshot.mode);
-  $("moves-display").textContent = snapshot.moves;
-  $("enemies-display").textContent = countEnemies(snapshot.enemy);
+  if ($("moves-display")) $("moves-display").textContent = snapshot.moves;
+  if ($("enemies-display")) $("enemies-display").textContent = enemiesLeft;
 
   $("turn-stat")?.classList.toggle("hidden", !isBattle);
-  $("stats-card")?.classList.toggle("battle-stats", isBattle);
   if ($("turn-display")) $("turn-display").textContent = snapshot.turn || 1;
 
+  // Toggle Battle Hero Clusters vs 1-Turn Puzzle Compact Cards (no dead zeroes in Puzzle Mode)
+  $("enemy-hero-cluster")?.classList.toggle("hidden", !isBattle);
+  $("puzzle-target-card")?.classList.toggle("hidden", isBattle);
+  $("battle-gear-popover")?.classList.toggle("hidden", !isBattle);
+  $("player-reserves-card")?.classList.toggle("hidden", !isBattle);
+  $("enemy-reserves-card")?.classList.toggle("hidden", !isSkirmish);
+
+  if ($("enemy-nameplate")) {
+    $("enemy-nameplate").textContent = isSkirmish
+      ? (snapshot.enemyFaction === "south" ? "North Vanguard" : "Shadow Dominion")
+      : "Enemy Garrison";
+  }
+
+  // Top-Center & Bottom-Center Baseline Turn/Move Diamonds
+  const pDiamond = $("player-move-diamond");
+  if (pDiamond) {
+    const playerTurnActive = !snapshot.outcome && (snapshot.moves ?? 0) > 0 && activeAnimKind !== "combat";
+    pDiamond.classList.toggle("is-active", playerTurnActive);
+    pDiamond.title = `Remaining Moves: ${snapshot.moves}`;
+  }
+  const eDiamond = $("enemy-move-diamond");
+  const eDiamondVal = $("enemy-diamond-val");
+  if (eDiamond) {
+    const enemyTurnActive = isBattle && !snapshot.outcome && activeAnimKind === "combat";
+    eDiamond.classList.toggle("is-active", enemyTurnActive);
+    if (eDiamondVal) {
+      eDiamondVal.textContent = isSkirmish ? String(snapshot.enemyMovesPerTurn || 3) : String(enemiesLeft);
+    }
+    eDiamond.title = isSkirmish
+      ? `Enemy AI Moves / Turn: ${snapshot.enemyMovesPerTurn || 3}`
+      : `Enemies Remaining: ${enemiesLeft}`;
+  }
+
   $("enemy-hp-wrap")?.classList.toggle("hidden", !isBattle);
-  $("enemy-mp-wrap")?.classList.toggle("hidden", !(isBattle && snapshot.aiEnabled));
+  $("enemy-mp-wrap")?.classList.toggle("hidden", !isSkirmish);
+  $("enemy-spell-gauge")?.classList.toggle("hidden", !isSkirmish);
   $("player-hp-wrap")?.classList.toggle("hidden", !isBattle);
   $("player-mp-wrap")?.classList.toggle("hidden", !isBattle);
+  $("btn-cast-spell")?.classList.toggle("hidden", !isBattle);
+
   if (isBattle) {
     const pMax = Math.max(1, snapshot.playerMaxHp || 50);
     const eMax = Math.max(1, snapshot.enemyMaxHp || 50);
     const pHp = Math.max(0, snapshot.playerHp ?? pMax);
     const eHp = Math.max(0, snapshot.enemyHp ?? eMax);
-    $("player-hp-text").textContent = `${pHp}/${pMax}`;
-    $("player-hp-fill").style.width = `${Math.round((pHp / pMax) * 100)}%`;
+    if ($("player-hp-text")) $("player-hp-text").textContent = `${pHp}/${pMax}`;
+    if ($("player-hp-fill")) $("player-hp-fill").style.width = `${Math.round((pHp / pMax) * 100)}%`;
     $("player-hp-wrap")?.setAttribute?.("aria-valuemax", String(pMax));
     $("player-hp-wrap")?.setAttribute?.("aria-valuenow", String(pHp));
-    $("enemy-hp-text").textContent = `${eHp}/${eMax}`;
-    $("enemy-hp-fill").style.width = `${Math.round((eHp / eMax) * 100)}%`;
+    if ($("enemy-hp-text")) $("enemy-hp-text").textContent = `${eHp}/${eMax}`;
+    if ($("enemy-hp-fill")) $("enemy-hp-fill").style.width = `${Math.round((eHp / eMax) * 100)}%`;
     $("enemy-hp-wrap")?.setAttribute?.("aria-valuemax", String(eMax));
     $("enemy-hp-wrap")?.setAttribute?.("aria-valuenow", String(eHp));
 
     const mpMax = Math.max(1, snapshot.playerMaxMp || 100);
     const mp = Math.max(0, Math.min(mpMax, snapshot.playerMp ?? 0));
+    const mpPct = Math.round((mp / mpMax) * 100);
     if ($("player-mp-text")) $("player-mp-text").textContent = `${mp}/${mpMax} MP`;
-    if ($("player-mp-fill")) $("player-mp-fill").style.width = `${Math.round((mp / mpMax) * 100)}%`;
+    if ($("player-mp-fill")) $("player-mp-fill").style.width = `${mpPct}%`;
     $("player-mp-wrap")?.classList.toggle("is-full", mp >= mpMax && !snapshot.outcome);
     $("player-mp-wrap")?.setAttribute?.("aria-valuemax", String(mpMax));
     $("player-mp-wrap")?.setAttribute?.("aria-valuenow", String(mp));
 
-    if (snapshot.aiEnabled) {
+    if (isSkirmish) {
       const eMpMax = Math.max(1, snapshot.enemyMaxMp || 100);
       const eMp = Math.max(0, Math.min(eMpMax, snapshot.enemyMp ?? 0));
+      const eMpPct = Math.round((eMp / eMpMax) * 100);
+      const eReady = eMp >= eMpMax && !snapshot.outcome;
       if ($("enemy-mp-text")) $("enemy-mp-text").textContent = `${eMp}/${eMpMax} MP`;
-      if ($("enemy-mp-fill")) $("enemy-mp-fill").style.width = `${Math.round((eMp / eMpMax) * 100)}%`;
-      $("enemy-mp-wrap")?.classList.toggle("is-full", eMp >= eMpMax && !snapshot.outcome);
+      if ($("enemy-mp-fill")) $("enemy-mp-fill").style.width = `${eMpPct}%`;
+      $("enemy-mp-wrap")?.classList.toggle("is-full", eReady);
       $("enemy-mp-wrap")?.setAttribute?.("aria-valuemax", String(eMpMax));
       $("enemy-mp-wrap")?.setAttribute?.("aria-valuenow", String(eMp));
+
+      const eGauge = $("enemy-spell-gauge");
+      if (eGauge) {
+        const eSpell = HERO_SPELLS[snapshot.enemySpellId] || HERO_SPELLS.smite;
+        eGauge.style.setProperty("--charge-pct", `${eMpPct}%`);
+        eGauge.classList.toggle("is-ready", eReady);
+        eGauge.title = `AI Spell: ${eSpell.name} (${eMp}/${eMpMax} MP) — ${eSpell.desc}`;
+        if ($("enemy-spell-label")) $("enemy-spell-label").textContent = eReady ? "READY" : `${eMpPct}%`;
+      }
+
+      // Top-Left Enemy Reserve Corner Bracket
+      const eTiles = countOccupiedTiles(snapshot.enemy);
+      const eRes = snapshot.enemyReserves || DEFAULT_RESERVES;
+      if ($("enemy-reserves-short")) $("enemy-reserves-short").textContent = `Army: ${eTiles}/24 tiles`;
+      if ($("enemy-reserves-detail")) {
+        $("enemy-reserves-detail").textContent = `Pool: ∞ Core · ${eRes.elites ?? 0}E · ${eRes.champions ?? 0}C`;
+      }
     }
   }
 
@@ -1094,15 +1198,20 @@ function render(snapshot = state) {
       }
       if (spellDesc) spellDesc.textContent = spell.desc;
       if (castBtn) {
+        const mpPct = Math.round((mp / mpMax) * 100);
         castBtn.disabled = !ready;
         castBtn.classList.toggle("is-ready", ready && !isAimingSpell);
         castBtn.classList.toggle("is-aiming", isAimingSpell);
+        castBtn.style.setProperty("--charge-pct", `${mpPct}%`);
+        castBtn.title = isAimingSpell
+          ? `Aiming ${spell.name} — click any enemy column (or click again to cancel)`
+          : `${spell.name} (${mp}/${mpMax} MP) — ${spell.desc}`;
         const labelEl = $("spell-btn-label");
         const nextLabel = isAimingSpell
-          ? "🎯 Click Enemy Column (Cancel)"
+          ? "AIM"
           : ready
-            ? `Cast ${spell.name} (READY!)`
-            : `${spell.name} (${mp}/${mpMax} MP)`;
+            ? "CAST!"
+            : `${mpPct}%`;
         if (labelEl) labelEl.textContent = nextLabel;
         else castBtn.textContent = nextLabel;
       }
@@ -3214,6 +3323,28 @@ function init() {
 
   $("btn-mode-play").addEventListener("click", () => setMode("play"));
   $("btn-mode-edit").addEventListener("click", () => setMode("edit"));
+
+  const toggleStatView = () => {
+    statViewEnabled = !statViewEnabled;
+    document.body.classList.toggle("stat-view-on", statViewEnabled);
+    const statBtn = $("btn-stat-view");
+    if (statBtn) {
+      statBtn.classList.toggle("is-active", statViewEnabled);
+      statBtn.setAttribute?.("aria-pressed", String(statViewEnabled));
+    }
+    sfx.playSelect();
+  };
+  $("btn-stat-view")?.addEventListener("click", toggleStatView);
+  document.addEventListener("keydown", (e) => {
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const tag = e.target?.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    if (e.key === "s" || e.key === "S") {
+      e.preventDefault();
+      toggleStatView();
+    }
+  });
+
   $("btn-dismiss-mode").addEventListener("click", () => {
     dismissMode = !dismissMode;
     $("btn-dismiss-mode").textContent = `Dismiss Mode: ${dismissMode ? "ON" : "OFF"}`;
@@ -3365,7 +3496,11 @@ function init() {
 
   $("btn-feedback").addEventListener("click", () => {
     const code = encodePuzzle(currentPuzzle);
-    const shareUrl = `${location.origin}${location.pathname}#p=${code}`;
+    const isPublicOrigin = location.origin === "https://mistergog.github.io";
+    const baseUrl = isPublicOrigin ? `${location.origin}${location.pathname}` : PUBLIC_SITE_BASE_URL;
+    const puzzleLine = code.length <= MAX_ISSUE_CODE_LENGTH
+      ? `${baseUrl}#p=${code}`
+      : "(Puzzle link too large for URL — paste from Share Puzzle)";
     const body = [
       "### What happened?",
       "(Describe the bug or suggestion here)",
@@ -3373,10 +3508,10 @@ function init() {
       "### Context (auto-filled)",
       `- **Mode:** ${mode} (${state.mode})`,
       `- **Viewport:** ${window.innerWidth}x${window.innerHeight}`,
-      `- **Puzzle Link:** ${shareUrl}`
+      `- **Puzzle Link:** ${puzzleLine}`
     ].join("\n");
     const issueUrl = `${REPO_ISSUES_URL}?title=${encodeURIComponent("[Feedback] ")}&labels=feedback&body=${encodeURIComponent(body)}`;
-    window.open(issueUrl, "_blank", "noopener");
+    window.open(issueUrl, "_blank", "noopener,noreferrer");
   });
 
   window.addEventListener("hashchange", () => {
@@ -3389,7 +3524,6 @@ function init() {
   });
 
   preloadSpellVfx();
-  if (typeof window !== "undefined") window.playSpellAnimation = playSpellAnimation;
 
   if (location.hash.startsWith("#p=")) {
     try { loadPuzzle(decodePuzzle(location.hash), null); } catch { loadPuzzle(STARTER_PUZZLES[0], 0); }
@@ -3441,11 +3575,12 @@ function cancelActiveAnimations() {
 function setMode(next) {
   cancelActiveAnimations();
   mode = next;
+  document.body.dataset.mode = mode;
   selectedUid = null;
   isAimingSpell = false;
   clearSpellAim();
-  $("play-controls").classList.toggle("hidden", mode !== "play");
-  $("edit-controls").classList.toggle("hidden", mode !== "edit");
+  $("edit-rail")?.classList.toggle("hidden", mode !== "edit");
+  $("edit-controls")?.classList.toggle("hidden", mode !== "edit");
   $("test-banner").classList.toggle("hidden", !(mode === "play" && isTestingDraft));
   $("btn-mode-play").classList.toggle("btn-primary", mode === "play");
   $("btn-mode-edit").classList.toggle("btn-primary", mode === "edit");

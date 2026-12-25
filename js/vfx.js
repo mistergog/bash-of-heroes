@@ -21,13 +21,16 @@ const SPELL_ALIASES = {
   war_horn: "war_horn"
 };
 
+const MAX_ACTIVE_OVERLAYS = 16;
+const hasOwn = (obj, key) => typeof key === "string" && Object.prototype.hasOwnProperty.call(obj, key);
 const imageCache = new Map();
 const activeOverlays = new Set();
+let vfxGeneration = 0;
 
 function resolveSpellKey(spellName) {
   if (typeof spellName !== "string") return null;
   const norm = spellName.trim().toLowerCase().replace(/[\s-]+/g, "_");
-  return Object.prototype.hasOwnProperty.call(SPELL_ALIASES, norm) ? SPELL_ALIASES[norm] : null;
+  return hasOwn(SPELL_ALIASES, norm) ? SPELL_ALIASES[norm] : null;
 }
 
 function loadVfxImage(src) {
@@ -61,6 +64,7 @@ export function preloadSpellVfx() {
  * Immediately cancels and removes all in-flight spell VFX canvas overlays.
  */
 export function clearSpellAnimations() {
+  vfxGeneration++;
   for (const entry of [...activeOverlays]) {
     entry.cancel();
   }
@@ -109,10 +113,11 @@ function computeColumnBox(hostEl, gridEl, colIndex) {
  */
 export async function playSpellAnimation(spellName, colIndex, opts = {}) {
   const key = resolveSpellKey(spellName);
-  if (!key) return;
+  if (!key || !hasOwn(SPELL_VFX_ASSETS, key)) return;
   const spec = SPELL_VFX_ASSETS[key];
   if (!spec || opts.reducedMotion) return;
 
+  const myGen = vfxGeneration;
   const flipVertical = opts.direction !== "down";
 
   const col = Math.max(0, Math.min(7, Number.isFinite(Number(colIndex)) ? Math.floor(Number(colIndex)) : 3));
@@ -124,6 +129,7 @@ export async function playSpellAnimation(spellName, colIndex, opts = {}) {
   if (!gridEl || typeof document === "undefined") return;
 
   const img = await loadVfxImage(spec.file);
+  if (myGen !== vfxGeneration) return;
   if (!img || !img.naturalWidth || !img.naturalHeight) return;
 
   const frames = spec.frames || 8;
@@ -131,8 +137,25 @@ export async function playSpellAnimation(spellName, colIndex, opts = {}) {
   const frameH = img.naturalHeight;
   if (frameW <= 0 || frameH <= 0) return;
 
-  const totalMs = Math.max(240, Math.round((opts.durationMs || spec.durationMs || 1080) * (opts.speedFactor ?? 1)));
-  const staggerMs = Math.max(0, Math.round((opts.staggerMs || 0) * (opts.speedFactor ?? 1)));
+  const rawDur = (opts.durationMs != null && Number.isFinite(Number(opts.durationMs)))
+    ? Number(opts.durationMs)
+    : (spec.durationMs || 1080);
+  const rawSpeed = (opts.speedFactor != null && Number.isFinite(Number(opts.speedFactor)))
+    ? Number(opts.speedFactor)
+    : 1;
+  const clampedSpeed = Math.max(0.1, Math.min(4, rawSpeed));
+  const totalMs = Math.max(240, Math.min(5000, Math.round(rawDur * clampedSpeed)));
+  const rawStagger = (opts.staggerMs != null && Number.isFinite(Number(opts.staggerMs)))
+    ? Number(opts.staggerMs)
+    : 0;
+  const staggerMs = Math.max(0, Math.min(2000, Math.round(rawStagger * clampedSpeed)));
+
+  // Cap concurrent canvas overlays to prevent unbounded GPU/rAF exhaustion
+  while (activeOverlays.size >= MAX_ACTIVE_OVERLAYS) {
+    const oldest = activeOverlays.values().next().value;
+    if (!oldest) break;
+    oldest.cancel();
+  }
 
   const canvas = document.createElement("canvas");
   canvas.className = "spell-vfx-canvas";

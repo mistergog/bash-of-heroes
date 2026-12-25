@@ -2,6 +2,9 @@
 const AUDIO_STORAGE_KEY = "boheroes_audio";
 const LEGACY_MUTE_KEY = "boheroes_muted";
 const GAIN_RAMP_TC = 0.018; // ~50ms smooth ramp (3 * timeConstant) to eliminate clicks/pops
+const MAX_CONCURRENT_SFX_VOICES = 24;
+const RAPID_SFX_COOLDOWN_MS = 35;
+const RAPID_SFX_TYPES = new Set(["select", "move", "dismiss"]);
 
 const DEFAULT_SETTINGS = {
   musicEnabled: true,
@@ -50,6 +53,9 @@ let stopFadeTimerId = null;
 let beatStep = 0;
 let currentPhraseIdx = 0;
 let unlockBound = false;
+let visibilityBound = false;
+let activeSfxVoices = 0;
+const lastSfxAt = new Map();
 
 function clampVol(v) {
   const n = Number(v);
@@ -188,6 +194,22 @@ export function initAudioUnlock() {
   };
   document.addEventListener("pointerdown", onFirstGesture, { passive: true });
   document.addEventListener("keydown", onFirstGesture, { passive: true });
+
+  if (!visibilityBound) {
+    visibilityBound = true;
+    document.addEventListener("visibilitychange", () => {
+      if (!audioCtx) return;
+      if (document.hidden) {
+        if (audioCtx.state === "running" && typeof audioCtx.suspend === "function") {
+          audioCtx.suspend().catch(() => {});
+        }
+      } else if (musicPlaying || settings.musicEnabled) {
+        if (audioCtx.state === "suspended" && typeof audioCtx.resume === "function") {
+          audioCtx.resume().catch(() => {});
+        }
+      }
+    });
+  }
 }
 
 // ============================================================================
@@ -301,6 +323,16 @@ function schedulePluck(c, freq, time, { peak = 0.085, decay = 1.25 } = {}) {
     filter.connect(env);
     env.connect(musicGain);
 
+    osc.onended = () => {
+      try {
+        osc.disconnect();
+        harm.disconnect();
+        harmGain.disconnect();
+        filter.disconnect();
+        env.disconnect();
+      } catch {}
+    };
+
     osc.start(time);
     harm.start(time);
     osc.stop(time + decay + 0.04);
@@ -329,6 +361,14 @@ function scheduleWarDrum(c, time, accent = false) {
     osc.connect(filter);
     filter.connect(env);
     env.connect(musicGain);
+
+    osc.onended = () => {
+      try {
+        osc.disconnect();
+        filter.disconnect();
+        env.disconnect();
+      } catch {}
+    };
 
     osc.start(time);
     osc.stop(time + 0.38);
@@ -415,7 +455,8 @@ export function stopMusic() {
 // ============================================================================
 
 function getActiveSfxCtx() {
-  if (!settings.sfxEnabled) return null;
+  if (!settings.sfxEnabled || settings.volume <= 0) return null;
+  if (activeSfxVoices >= MAX_CONCURRENT_SFX_VOICES) return null;
   const c = ensureGraph();
   if (!c) return null;
   if (c.state === "suspended" && typeof c.resume === "function") {
@@ -427,7 +468,15 @@ function getActiveSfxCtx() {
 function tone(freq, dur, { type = "triangle", gain = 0.14, endFreq = null, delay = 0 } = {}) {
   const c = getActiveSfxCtx();
   if (!c || !sfxGain) return;
+  let released = false;
+  const release = (osc, g) => {
+    if (released) return;
+    released = true;
+    activeSfxVoices = Math.max(0, activeSfxVoices - 1);
+    try { osc?.disconnect(); g?.disconnect(); } catch {}
+  };
   try {
+    activeSfxVoices++;
     const t0 = c.currentTime + delay;
     const osc = c.createOscillator();
     const g = c.createGain();
@@ -441,9 +490,12 @@ function tone(freq, dur, { type = "triangle", gain = 0.14, endFreq = null, delay
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
     osc.connect(g);
     g.connect(sfxGain);
+    osc.onended = () => release(osc, g);
     osc.start(t0);
     osc.stop(t0 + dur + 0.02);
-  } catch {}
+  } catch {
+    release(null, null);
+  }
 }
 
 function noiseBurst(dur, { gain = 0.09, cutoff = 1200, delay = 0 } = {}) {
@@ -451,7 +503,15 @@ function noiseBurst(dur, { gain = 0.09, cutoff = 1200, delay = 0 } = {}) {
   if (!c || !sfxGain) return;
   const buf = getNoiseBuffer(c);
   if (!buf) return;
+  let released = false;
+  const release = (src, filter, g) => {
+    if (released) return;
+    released = true;
+    activeSfxVoices = Math.max(0, activeSfxVoices - 1);
+    try { src?.disconnect(); filter?.disconnect(); g?.disconnect(); } catch {}
+  };
   try {
+    activeSfxVoices++;
     const src = c.createBufferSource();
     src.buffer = buf;
     const filter = c.createBiquadFilter();
@@ -464,17 +524,26 @@ function noiseBurst(dur, { gain = 0.09, cutoff = 1200, delay = 0 } = {}) {
     src.connect(filter);
     filter.connect(g);
     g.connect(sfxGain);
+    src.onended = () => release(src, filter, g);
     src.start(t0);
     src.stop(t0 + dur + 0.02);
-  } catch {}
+  } catch {
+    release(null, null, null);
+  }
 }
 
 /**
  * Plays a lightweight procedural SFX routed through `sfxGain`.
- * Silent no-op whenever `sfxEnabled` is false.
+ * Silent no-op whenever `sfxEnabled` is false or volume is 0.
  */
 export function playSfx(type, opts = {}) {
-  if (!settings.sfxEnabled) return;
+  if (!settings.sfxEnabled || settings.volume <= 0) return;
+  if (RAPID_SFX_TYPES.has(type)) {
+    const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+    const prev = lastSfxAt.get(type) ?? -Infinity;
+    if (now - prev < RAPID_SFX_COOLDOWN_MS) return;
+    lastSfxAt.set(type, now);
+  }
 
   switch (type) {
     case "select":
