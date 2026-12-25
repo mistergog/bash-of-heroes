@@ -12,8 +12,8 @@ export const UNIT_TYPES = {
   B: {
     id: "B", color: "B", tier: "core", w: 1, h: 1,
     name: "Cobalt Archer", baseDmg: 9, charge: 1, wallHp: WALL_BASE_HP,
-    trait: "indirect", traitLabel: "Indirect",
-    traitDesc: "Volleys arc over enemy walls.",
+    trait: "indirect", traitLabel: "Indirect (½ Cover)",
+    traitDesc: "Arcs over walls to hit units behind for 50% DMG (half cover); cannot bypass intact walls into Hero HP.",
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 19L19 5"/><path d="M15 5h4v4"/><path d="M5 9c4 0 10 6 10 10"/></svg>`
   },
   G: {
@@ -36,7 +36,7 @@ export const UNIT_TYPES = {
     id: "BE", color: "B", tier: "elite", w: 1, h: 2,
     name: "Cobalt Mage", baseDmg: 18, charge: 2,
     trait: "arcane_snipe", traitLabel: "Arcane Snipe",
-    traitDesc: "Indirect; adds +1 turn to hit enemy's attack timer.",
+    traitDesc: "True Indirect (ignores walls & cover); adds +1 turn to hit enemy's attack timer.",
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M12 12v9M8 18h8M6 4l2 2M18 4l-2 2"/></svg>`
   },
   GE: {
@@ -50,21 +50,21 @@ export const UNIT_TYPES = {
   // Champion 2x2 Units (activated by 4 matching Core units behind them)
   RC: {
     id: "RC", color: "R", tier: "champion", w: 2, h: 2,
-    name: "Crimson Dragon", baseDmg: 42, charge: 3,
+    name: "Crimson Dragon", baseDmg: 56, charge: 3,
     trait: "firebreath", traitLabel: "Firebreath",
     traitDesc: "Deals 4 bonus splash DMG to all enemies in the frontmost occupied row on launch.",
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l4-10 4 4 4-4 4 10H4z"/><path d="M6 20h12"/></svg>`
   },
   BC: {
     id: "BC", color: "B", tier: "champion", w: 2, h: 2,
-    name: "Cobalt Archangel", baseDmg: 36, charge: 3,
+    name: "Cobalt Archangel", baseDmg: 48, charge: 3,
     trait: "divine_grace", traitLabel: "Divine Grace",
-    traitDesc: "Indirect; heals Player Hero HP by 10 on launch.",
+    traitDesc: "True Indirect (ignores walls & cover); heals Player Hero HP by 10 on launch.",
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M5 8l7-5 7 5M3 14c4-2 6-1 9 2 3-3 5-4 9-2"/></svg>`
   },
   GC: {
     id: "GC", color: "G", tier: "champion", w: 2, h: 2,
-    name: "Emerald Treant", baseDmg: 34, charge: 2,
+    name: "Emerald Treant", baseDmg: 48, charge: 2,
     trait: "rootwall", traitLabel: "Rootwall",
     traitDesc: "Fortifies all friendly walls by +5 HP on launch.",
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l6 6h-3l4 5h-4v7H9v-7H5l4-5H6l6-6z"/></svg>`

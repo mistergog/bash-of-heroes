@@ -10,6 +10,8 @@ import {
 import { runAiTurn } from "./ai.js";
 import { encodePuzzle, decodePuzzle } from "./serializer.js";
 import * as sfx from "./sfx.js";
+import * as audio from "./audio.js";
+import { playSpellAnimation, playSpellColumns, preloadSpellVfx, clearSpellAnimations } from "./vfx.js";
 
 const REPO_ISSUES_URL = "https://github.com/mistergog/bash-of-heroes/issues/new";
 const LONG_PRESS_MS = 450;
@@ -117,7 +119,7 @@ const STARTER_PUZZLES = [
     "8. Over the Ramparts",
     1,
     [[0,3,"B"],[1,3,"R"],[2,3,"B"],[3,3,"B"]],
-    [[5,3,{ hp: 25, isWall: true }],[4,3,9]]
+    [[5,3,{ hp: 25, isWall: true }],[4,3,5]]
   ),
   buildPuzzle(
     "9. Breach the Gate",
@@ -175,7 +177,7 @@ const STARTER_PUZZLES = [
     ],
     [
       [5,1,4],
-      [4,3,{ typeId: "EC", hp: 46 }],
+      [4,3,{ typeId: "EC", hp: 60 }],
       [5,6,4]
     ]
   ),
@@ -200,7 +202,7 @@ const STARTER_PUZZLES = [
     [
       [5,3,{ hp: 30, isWall: true }],
       [5,4,{ hp: 30, isWall: true }],
-      [3,3,{ typeId: "EC", hp: 33 }]
+      [3,3,{ typeId: "EC", hp: 27 }]
     ]
   ),
   buildPuzzle(
@@ -227,8 +229,8 @@ const STARTER_PUZZLES = [
     [
       [5,3,{ hp: 30, isWall: true }],
       [5,4,{ hp: 30, isWall: true }],
-      [3,3,{ typeId: "EE", hp: 18 }],
-      [3,4,{ typeId: "EE", hp: 18 }]
+      [3,3,{ typeId: "EE", hp: 24 }],
+      [3,4,{ typeId: "EE", hp: 24 }]
     ]
   ),
   buildPuzzle(
@@ -244,7 +246,7 @@ const STARTER_PUZZLES = [
       [5,2,{ hp: 30, isWall: true }],
       [4,2,2],
       [5,5,{ hp: 30, isWall: true }],
-      [4,5,9]
+      [4,5,5]
     ]
   ),
   buildPuzzle(
@@ -270,8 +272,8 @@ const STARTER_PUZZLES = [
     ],
     [
       [5,1,{ hp: 25, isWall: true }],
-      [4,1,9],
-      [4,3,{ typeId: "EC", hp: 46 }],
+      [4,1,5],
+      [4,3,{ typeId: "EC", hp: 60 }],
       [5,6,4]
     ]
   ),
@@ -317,7 +319,7 @@ const STARTER_PUZZLES = [
     [
       [5,3,{ hp: 30, isWall: true }],
       [5,4,{ hp: 30, isWall: true }],
-      [3,3,{ typeId: "EC", hp: 36 }]
+      [3,3,{ typeId: "EC", hp: 48 }]
     ]
   ),
   buildPuzzle(
@@ -392,7 +394,7 @@ const STARTER_PUZZLES = [
     [
       [5,3,{ hp: 30, isWall: true }],
       [5,4,{ hp: 30, isWall: true }],
-      [3,3,{ typeId: "EC", hp: 40 }]
+      [3,3,{ typeId: "EC", hp: 32 }]
     ]
   ),
   buildPuzzle(
@@ -406,7 +408,7 @@ const STARTER_PUZZLES = [
     [
       [5,2,15],
       [5,3,{ hp: 30, isWall: true }],
-      [4,3,9],
+      [4,3,5],
       [5,4,15]
     ]
   ),
@@ -424,10 +426,10 @@ const STARTER_PUZZLES = [
     ],
     [
       [5,1,{ hp: 25, isWall: true }],
-      [4,1,12],
-      [4,3,{ typeId: "EC", hp: 46 }],
+      [4,1,6],
+      [4,3,{ typeId: "EC", hp: 60 }],
       [5,6,{ hp: 25, isWall: true }],
-      [4,6,12],
+      [4,6,6],
       [5,7,4]
     ]
   ),
@@ -484,7 +486,7 @@ const STARTER_PUZZLES = [
     ],
     [
       [5,1,4],
-      [4,3,{ typeId: "EC", hp: 64 }],
+      [4,3,{ typeId: "EC", hp: 78 }],
       [5,6,4]
     ]
   ),
@@ -499,7 +501,7 @@ const STARTER_PUZZLES = [
     [
       [5,3,{ hp: 30, isWall: true }],
       [5,4,{ hp: 30, isWall: true }],
-      [3,3,{ typeId: "EC", hp: 51 }]
+      [3,3,{ typeId: "EC", hp: 57 }]
     ]
   ),
   buildPuzzle(
@@ -944,7 +946,7 @@ function getUnitTooltip(u, isEnemy, levelMode = "puzzle") {
   if (levelMode === "battle" && u.state === "idle") {
     const maxIdle = IDLE_UNIT_HP[u.tier] ?? 4;
     const curIdle = u.hp ?? maxIdle;
-    return `${prefix}${def.name} (Idle HP: ${curIdle}/${maxIdle} · ${def.baseDmg} DMG, ${def.charge}T charge)${traitStr}`;
+    return `${prefix}${def.name} (Idle Shield: ${curIdle} HP — dies if hit, blocks up to ${curIdle} DMG · ${def.baseDmg} DMG, ${def.charge}T charge)${traitStr}`;
   }
   return `${prefix}${def.name} (${def.baseDmg} DMG, ${def.charge}T charge)${traitStr}`;
 }
@@ -1383,11 +1385,11 @@ async function playVolleyVfx(step, myRunId = animRunId) {
       addVfxNode(svgEl("circle", { cx: dst.x, cy: dst.y, r: sz * 0.34, fill: "rgba(255, 200, 82, 0.7)", class: "vfx-shatter" }, 270), 300);
       triggerClassPulse(eGrid, "vfx-micro-shake", 240);
     } else if (typeId === "B") {
-      // Parabolic arrow arc scaling up at apex to fly over walls
-      const midX = (src.x + dst.x) / 2 + sz * 0.32;
-      const midY = (src.y + dst.y) / 2 - sz * 0.35;
-      const pathStr = `M ${src.x} ${src.y} Q ${midX} ${midY} ${dst.x} ${dst.y}`;
-      addVfxNode(svgEl("path", { d: pathStr, class: "vfx-arc-trail", stroke: "rgba(122, 198, 255, 0.7)", "stroke-width": 2.5, "stroke-dasharray": "6 5" }, 310), 340);
+      // Parabolic arrow arc when flying over a wall; crisp direct arrow shot when striking open lane or hitting a wall head-on
+      const pathStr = step.arcedWall
+        ? `M ${src.x} ${src.y} Q ${(src.x + dst.x) / 2 + sz * 0.34} ${(src.y + dst.y) / 2 - sz * 0.38} ${dst.x} ${dst.y}`
+        : `M ${src.x} ${src.y} L ${dst.x} ${dst.y}`;
+      addVfxNode(svgEl("path", { d: pathStr, class: "vfx-arc-trail", stroke: "rgba(122, 198, 255, 0.78)", "stroke-width": 2.5, "stroke-dasharray": "6 5" }, 310), 340);
       const arrow = svgEl("g", { class: "vfx-arc-proj" }, 310);
       arrow.style.offsetPath = `path("${pathStr}")`;
       arrow.appendChild(svgEl("polygon", { points: "10,0 -8,-4 -4,0 -8,4", fill: "#eef7ff", stroke: "#2c6cb0", "stroke-width": 1.6 }, 310));
@@ -1679,8 +1681,17 @@ async function playSteps(steps, preSnapshot, kind = "board") {
         if (!e) return 0;
         if (e.state === "attack") return e.dmg ?? 1;
         if (e.hp != null) return e.hp;
-        return e.state === "idle" ? 4 : 9;
+        return e.state === "idle" ? (IDLE_UNIT_HP[e.tier] ?? 4) : 9;
       };
+
+      (step.coverWallCells || []).forEach((wc) => {
+        const wEl = getCellEl($("enemy-grid"), wc.r, wc.c)?.querySelector(".unit");
+        triggerClassPulse(wEl, "vfx-wall-glow", 360);
+        spawnCallout($("enemy-grid"), wc.r, wc.c, "COVER ½", "blue");
+      });
+      (step.heroShieldedCols || []).forEach((hc) => {
+        spawnCallout($("enemy-grid"), 0, hc, "WALL SHIELDS HERO!", "blue");
+      });
 
       let anyHit = false;
       for (let er = 0; er < ROWS; er++) {
@@ -1694,9 +1705,7 @@ async function playSteps(steps, preSnapshot, kind = "board") {
             const dealt = Math.max(1, beforeVal - afterVal);
             const cell = getCellEl($("enemy-grid"), er, ec);
             cell?.querySelector(".unit")?.classList.add("anim-hit");
-            const isShatteredAiBoss = !afterEnemy && beforeEnemy.state === "idle"
-              && (beforeEnemy.tier === "elite" || beforeEnemy.tier === "champion");
-            spawnCallout($("enemy-grid"), er, ec, isShatteredAiBoss ? "SHATTERED!" : `-${dealt}`, "dmg");
+            spawnCallout($("enemy-grid"), er, ec, `-${dealt}`, "dmg");
           }
         }
       }
@@ -1759,6 +1768,14 @@ async function playSteps(steps, preSnapshot, kind = "board") {
         getCellEl($("enemy-grid"), step.r, step.c)?.querySelector(".unit")?.classList.add("anim-hit");
         spawnCallout($("enemy-grid"), step.r, step.c, `-${step.thornsDealt}`, "dmg");
       }
+      (step.coverWallCells || []).forEach((wc) => {
+        const wEl = getCellEl($("player-grid"), wc.r, wc.c)?.querySelector(".unit");
+        triggerClassPulse(wEl, "vfx-wall-glow", 360);
+        spawnCallout($("player-grid"), wc.r, wc.c, "COVER ½", "blue");
+      });
+      (step.heroShieldedCols || []).forEach((hc) => {
+        spawnCallout($("player-grid"), ROWS - 1, hc, "WALL SHIELDS HERO!", "blue");
+      });
       if (step.heroDmg > 0) {
         spawnCallout($("player-grid"), ROWS - 1, step.c, `HERO -${step.heroDmg}`, "dmg");
       }
@@ -1808,54 +1825,31 @@ async function playSteps(steps, preSnapshot, kind = "board") {
       setToast(step.text);
       logEvent(step.text);
 
-      // Telegraph pause so the player unmistakably sees the AI Spell before damage lands!
-      await delay(prefersReducedMotion() ? 220 : 480, myRunId);
+      // Telegraph pause so the player unmistakably sees the AI Spell before impact
+      await delay(prefersReducedMotion() ? 240 : 560, myRunId);
       if (myRunId !== animRunId) {
         if (banner) banner.classList.add("hidden");
         return false;
       }
 
-      if (!prefersReducedMotion()) {
-        if (step.spellId === "smite" && step.col != null) {
-          const topC = getStageCellCenter(pGrid, 0, step.col);
-          const botC = getStageCellCenter(pGrid, ROWS - 1, step.col);
-          if (topC && botC) {
-            addVfxNode(svgEl("line", {
-              x1: topC.x, y1: topC.y - topC.size * 0.5,
-              x2: botC.x, y2: botC.y + botC.size * 0.5,
-              class: "vfx-smite-beam", stroke: "#ff4444"
-            }, 420), 440);
-            addVfxNode(svgEl("line", {
-              x1: topC.x, y1: topC.y - topC.size * 0.5,
-              x2: botC.x, y2: botC.y + botC.size * 0.5,
-              class: "vfx-smite-beam", stroke: "#ffe4b5"
-            }, 280), 300);
-          }
-          triggerClassPulse(pGrid, "vfx-micro-shake", 260);
-        } else if (step.spellId === "shatter") {
-          (step.shatteredCells || []).forEach((pos) => {
-            const pt = getStageCellCenter(pGrid, pos.r, pos.c);
-            if (pt) {
-              addVfxNode(svgEl("circle", {
-                cx: pt.x, cy: pt.y, r: pt.size * 0.48,
-                class: "vfx-fuse-ring", stroke: "#ff5c5c"
-              }, 300), 320);
-            }
-            spawnCallout(pGrid, pos.r, pos.c, "SHATTER!", "dmg");
-          });
-          triggerClassPulse(pGrid, "vfx-micro-shake", 260);
-        } else if (step.spellId === "chrono") {
-          (step.delayedCells || []).forEach((pos) => {
-            const pt = getStageCellCenter(pGrid, pos.r, pos.c);
-            if (pt) {
-              addVfxNode(svgEl("circle", {
-                cx: pt.x, cy: pt.y, r: pt.size * 0.46,
-                class: "vfx-fuse-ring", stroke: "#ff6699"
-              }, 300), 320);
-            }
-            spawnCallout(pGrid, pos.r, pos.c, "+2⏳", "dmg");
-          });
-        }
+      const vfxOpts = { speedFactor: speedFactor(), reducedMotion: prefersReducedMotion() };
+      if (step.spellId === "smite" && step.col != null) {
+        void playSpellAnimation("solar_smite", step.col, { ...vfxOpts, gridEl: pGrid });
+        if (!prefersReducedMotion()) triggerClassPulse(pGrid, "vfx-micro-shake", 260);
+      } else if (step.spellId === "shatter") {
+        const cols = (step.shatteredCells || []).map((pos) => pos.c);
+        void playSpellColumns("wallbreaker", cols.length ? cols : [2, 3, 4, 5], { ...vfxOpts, gridEl: pGrid });
+        (step.shatteredCells || []).forEach((pos) => spawnCallout(pGrid, pos.r, pos.c, "SHATTER!", "dmg"));
+        if (!prefersReducedMotion()) triggerClassPulse(pGrid, "vfx-micro-shake", 260);
+      } else if (step.spellId === "chrono") {
+        const dCols = (step.delayedCells || []).map((pos) => pos.c);
+        void playSpellColumns("time_warp", dCols.length ? dCols : [2, 4, 5], { ...vfxOpts, gridEl: pGrid });
+        (step.delayedCells || []).forEach((pos) => spawnCallout(pGrid, pos.r, pos.c, "+2⏳", "dmg"));
+      } else if (step.spellId === "mend") {
+        const wCols = (step.fortifiedWallCells || []).map((pos) => pos.c);
+        void playSpellColumns("divine_mend", wCols.length ? wCols : [2, 3, 4, 5], { ...vfxOpts, gridEl: eGrid });
+      } else if (step.spellId === "rally") {
+        void playSpellColumns("war_horn", [2, 3, 4, 5], { ...vfxOpts, gridEl: eGrid });
       }
       render(step.snapshot);
       if (step.spellId === "smite") {
@@ -1889,7 +1883,7 @@ async function playSteps(steps, preSnapshot, kind = "board") {
       } else if (step.spellId === "rally") {
         spawnCallout(eGrid, ROWS - 1, 3, "AI WAR HORN!", "dmg");
       }
-      await delay(520, myRunId);
+      await delay(prefersReducedMotion() ? 260 : 950, myRunId);
       if (banner) banner.classList.add("hidden");
       prev = step.snapshot;
       continue;
@@ -1899,48 +1893,68 @@ async function playSteps(steps, preSnapshot, kind = "board") {
       sfx.playSpellCast();
       const eGrid = $("enemy-grid");
       const pGrid = $("player-grid");
-      if (!prefersReducedMotion()) {
-        if (step.spellId === "smite" && step.col != null) {
-          const topC = getStageCellCenter(eGrid, 0, step.col);
-          const botC = getStageCellCenter(eGrid, ROWS - 1, step.col);
-          if (topC && botC) {
-            addVfxNode(svgEl("line", {
-              x1: topC.x, y1: topC.y - topC.size * 0.6,
-              x2: botC.x, y2: botC.y + botC.size * 0.45,
-              class: "vfx-smite-beam", stroke: "#ffe47a"
-            }, 380), 400);
-            addVfxNode(svgEl("line", {
-              x1: topC.x, y1: topC.y - topC.size * 0.6,
-              x2: botC.x, y2: botC.y + botC.size * 0.45,
-              class: "vfx-smite-beam", stroke: "#ffffff"
-            }, 260), 280);
-          }
-        } else if (step.spellId === "shatter") {
-          (step.shatteredCells || []).forEach((pos) => {
-            const pt = getStageCellCenter(eGrid, pos.r, pos.c);
-            if (pt) {
-              addVfxNode(svgEl("circle", {
-                cx: pt.x, cy: pt.y, r: pt.size * 0.48,
-                class: "vfx-fuse-ring", stroke: "#ffb948"
-              }, 260), 280);
-            }
-            spawnCallout(eGrid, pos.r, pos.c, "SHATTER!", "gold");
-          });
-        } else if (step.spellId === "chrono") {
-          (step.delayedCells || []).forEach((pos) => {
-            const pt = getStageCellCenter(eGrid, pos.r, pos.c);
-            if (pt) {
-              addVfxNode(svgEl("circle", {
-                cx: pt.x, cy: pt.y, r: pt.size * 0.46,
-                class: "vfx-fuse-ring", stroke: "#68c7ff"
-              }, 280), 300);
-            }
-            spawnCallout(eGrid, pos.r, pos.c, "+2⏳", "blue");
-          });
-        }
+      const spellDef = HERO_SPELLS[step.spellId] || HERO_SPELLS.smite;
+      const spellTitle = `⚡ ${spellDef.name.toUpperCase()}!`;
+      const spellSub = step.spellId === "smite" && step.col != null
+        ? `15 piercing DMG down Col ${step.col + 1}`
+        : step.spellId === "shatter"
+          ? "Shatters ALL Enemy Walls + 4 DMG behind"
+          : step.spellId === "chrono"
+            ? "+2⏳ to enemy charges · -1⏳ to your charges"
+            : step.spellId === "mend"
+              ? `+${step.healed ?? 15} Your Hero HP & +6 HP to Walls`
+              : "Free Reinforcements charging in!";
+
+      const banner = $("spell-banner");
+      if (banner) {
+        banner.innerHTML = "";
+        const h = document.createElement("div");
+        h.className = "spell-banner-title";
+        h.textContent = spellTitle;
+        const sub = document.createElement("div");
+        sub.className = "spell-banner-sub";
+        sub.textContent = spellSub;
+        banner.appendChild(h);
+        banner.appendChild(sub);
+        banner.classList.remove("hidden", "banner-enemy");
+        banner.classList.add("banner-player");
+      }
+      triggerClassPulse($("player-mp-wrap"), "vfx-heal-shimmer", 450);
+      setToast(step.text);
+      logEvent(step.text);
+
+      // Dramatic telegraph beat before spell animation strikes
+      await delay(prefersReducedMotion() ? 200 : 520, myRunId);
+      if (myRunId !== animRunId) {
+        if (banner) banner.classList.add("hidden");
+        return false;
+      }
+
+      const vfxOpts = { speedFactor: speedFactor(), reducedMotion: prefersReducedMotion() };
+
+      if (step.spellId === "smite" && step.col != null) {
+        void playSpellAnimation("solar_smite", step.col, { ...vfxOpts, gridEl: eGrid });
+        if (!prefersReducedMotion()) triggerClassPulse(eGrid, "vfx-micro-shake", 260);
+      } else if (step.spellId === "shatter") {
+        const cols = (step.shatteredCells || []).map((pos) => pos.c);
+        void playSpellColumns("wallbreaker", cols.length ? cols : [2, 3, 4, 5], { ...vfxOpts, gridEl: eGrid });
+        (step.shatteredCells || []).forEach((pos) => spawnCallout(eGrid, pos.r, pos.c, "SHATTER!", "gold"));
+        if (!prefersReducedMotion()) triggerClassPulse(eGrid, "vfx-micro-shake", 260);
+      } else if (step.spellId === "chrono") {
+        const dCols = (step.delayedCells || []).map((pos) => pos.c);
+        const sCols = (step.spedCells || []).map((pos) => pos.c);
+        void playSpellColumns("time_warp", dCols.length ? dCols : [2, 4, 5], { ...vfxOpts, gridEl: eGrid });
+        if (sCols.length) void playSpellColumns("time_warp", sCols, { ...vfxOpts, gridEl: pGrid });
+        (step.delayedCells || []).forEach((pos) => spawnCallout(eGrid, pos.r, pos.c, "+2⏳", "blue"));
+      } else if (step.spellId === "mend") {
+        const wCols = (step.fortifiedWallCells || []).map((pos) => pos.c);
+        void playSpellColumns("divine_mend", wCols.length ? wCols : [2, 3, 4, 5], { ...vfxOpts, gridEl: pGrid });
+      } else if (step.spellId === "rally") {
+        void playSpellColumns("war_horn", [2, 3, 4, 5], { ...vfxOpts, gridEl: pGrid });
       }
       render(step.snapshot);
       if (step.spellId === "smite") {
+        sfx.playHit();
         (step.impactCells || []).forEach((pos) => {
           getCellEl(eGrid, pos.r, pos.c)?.querySelector(".unit")?.classList.add("anim-hit");
           spawnCallout(eGrid, pos.r, pos.c, "SMITE!", "gold");
@@ -1970,9 +1984,8 @@ async function playSteps(steps, preSnapshot, kind = "board") {
       } else if (step.spellId === "rally") {
         spawnCallout(pGrid, 0, 3, "WAR HORN!", "gold");
       }
-      setToast(step.text);
-      logEvent(step.text);
-      await delay(360, myRunId);
+      await delay(prefersReducedMotion() ? 260 : 950, myRunId);
+      if (banner) banner.classList.add("hidden");
       prev = step.snapshot;
       continue;
     }
@@ -2392,6 +2405,12 @@ function init() {
     clearSpellAim();
     logEvent(`Equipped Hero Spell: ${HERO_SPELLS[state.heroSpellId].name} — ${HERO_SPELLS[state.heroSpellId].desc}`);
     render();
+    // Instant non-blocking preview of the selected Hero Spell's 8-frame vertical lane VFX
+    clearSpellAnimations();
+    void playSpellAnimation(state.heroSpellId, 3, {
+      speedFactor: speedFactor(),
+      reducedMotion: prefersReducedMotion()
+    });
   });
 
   $("btn-cast-spell")?.addEventListener("click", async () => {
@@ -2522,18 +2541,57 @@ function init() {
     try { localStorage.setItem(THEME_STORAGE_KEY, uiTheme); } catch {}
   });
 
+  audio.initAudioUnlock();
+
+  const musicBtn = $("btn-music-toggle");
   const sfxBtn = $("btn-sfx-toggle");
-  const syncSfxBtn = () => {
-    if (!sfxBtn) return;
-    const m = sfx.isMuted();
-    sfxBtn.textContent = m ? "🔇 Muted" : "🔊 SFX";
-    sfxBtn.setAttribute?.("aria-pressed", String(m));
+  const volSlider = $("volume-slider");
+
+  const syncAudioUI = () => {
+    const { musicEnabled, sfxEnabled, volume } = audio.getAudioSettings();
+    const volPct = Math.round(volume * 100);
+    if (musicBtn) {
+      musicBtn.textContent = "🎵";
+      musicBtn.classList.toggle("is-muted", !musicEnabled);
+      musicBtn.setAttribute?.("aria-pressed", String(musicEnabled));
+      musicBtn.title = musicEnabled ? "Toggle Music (On)" : "Toggle Music (Muted)";
+    }
+    if (sfxBtn) {
+      sfxBtn.textContent = sfxEnabled ? "🔊" : "🔇";
+      sfxBtn.classList.toggle("is-muted", !sfxEnabled);
+      sfxBtn.setAttribute?.("aria-pressed", String(sfxEnabled));
+      sfxBtn.title = sfxEnabled ? "Toggle SFX (On)" : "Toggle SFX (Muted)";
+    }
+    if (volSlider) {
+      volSlider.value = String(volPct);
+      volSlider.title = `Volume: ${volPct}%`;
+    }
   };
-  syncSfxBtn();
+  syncAudioUI();
+
+  musicBtn?.addEventListener("click", () => {
+    audio.toggleMusic();
+    syncAudioUI();
+  });
+
   sfxBtn?.addEventListener("click", () => {
-    sfx.toggleMuted();
-    syncSfxBtn();
-    if (!sfx.isMuted()) sfx.playSelect();
+    const enabled = audio.toggleSfx();
+    syncAudioUI();
+    if (enabled) audio.playSfx("select");
+  });
+
+  const handleVolumeInput = () => {
+    if (!volSlider) return;
+    const pct = Math.max(0, Math.min(100, Number(volSlider.value) || 0));
+    audio.setVolume(pct / 100);
+    volSlider.title = `Volume: ${pct}%`;
+  };
+  volSlider?.addEventListener("input", handleVolumeInput);
+  volSlider?.addEventListener("change", () => {
+    handleVolumeInput();
+    if (audio.isSfxEnabled() && audio.getVolume() > 0) {
+      audio.playSfx("select");
+    }
   });
 
   $("edit-mode")?.addEventListener("change", () => {
@@ -2689,13 +2747,19 @@ function init() {
   });
 
   window.addEventListener("hashchange", () => {
-    if (location.hash.startsWith("#p=")) {
+    preloadSpellVfx();
+  if (typeof window !== "undefined") window.playSpellAnimation = playSpellAnimation;
+
+  if (location.hash.startsWith("#p=")) {
       try {
         loadPuzzle(decodePuzzle(location.hash), null);
         setMode("play");
       } catch {}
     }
   });
+
+  preloadSpellVfx();
+  if (typeof window !== "undefined") window.playSpellAnimation = playSpellAnimation;
 
   if (location.hash.startsWith("#p=")) {
     try { loadPuzzle(decodePuzzle(location.hash), null); } catch { loadPuzzle(STARTER_PUZZLES[0], 0); }
@@ -2736,6 +2800,7 @@ function cancelActiveAnimations() {
   const vfx = $("vfx-layer");
   if (vfx) vfx.innerHTML = "";
   $("spell-banner")?.classList.add("hidden");
+  clearSpellAnimations();
 }
 
 function setMode(next) {

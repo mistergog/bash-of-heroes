@@ -4,6 +4,7 @@ export const COLS = 8;
 export const ROWS = 6;
 
 export const IDLE_UNIT_HP = { core: 4, elite: 12, champion: 24 };
+export const ARCHER_WALL_COVER_MULT = 0.5;
 export const REINFORCE_TILE_TARGET = 24;
 export const REINFORCE_MAX_UNITS = 12;
 export const MAX_ACTIVE_ELITES = 3;
@@ -347,8 +348,18 @@ function applyEnemyDamage(enemyGrid, r, c, dmg, { battleMode = false } = {}) {
     return { dealt, killed: false, target, shatteredIdle: false };
   }
 
-  // Skirmish AI Idle unit (Core 4 HP, Elite 12 HP, Champion 24 HP) or Wall or static Enemy
-  const curHp = target.hp ?? (target.state === "idle" ? (IDLE_UNIT_HP[target.tier] ?? 4) : 9);
+  // Skirmish AI Idle unit: ALWAYS dies when struck, while absorbing up to its full HP pool
+  // (Core 4 HP, Elite 12 HP, Champion 24 HP) so weaker attacks do NOT strike through!
+  if (target.state === "idle") {
+    const curHp = target.hp ?? (IDLE_UNIT_HP[target.tier] ?? 4);
+    const dealt = Math.min(curHp, dmg);
+    if (target.uid) removeUnitByUid(enemyGrid, target.uid);
+    else enemyGrid[r][c] = null;
+    return { dealt, killed: true, target, shatteredIdle: false };
+  }
+
+  // Wall or static Enemy
+  const curHp = target.hp ?? 9;
   const dealt = Math.min(curHp, dmg);
   const newHp = curHp - dealt;
   if (newHp <= 0) {
@@ -1083,7 +1094,8 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
 
       const def = UNIT_TYPES[u.typeId] || UNIT_TYPES[u.color];
       const trait = def?.trait;
-      const isIndirect = trait === "indirect" || trait === "arcane_snipe" || trait === "divine_grace";
+      const isCoreArcher = trait === "indirect";
+      const isTrueIndirect = trait === "arcane_snipe" || trait === "divine_grace";
       const isShieldbreaker = trait === "shieldbreaker";
       const isArcaneSnipe = trait === "arcane_snipe";
       const traitNotes = [];
@@ -1156,7 +1168,12 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
       let snipedCount = 0;
       let brokeWallBonus = false;
       let arcedWall = false;
+      let coverReduced = false;
+      let heroShieldedByWall = false;
+      let effectiveVolleyDmg = 0;
       const wallShatterCells = [];
+      const coverWallCells = [];
+      const heroShieldedCols = [];
       const snipedCells = [];
       const impactCells = [];
 
@@ -1166,6 +1183,40 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
           : u.dmg;
         const hitUidsInLane = new Set();
         let laneFirstHit = null;
+
+        // Core Cobalt Archer (B): arcs over walls ONLY to hit units behind them for 50% cover DMG,
+        // and cannot bypass an intact wall to chip Enemy Hero HP directly.
+        // Elite BE & Champion BC (True Indirect) ignore walls & cover completely.
+        let coreArcherArcsThisLane = false;
+        let firstWallPos = null;
+        if (isCoreArcher) {
+          let sawWall = false;
+          let hasUnitBehindWall = false;
+          for (let er = ROWS - 1; er >= 0; er--) {
+            const cCell = state.enemy[er][lane];
+            if (!cCell) continue;
+            const cAnchor = getEnemyUnitAnchor(state.enemy, er, lane);
+            if (!cAnchor) continue;
+            const cIsWall = Boolean(cAnchor.isWall || cAnchor.state === "wall");
+            if (cIsWall) {
+              if (!sawWall) firstWallPos = { r: er, c: lane };
+              sawWall = true;
+            } else if (sawWall) {
+              hasUnitBehindWall = true;
+              break;
+            }
+          }
+          if (sawWall && hasUnitBehindWall) {
+            coreArcherArcsThisLane = true;
+            arcedWall = true;
+            coverReduced = true;
+            remainingDmg = Math.max(1, Math.ceil(remainingDmg * ARCHER_WALL_COVER_MULT));
+            if (firstWallPos) coverWallCells.push(firstWallPos);
+          }
+        }
+        effectiveVolleyDmg += remainingDmg;
+
+        const skipWalls = isTrueIndirect || coreArcherArcsThisLane;
 
         for (let er = ROWS - 1; er >= 0 && remainingDmg > 0; er--) {
           const cell = state.enemy[er][lane];
@@ -1177,7 +1228,7 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
           if (!enemy) continue;
 
           const targetIsWall = Boolean(enemy.isWall || enemy.state === "wall");
-          if (isIndirect && targetIsWall) {
+          if (skipWalls && targetIsWall) {
             arcedWall = true;
             continue;
           }
@@ -1229,11 +1280,17 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
         }
 
         if (remainingDmg > 0) {
-          totalHeroDmg += remainingDmg;
-          totalDmgDealt += remainingDmg;
-          state.enemyHp = Math.max(0, (state.enemyHp ?? 50) - remainingDmg);
-          if (state.aiEnabled) addEnemyMp(state, remainingDmg * 2);
-          if (!laneFirstHit) laneFirstHit = { r: 0, c: lane, isHero: true };
+          if (coreArcherArcsThisLane) {
+            // Intact wall shields the Enemy Hero from Core Archer overflow
+            heroShieldedByWall = true;
+            heroShieldedCols.push(lane);
+          } else {
+            totalHeroDmg += remainingDmg;
+            totalDmgDealt += remainingDmg;
+            state.enemyHp = Math.max(0, (state.enemyHp ?? 50) - remainingDmg);
+            if (state.aiEnabled) addEnemyMp(state, remainingDmg * 2);
+            if (!laneFirstHit) laneFirstHit = { r: 0, c: lane, isHero: true };
+          }
         }
         impactCells.push(laneFirstHit || { r: ROWS - 1, c: lane, isHero: false });
       });
@@ -1255,7 +1312,8 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
         if (gained > 0) traitNotes.push(`Vampiric +${gained} HP`);
       }
 
-      if (arcedWall) traitNotes.push("Indirect over wall");
+      if (arcedWall) traitNotes.push(coverReduced ? `50% wall cover (${u.dmg}→${effectiveVolleyDmg})` : "Indirect over wall");
+      if (heroShieldedByWall) traitNotes.push("Wall shields Hero");
       if (brokeWallBonus) traitNotes.push("Shieldbreaker 1.5×");
       if (snipedCount > 0) traitNotes.push(`Arcane Snipe +1T`);
 
@@ -1266,9 +1324,10 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
         }
       }
 
+      const shownDmg = coverReduced ? effectiveVolleyDmg : u.dmg;
       const laneText = u.w === 2
-        ? `Cols ${c + 1}-${c + 2} ${def.name} strikes for ${u.dmg} DMG`
-        : `Col ${c + 1} ${def.name} strikes for ${u.dmg} DMG`;
+        ? `Cols ${c + 1}-${c + 2} ${def.name} strikes for ${shownDmg} DMG`
+        : `Col ${c + 1} ${def.name} strikes for ${shownDmg} DMG`;
       const heroNote = state.mode === "battle" && totalHeroDmg > 0 ? ` (${totalHeroDmg} to Enemy Hero)` : "";
       const extraNote = traitNotes.length ? ` [${traitNotes.join(" · ")}]` : "";
 
@@ -1282,10 +1341,14 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
         impactCells,
         firebreathRow,
         wallShatterCells,
+        coverWallCells,
+        heroShieldedCols,
+        arcedWall,
+        coverReduced,
         snipedCells,
         linkedHeads,
         fortifiedWallCells,
-        dmg: u.dmg,
+        dmg: shownDmg,
         heroDmg: totalHeroDmg,
         healed,
         fortifiedCount,
@@ -1298,21 +1361,50 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
 }
 
 function applyEnemyColumnAttack(state, col, atk, attackerPos = null, opts = {}) {
-  const { isIndirect = false, isShieldbreaker = false, isArcaneSnipe = false } = opts;
+  const { isIndirect = false, isCoreArcher = false, isShieldbreaker = false, isArcaneSnipe = false } = opts;
   let rem = atk;
   let totalDmgDealt = 0;
   let thornsDealt = 0;
   let wardReduced = 0;
   let mpGained = 0;
+  let coverReduced = false;
+  let heroShieldedByWall = false;
   const shatteredIdles = [];
   const impactCells = [];
+
+  // Symmetric Core Cobalt Archer rule: arcs over player walls ONLY to hit units behind them (50% cover),
+  // never bypassing an intact wall into Player Hero HP.
+  let coreArcherArcs = false;
+  let coverWallCell = null;
+  if (isCoreArcher) {
+    let sawWall = false;
+    let hasUnitBehindWall = false;
+    for (let pr = 0; pr < ROWS; pr++) {
+      const t = state.player[pr][col];
+      if (!t) continue;
+      if (t.state === "wall") {
+        if (!sawWall) coverWallCell = { r: pr, c: col };
+        sawWall = true;
+      } else if (sawWall) {
+        hasUnitBehindWall = true;
+        break;
+      }
+    }
+    if (sawWall && hasUnitBehindWall) {
+      coreArcherArcs = true;
+      coverReduced = true;
+      rem = Math.max(1, Math.ceil(rem * ARCHER_WALL_COVER_MULT));
+    }
+  }
+  const effectiveAtk = rem;
+  const skipWalls = isIndirect || coreArcherArcs;
 
   for (let pr = 0; pr < ROWS && rem > 0; pr++) {
     const target = state.player[pr][col];
     if (!target) continue;
 
     if (target.state === "wall") {
-      if (isIndirect) continue;
+      if (skipWalls) continue;
       impactCells.push({ r: pr, c: col });
 
       if (isShieldbreaker) {
@@ -1369,32 +1461,28 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null, opts = {}) 
       continue;
     }
 
-    // Idle player unit (Core 4 HP, Elite 12 HP, Champion 24 HP)
+    // Idle player unit: ALWAYS dies when struck, while absorbing up to its full HP pool
+    // (Core 4 HP, Elite 12 HP, Champion 24 HP) so weaker attacks do NOT strike through!
     impactCells.push({ r: pr, c: col });
     const curHp = target.hp ?? IDLE_UNIT_HP[target.tier] ?? 4;
     const dealt = Math.min(curHp, rem);
     totalDmgDealt += dealt;
-    rem -= dealt;
-    if (dealt >= curHp) {
-      removeUnitByUid(state.player, target.uid);
-    } else {
-      const newHp = curHp - dealt;
-      for (let rr = 0; rr < ROWS; rr++) {
-        for (let cc = 0; cc < COLS; cc++) {
-          if (state.player[rr][cc]?.uid === target.uid) state.player[rr][cc].hp = newHp;
-        }
-      }
-    }
+    rem = Math.max(0, rem - curHp);
+    removeUnitByUid(state.player, target.uid);
   }
 
   let heroDmg = 0;
   if (rem > 0) {
-    heroDmg = rem;
-    totalDmgDealt += heroDmg;
-    state.playerHp = Math.max(0, (state.playerHp ?? 50) - rem);
-    mpGained += addPlayerMp(state, heroDmg * 2);
+    if (coreArcherArcs) {
+      heroShieldedByWall = true;
+    } else {
+      heroDmg = rem;
+      totalDmgDealt += heroDmg;
+      state.playerHp = Math.max(0, (state.playerHp ?? 50) - rem);
+      mpGained += addPlayerMp(state, heroDmg * 2);
+    }
   }
-  return { heroDmg, totalDmgDealt, thornsDealt, wardReduced, mpGained, shatteredIdles, impactCells };
+  return { heroDmg, effectiveAtk, totalDmgDealt, thornsDealt, wardReduced, mpGained, shatteredIdles, impactCells, coverReduced, coverWallCell, heroShieldedByWall };
 }
 
 function resolveAiVolleys(state, steps) {
@@ -1445,7 +1533,8 @@ function resolveAiVolleys(state, steps) {
     const { r, c } = u;
     const def = UNIT_TYPES[u.typeId] || UNIT_TYPES[u.color];
     const trait = def?.trait;
-    const isIndirect = trait === "indirect" || trait === "arcane_snipe" || trait === "divine_grace";
+    const isCoreArcher = trait === "indirect";
+    const isTrueIndirect = trait === "arcane_snipe" || trait === "divine_grace";
     const isShieldbreaker = trait === "shieldbreaker";
     const isArcaneSnipe = trait === "arcane_snipe";
     const atk = u.dmg || def.baseDmg;
@@ -1513,15 +1602,8 @@ function resolveAiVolleys(state, steps) {
             }
           } else {
             const curHp = pTarget.hp ?? IDLE_UNIT_HP[pTarget.tier] ?? 4;
-            const dealt = Math.min(curHp, 4);
-            aiSplashDmg += dealt;
-            const nh = curHp - dealt;
-            if (nh <= 0) removeUnitByUid(state.player, pTarget.uid);
-            else {
-              for (let rr = 0; rr < ROWS; rr++) for (let cc = 0; cc < COLS; cc++) {
-                if (state.player[rr][cc]?.uid === pTarget.uid) state.player[rr][cc].hp = nh;
-              }
-            }
+            aiSplashDmg += Math.min(curHp, 4);
+            removeUnitByUid(state.player, pTarget.uid);
           }
         }
         perkNotes.push("AI Firebreath 4 splash");
@@ -1542,16 +1624,35 @@ function resolveAiVolleys(state, steps) {
     let totalWard = 0;
     let totalMpGained = 0;
     const shatteredIdles = [];
+    let aiCoverReduced = false;
+    let aiHeroShielded = false;
+    let effectiveAiAtk = 0;
+    const coverWallCells = [];
+    const heroShieldedCols = [];
     lanes.forEach((lane, idx) => {
       const laneAtk = lanes.length === 2
         ? (idx === 0 ? Math.ceil(atk / 2) : Math.floor(atk / 2))
         : atk;
-      const res = applyEnemyColumnAttack(state, lane, laneAtk, null, { isIndirect, isShieldbreaker, isArcaneSnipe });
+      const res = applyEnemyColumnAttack(state, lane, laneAtk, null, {
+        isIndirect: isTrueIndirect,
+        isCoreArcher,
+        isShieldbreaker,
+        isArcaneSnipe
+      });
       heroDmg += res.heroDmg;
+      effectiveAiAtk += res.effectiveAtk ?? laneAtk;
       totalAiDmgDealt += res.totalDmgDealt || 0;
       totalThorns += res.thornsDealt;
       totalWard += res.wardReduced;
       totalMpGained += res.mpGained;
+      if (res.coverReduced) {
+        aiCoverReduced = true;
+        if (res.coverWallCell) coverWallCells.push(res.coverWallCell);
+      }
+      if (res.heroShieldedByWall) {
+        aiHeroShielded = true;
+        heroShieldedCols.push(lane);
+      }
       if (res.shatteredIdles?.length) shatteredIdles.push(...res.shatteredIdles);
     });
 
@@ -1571,6 +1672,9 @@ function resolveAiVolleys(state, steps) {
     }
 
     const colLabel = lanes.length === 2 ? `Cols ${c + 1}-${c + 2}` : `Col ${c + 1}`;
+    const shownAtk = aiCoverReduced ? effectiveAiAtk : atk;
+    if (aiCoverReduced) perkNotes.push(`50% wall cover (${atk}→${effectiveAiAtk})`);
+    if (aiHeroShielded) perkNotes.push("Wall shields Hero");
     if (shatteredIdles.length) perkNotes.push(`SHATTERED idle ${shatteredIdles.map((s) => s.name).join(", ")}!`);
     if (totalThorns > 0) perkNotes.push(`Thorns -${totalThorns}`);
     if (totalWard > 0) perkNotes.push(`Ward -${totalWard} ATK`);
@@ -1582,17 +1686,19 @@ function resolveAiVolleys(state, steps) {
       r: enemyAnchorR,
       c,
       lanes,
-      atk,
+      atk: shownAtk,
       typeId: u.typeId,
       trait,
       heroDmg,
+      coverWallCells,
+      heroShieldedCols,
       thornsDealt: totalThorns,
       mpGained: totalMpGained,
       shatteredIdles,
       snapshot: cloneState(state),
       text: heroDmg > 0
-        ? `AI ${colLabel} ${def.name} strikes for ${atk} DMG (${heroDmg} to Your Hero)!${perkText}`
-        : `AI ${colLabel} ${def.name} strikes for ${atk} DMG (blocked by your frontline)!${perkText}`
+        ? `AI ${colLabel} ${def.name} strikes for ${shownAtk} DMG (${heroDmg} to Your Hero)!${perkText}`
+        : `AI ${colLabel} ${def.name} strikes for ${shownAtk} DMG (blocked by your frontline)!${perkText}`
     });
 
     if ((state.playerHp ?? 50) <= 0) {
@@ -2413,14 +2519,7 @@ export function castEnemyHeroSpell(state, targetCol = null) {
           }
         }
       } else {
-        const curHp = target.hp ?? IDLE_UNIT_HP[target.tier] ?? 4;
-        const nh = curHp - 4;
-        if (nh <= 0) removeUnitByUid(state.player, target.uid);
-        else {
-          for (let rr = 0; rr < ROWS; rr++) for (let cc = 0; cc < COLS; cc++) {
-            if (state.player[rr][cc]?.uid === target.uid) state.player[rr][cc].hp = nh;
-          }
-        }
+        removeUnitByUid(state.player, target.uid);
       }
       impactCells.push({ r: pos.r, c: pos.c });
     }

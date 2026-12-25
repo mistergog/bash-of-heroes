@@ -30,7 +30,11 @@
         <option value="pixel">Style: 16-Bit Pixel Art</option>
       </select>
       <button id="btn-theme-toggle" class="btn btn-theme" title="Toggle light or dark mode" aria-label="Toggle light or dark mode">🌙 Dark</button>
-      <button id="btn-sfx-toggle" class="btn btn-sfx" title="Toggle synthesized sound effects" aria-label="Toggle sound effects">🔊 SFX</button>
+      <div class="audio-controls" role="group" aria-label="Audio controls">
+        <button id="btn-music-toggle" class="btn btn-audio-icon" title="Toggle Music" aria-label="Toggle Music" aria-pressed="true">🎵</button>
+        <button id="btn-sfx-toggle" class="btn btn-audio-icon" title="Toggle SFX" aria-label="Toggle SFX" aria-pressed="true">🔊</button>
+        <input id="volume-slider" class="volume-slider" type="range" min="0" max="100" step="1" value="40" title="Volume: 40%" aria-label="Volume" />
+      </div>
       <button id="btn-speed" class="btn" title="Toggle animation speed">Speed: Normal</button>
       <button id="btn-import" class="btn">Import Link</button>
       <button id="btn-share" class="btn btn-accent">Share Puzzle</button>
@@ -238,15 +242,15 @@
           <li><strong>Simultaneous Formations &amp; Cascading Wall Fusion:</strong> 3+ horizontal Core units form standardized <strong>12 HP Walls</strong> (sliding to the front), while 3 vertical Core units (or 2/4 Core behind Elites/Champions) lock Attack Formations. Overlapping matches on the same move or dismiss form <strong>simultaneously</strong> (both Wall and Attack/Elite/Champion trigger together for a Chain +1 Move!). Stacking two walls of the <strong>same tier</strong> directly behind each other merges their HP regardless of color—even if damaged—upgrading and cascading automatically when crossing tier thresholds (<code>1–12 HP = I</code>, <code>13–24 = II</code>, <code>25–48 = III</code>), and damaged walls drop back down tiers when knocked below a threshold!</li>
           <li><strong>Links &amp; Fusion:</strong> Extra same-color formations add +3 DMG (+5 for Green Lancers). Stacking matching formations fuses them (keeps lower charge timer).</li>
           <li><strong>Free Delete &amp; Chains:</strong> Dismissing into a formation refunds +1 Move. 2+ formations in one action grant +1 Chain Move.</li>
-          <li><strong>Battle Mode, Hero Spells &amp; Artifacts:</strong> Formations charge across turns (<code>⏳</code>) and fire on <strong>End Turn</strong>. Multi-turn formations (<code>2T–3T</code>) start at <strong>65% power</strong> and ramp up to <strong>100%</strong> as they charge—hitting them early can weaken or destroy them before full strength! Idle units show their live HP badge in Battle Mode (<strong>Core 4 HP</strong>, <strong>Elite 12 HP</strong>, <strong>Champion 24 HP</strong>) so you can plan exact blocks. Earn <strong>Hero MP (0–100)</strong> strictly from combat damage: <strong>+1 MP per 1 DMG dealt</strong> and <strong>+2 MP per 1 Hero HP taken</strong> (2× comeback weighting). At 100 MP, cast your equipped <strong>Hero Spell</strong> for 0 Moves (Solar Smite, Wallbreaker, Time Warp, Divine Mend, or War Horn). Equip a Battle Artifact on Turn 1 for a passive edge (King's Crown, Doubling Cape, Boots of Haste, Vampiric Fang, Leaf Plate, or Crown of Elrath).</li>
+          <li><strong>Battle Mode, Hero Spells &amp; Artifacts:</strong> Formations charge across turns (<code>⏳</code>) and fire on <strong>End Turn</strong>. Multi-turn formations (<code>2T–3T</code>) start at <strong>65% power</strong> and ramp up to <strong>100%</strong> as they charge—hitting them early can weaken or destroy them before full strength! Idle units show their HP shield badge in Battle Mode (<strong>Core 4 HP</strong>, <strong>Elite 12 HP</strong>, <strong>Champion 24 HP</strong>): any struck idle unit dies immediately, absorbing up to its HP pool so weaker hits do <strong>not</strong> strike through. Earn <strong>Hero MP (0–100)</strong> strictly from combat damage: <strong>+1 MP per 1 DMG dealt</strong> and <strong>+2 MP per 1 Hero HP taken</strong> (2× comeback weighting). At 100 MP, cast your equipped <strong>Hero Spell</strong> for 0 Moves (Solar Smite, Wallbreaker, Time Warp, Divine Mend, or War Horn). Equip a Battle Artifact on Turn 1 for a passive edge (King's Crown, Doubling Cape, Boots of Haste, Vampiric Fang, Leaf Plate, or Crown of Elrath).</li>
           <li><strong>Call Reinforcements (1 Move):</strong> In Battle Mode, refill open rear slots strictly up to the <strong>24-tile Army Cap</strong> (zero overshoot) from an infinite Core pool and finite Elite &amp; Champion reserves (default 6 Elites, 3 Champs; max 3 Elites &amp; 1 Champion active on board, and at most 1 Elite or Champion added per call). The button &amp; Army panel show your exact open tile headroom and live pool counts. Spawns are seeded and never auto-trigger accidental formations.</li>
           <li><strong>Skirmish Mode (vs Active AI):</strong> In Skirmish levels (31–32, 38–39) or AI-enabled Battle drafts, the AI plays by the exact same rules—countering your lanes, hunting exposed idle bosses, merging walls, fusing attacks, and casting its own 100 MP Hero Spells with equipped Artifacts on Tactician &amp; <strong>Diabolical</strong> (multi-move combo search). Defeat the Enemy Hero (0 HP) to win!</li>
         </ul>
         <div class="traits-legend">
           <strong>Unit Traits:</strong>
-          <div><b>R Core (12 / 1T):</b> Heavy · <b>B Core (9 / 1T):</b> Indirect · <b>G Core (10 / 1T):</b> Link Mastery (+5/link)</div>
-          <div><b>RE Elite (22 / 2T):</b> Shieldbreaker (1.5× vs walls) · <b>BE Elite (18 / 2T):</b> Arcane Snipe (Indirect +1⏳) · <b>GE Elite (16 / 1T):</b> Swift</div>
-          <div><b>RC Champ (42 / 3T):</b> Firebreath (4 splash front row) · <b>BC Champ (36 / 3T):</b> Divine Grace (Indirect +10 HP) · <b>GC Champ (34 / 2T):</b> Rootwall (+5 HP friendly walls)</div>
+          <div><b>R Core (12 / 1T):</b> Heavy · <b>B Core (9 / 1T):</b> Indirect over walls to hit units (50% cover; walls shield Hero HP) · <b>G Core (10 / 1T):</b> Link Mastery (+5/link)</div>
+          <div><b>RE Elite (22 / 2T):</b> Shieldbreaker (1.5× vs walls) · <b>BE Elite (18 / 2T):</b> Arcane Snipe (True Indirect +1⏳) · <b>GE Elite (16 / 1T):</b> Swift</div>
+          <div><b>RC Champ (56 / 3T):</b> Firebreath (4 splash front row) · <b>BC Champ (48 / 3T):</b> Divine Grace (True Indirect +10 HP) · <b>GC Champ (48 / 2T):</b> Rootwall (+5 HP friendly walls)</div>
         </div>
       </details>
     </aside>

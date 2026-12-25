@@ -191,7 +191,9 @@ function evaluateBoard(aiGrid, profile, state, { bonusMoves = 0, casual = false 
       if (!u || u.state !== "attack" || !u.isHead || !u.isAnchor) continue;
       const def = UNIT_TYPES[u.typeId] || UNIT_TYPES[u.color];
       const trait = def?.trait;
-      const isIndirect = trait === "indirect" || trait === "arcane_snipe" || trait === "divine_grace";
+      const isCoreArcher = trait === "indirect";
+      const isTrueIndirect = trait === "arcane_snipe" || trait === "divine_grace";
+      const isIndirect = isCoreArcher || isTrueIndirect;
       const isShieldbreaker = trait === "shieldbreaker";
       const isArcaneSnipe = trait === "arcane_snipe";
       const dmg = u.fullDmg ?? u.dmg ?? def.baseDmg;
@@ -215,7 +217,11 @@ function evaluateBoard(aiGrid, profile, state, { bonusMoves = 0, casual = false 
           const pInc = profile.incomingDmg[lane];
 
           // Trait matchups
-          if (isIndirect && pWall >= 12) score += 22; // Arc right over player's big wall!
+          if (isTrueIndirect && pWall >= 12) score += 22; // BE/BC ignore walls & cover!
+          else if (isCoreArcher && pWall >= 12) {
+            const hasUnitBehind = profile.colTotalHp[lane] > pWall;
+            score += hasUnitBehind ? 7 : -6; // Core B takes -3 cover & cannot bypass wall into Hero HP
+          }
           if (isShieldbreaker && pWall >= 12) score += 24; // 1.5x wall shred!
           if (isArcaneSnipe && (pImm > 0 || pInc > 0)) score += 24; // Delay player's charge!
 

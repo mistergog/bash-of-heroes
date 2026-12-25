@@ -327,7 +327,68 @@ body {
 .btn-launch:hover:not(:disabled) { background: #a8322c; }
 .btn-feedback { background: var(--btn-feedback-bg); }
 .btn-theme { min-width: 88px; }
-.btn-sfx { min-width: 82px; }
+.audio-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.2rem 0.45rem;
+  border: var(--border-w) solid var(--border-ui);
+  border-radius: 8px;
+  background: var(--btn-bg);
+  box-shadow: var(--shadow-btn);
+}
+.btn-audio-icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 28px;
+  padding: 0 0.32rem;
+  font-size: 0.92rem;
+  line-height: 1;
+  border: 1.5px solid var(--border-dashed);
+  border-radius: 6px;
+  background: var(--bg-panel-alt);
+  box-shadow: none;
+}
+.btn-audio-icon:hover:not(:disabled) {
+  background: var(--btn-bg-hover);
+  border-color: var(--border-ui);
+}
+.btn-audio-icon:active:not(:disabled) {
+  transform: translateY(1px);
+}
+.btn-audio-icon.is-muted {
+  opacity: 0.56;
+  background: transparent;
+  border-color: transparent;
+}
+.btn-audio-icon.is-muted::after {
+  content: "";
+  position: absolute;
+  left: 5px;
+  right: 5px;
+  top: 50%;
+  height: 2px;
+  background: var(--accent-crimson);
+  border-radius: 1px;
+  transform: rotate(-32deg);
+  pointer-events: none;
+}
+.volume-slider {
+  width: 68px;
+  height: 18px;
+  margin-left: 0.1rem;
+  cursor: pointer;
+  accent-color: var(--accent-gold);
+  background: transparent;
+}
+.volume-slider:focus-visible {
+  outline: 2px solid var(--accent-cobalt);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
 .label-row { display: flex; justify-content: space-between; align-items: center; gap: 0.4rem; }
 .progress-pill {
   background: var(--bg-panel-alt);
@@ -458,6 +519,14 @@ body {
   pointer-events: none;
   z-index: 20;
   overflow: visible;
+}
+
+.spell-vfx-canvas {
+  position: absolute;
+  pointer-events: none;
+  z-index: 30;
+  display: block;
+  will-change: opacity;
 }
 
 .board-header {
@@ -884,6 +953,11 @@ body[data-style="pixel"] .unit.has-art.is-fused {
 .spell-cast-banner.banner-enemy {
   background: linear-gradient(135deg, rgba(96, 16, 26, 0.96), rgba(168, 28, 42, 0.96));
   color: #fff8e7;
+}
+.spell-cast-banner.banner-player {
+  background: linear-gradient(135deg, rgba(20, 48, 98, 0.96), rgba(38, 96, 178, 0.96));
+  color: #fff8e7;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.65), 0 0 24px rgba(104, 199, 255, 0.55);
 }
 .spell-banner-title {
   font-family: Georgia, serif;
