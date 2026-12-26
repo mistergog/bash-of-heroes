@@ -134,6 +134,8 @@ export function normalizeState(raw) {
   s.enemyFreeReinforceUsed = Boolean(s.enemyFreeReinforceUsed);
   s.artifactHpApplied = Boolean(s.artifactHpApplied);
   s.enemyArtifactHpApplied = Boolean(s.enemyArtifactHpApplied);
+  s.reviveUsed = Boolean(s.reviveUsed);
+  s.enemyReviveUsed = Boolean(s.enemyReviveUsed);
   s.pvpEnabled = s.mode === "battle" && Boolean(s.pvpEnabled);
   s.aiEnabled = !s.pvpEnabled && Boolean(s.aiEnabled);
   s.lockedLoadout = Boolean(s.lockedLoadout);
@@ -159,10 +161,18 @@ export function normalizeState(raw) {
     s.playerMaxHp = s.basePlayerMaxHp + 15;
     s.playerHp = Math.min(s.playerMaxHp, s.playerHp + 15);
     s.artifactHpApplied = true;
+  } else if (s.mode === "battle" && s.artifact === "spider_cloak" && !s.artifactHpApplied) {
+    s.playerMaxHp = Math.max(15, Math.round(s.basePlayerMaxHp * 0.6));
+    s.playerHp = Math.min(s.playerMaxHp, s.playerHp);
+    s.artifactHpApplied = true;
   }
   if (s.mode === "battle" && symDuel && s.enemyArtifact === "leaf_plate" && !s.enemyArtifactHpApplied) {
     s.enemyMaxHp = s.baseEnemyMaxHp + 15;
     s.enemyHp = Math.min(s.enemyMaxHp, s.enemyHp + 15);
+    s.enemyArtifactHpApplied = true;
+  } else if (s.mode === "battle" && symDuel && s.enemyArtifact === "spider_cloak" && !s.enemyArtifactHpApplied) {
+    s.enemyMaxHp = Math.max(15, Math.round(s.baseEnemyMaxHp * 0.6));
+    s.enemyHp = Math.min(s.enemyMaxHp, s.enemyHp);
     s.enemyArtifactHpApplied = true;
   }
   s.rngSeed = (s.rngSeed != null && Number.isFinite(Number(s.rngSeed)))
@@ -390,14 +400,25 @@ export function setPlayerLoadout(state, nextLoadout) {
 export function setBattleArtifact(state, artifactId) {
   const next = hasOwn(ARTIFACTS, artifactId) ? artifactId : "none";
   if (state.artifactHpApplied) {
-    state.playerMaxHp = state.basePlayerMaxHp || Math.max(5, state.playerMaxHp - 15);
-    state.playerHp = Math.min(state.playerMaxHp, Math.max(1, state.playerHp - 15));
+    const base = state.basePlayerMaxHp || Math.max(20, state.artifact === "leaf_plate" ? state.playerMaxHp - 15 : Math.round(state.playerMaxHp / 0.6));
+    if (state.artifact === "leaf_plate") {
+      state.playerMaxHp = base;
+      state.playerHp = Math.min(base, Math.max(1, state.playerHp - 15));
+    } else if (state.artifact === "spider_cloak") {
+      const wasFull = state.playerHp >= state.playerMaxHp;
+      state.playerMaxHp = base;
+      state.playerHp = wasFull ? base : Math.min(base, Math.max(1, state.playerHp));
+    }
     state.artifactHpApplied = false;
   }
   state.artifact = next;
   if (state.mode === "battle" && next === "leaf_plate") {
     state.playerMaxHp = (state.basePlayerMaxHp || state.playerMaxHp) + 15;
     state.playerHp = Math.min(state.playerMaxHp, state.playerHp + 15);
+    state.artifactHpApplied = true;
+  } else if (state.mode === "battle" && next === "spider_cloak") {
+    state.playerMaxHp = Math.max(15, Math.round((state.basePlayerMaxHp || state.playerMaxHp) * 0.6));
+    state.playerHp = Math.min(state.playerMaxHp, state.playerHp);
     state.artifactHpApplied = true;
   }
   recalcDamage(state);
@@ -505,6 +526,75 @@ export function addEnemyMp(state, baseAmount) {
   const before = state.enemyMp ?? 0;
   state.enemyMp = Math.min(maxMp, before + gain);
   return state.enemyMp - before;
+}
+
+/**
+ * Unified Hero HP damage handler supporting Mana Shield (2 MP absorbs 1 HP)
+ * and Revive Flame (survive lethal once at 10 HP & haste all friendly charges -1T).
+ */
+function applyHeroDamage(state, targetSide, rawDmg) {
+  const dmg = Math.max(0, Math.round(rawDmg || 0));
+  if (dmg <= 0) return { hpLost: 0, mpAbsorbed: 0, revived: false, notes: [] };
+  const isPlayer = targetSide === "player";
+  const art = isPlayer ? state.artifact : state.enemyArtifact;
+  const notes = [];
+  let rem = dmg;
+  let mpAbsorbed = 0;
+
+  if (state.mode === "battle" && art === "mana_shield") {
+    const curMp = isPlayer ? (state.playerMp ?? 0) : (state.enemyMp ?? 0);
+    const blockable = Math.min(rem, Math.floor(curMp / 2));
+    if (blockable > 0) {
+      mpAbsorbed = blockable;
+      const mpSpent = blockable * 2;
+      if (isPlayer) state.playerMp = Math.max(0, curMp - mpSpent);
+      else state.enemyMp = Math.max(0, curMp - mpSpent);
+      rem -= blockable;
+      notes.push(`${isPlayer ? "" : "AI "}Mana Shield blocked ${blockable} (-${mpSpent} MP)`);
+    }
+  }
+
+  let hpLost = 0;
+  let revived = false;
+  if (rem > 0) {
+    const curHp = isPlayer ? (state.playerHp ?? 50) : (state.enemyHp ?? 50);
+    const nextHp = Math.max(0, curHp - rem);
+    hpLost = curHp - nextHp;
+    if (isPlayer) state.playerHp = nextHp;
+    else state.enemyHp = nextHp;
+
+    const reviveAlreadyUsed = isPlayer ? state.reviveUsed : state.enemyReviveUsed;
+    if (state.mode === "battle" && art === "revive_flame" && nextHp <= 0 && !reviveAlreadyUsed) {
+      revived = true;
+      const maxHp = isPlayer ? (state.playerMaxHp ?? 50) : (state.enemyMaxHp ?? 50);
+      const restoreHp = Math.min(maxHp, 10);
+      if (isPlayer) {
+        state.reviveUsed = true;
+        state.playerHp = restoreHp;
+        for (let r = 0; r < ROWS; r++) {
+          for (let c = 0; c < COLS; c++) {
+            const u = state.player[r][c];
+            if (u && u.state === "attack" && (u.turnsLeft ?? 0) > 1) u.turnsLeft -= 1;
+          }
+        }
+        recalcDamage(state);
+      } else {
+        state.enemyReviveUsed = true;
+        state.enemyHp = restoreHp;
+        const aiGrid = flipGridRows(state.enemy);
+        for (let r = 0; r < ROWS; r++) {
+          for (let c = 0; c < COLS; c++) {
+            const u = aiGrid[r][c];
+            if (u && u.state === "attack" && (u.turnsLeft ?? 0) > 1) u.turnsLeft -= 1;
+          }
+        }
+        recalcDamage({ mode: "battle", player: aiGrid, artifact: state.enemyArtifact || "none" });
+        state.enemy = flipGridRows(aiGrid);
+      }
+      notes.push(`🔥 ${isPlayer ? "" : "AI "}Revive Flame! Survived at ${restoreHp} HP (-1⏳ charges)`);
+    }
+  }
+  return { hpLost, mpAbsorbed, revived, notes };
 }
 
 /**
@@ -621,9 +711,9 @@ function getEnemyUnitAnchor(enemyGrid, r, c) {
   return enemyGrid[ar]?.[ac] || cell;
 }
 
-function applyEnemyDamage(enemyGrid, r, c, dmg, { battleMode = false } = {}) {
+function applyEnemyDamage(enemyGrid, r, c, dmg, { battleMode = false, goldenRoots = false } = {}) {
   const target = getEnemyUnitAnchor(enemyGrid, r, c);
-  if (!target) return { dealt: 0, killed: false, target: null, shatteredIdle: false };
+  if (!target) return { dealt: 0, killed: false, target: null, shatteredIdle: false, regrew: false };
 
   // Skirmish AI Attack Formation: uses current ramped `dmg` as its HP pool
   if (target.state === "attack") {
@@ -673,9 +763,15 @@ function applyEnemyDamage(enemyGrid, r, c, dmg, { battleMode = false } = {}) {
   const dealt = Math.min(curHp, dmg);
   const newHp = curHp - dealt;
   if (newHp <= 0) {
+    if (battleMode && goldenRoots && target.state === "wall" && !target.rootsRevived) {
+      const patch = { hp: 1, wallTier: 1, rootsRevived: true };
+      if (target.uid) setEnemyUnitFields(enemyGrid, target.uid, patch);
+      else Object.assign(target, patch);
+      return { dealt, killed: false, target, shatteredIdle: false, regrew: true };
+    }
     if (target.uid) removeUnitByUid(enemyGrid, target.uid);
     else enemyGrid[r][c] = null;
-    return { dealt, killed: true, target, shatteredIdle: false };
+    return { dealt, killed: true, target, shatteredIdle: false, regrew: false };
   }
   const patch = { hp: newHp };
   if (target.state === "wall") {
@@ -683,7 +779,7 @@ function applyEnemyDamage(enemyGrid, r, c, dmg, { battleMode = false } = {}) {
   }
   if (target.uid) setEnemyUnitFields(enemyGrid, target.uid, patch);
   else Object.assign(target, patch);
-  return { dealt, killed: false, target, shatteredIdle: false };
+  return { dealt, killed: false, target, shatteredIdle: false, regrew: false };
 }
 
 /**
@@ -824,6 +920,7 @@ export function compactPlayerGrid(grid) {
         maxHp: cell.maxHp,
         wallTier: cell.wallTier,
         wallBaseHp: cell.wallBaseHp,
+        rootsRevived: cell.rootsRevived,
         formationId: cell.formationId,
         isHead: cell.isHead,
         fusionCount: cell.fusionCount,
@@ -860,7 +957,8 @@ export function recalcDamage(state) {
         const def = getUnitDef(u.typeId, state.customUnits) || UNIT_TYPES[u.color];
         const key = isBattle ? `${u.color}_${u.turnsLeft ?? 0}` : u.color;
         const extra = Math.max(0, (linkCounts.get(key) || 1) - 1);
-        const linkBonus = def.trait === "link_mastery" ? 5 : 3;
+        const baseLinkBonus = def.trait === "link_mastery" ? 5 : 3;
+        const linkBonus = (isBattle && state.artifact === "scimitar") ? baseLinkBonus * 2 : baseLinkBonus;
         const mult = u.fusionCount || 1;
         const penalty = u.dmgPenalty || 0;
         const bonus = u.bonusDmg || 0;
@@ -868,6 +966,9 @@ export function recalcDamage(state) {
         let raw = def.baseDmg * mult + extra * linkBonus + bonus + bloodFury;
         if (isBattle && state.artifact === "doubling_cape" && mult > 1) {
           raw = Math.round(raw * 1.25);
+        }
+        if (isBattle && state.artifact === "spider_cloak") {
+          raw = Math.round(raw * 1.35);
         }
         const fullDmg = Math.max(1, raw - penalty);
         u.fullDmg = fullDmg;
@@ -1054,7 +1155,7 @@ function checkFusion(state, steps, captureSnapshots = true) {
   return false;
 }
 
-export function resolveBoard(state, actionType, { captureSnapshots = true } = {}) {
+export function resolveBoard(state, actionType, { captureSnapshots = true, dismissCol = null, dismissedIdle = false } = {}) {
   const steps = [];
   let formationsCreated = 0;
   let nextFormationId = state.nextFormationId || 1;
@@ -1382,6 +1483,59 @@ export function resolveBoard(state, actionType, { captureSnapshots = true } = {}
       snapshot: captureSnapshots ? cloneState(state) : null,
       text: `Chain x${formationsCreated}! Bonus move${chainBonus > 1 ? "s" : ""} (+${chainBonus} Move${chainBonus > 1 ? "s" : ""}).`
     });
+  }
+
+  // Voodoo Doll artifact: dismissing an idle unit zaps the opposite enemy column for 4 piercing DMG!
+  if (
+    actionType === "dismiss" &&
+    state.mode === "battle" &&
+    state.artifact === "voodoo_doll" &&
+    dismissedIdle &&
+    Number.isInteger(dismissCol) &&
+    dismissCol >= 0 &&
+    dismissCol < COLS
+  ) {
+    let rem = 4;
+    const impactCells = [];
+    const hitKeys = new Set();
+    const enemyRoots = isSymmetricDuel(state) && state.enemyArtifact === "golden_roots";
+    for (let er = ROWS - 1; er >= 0 && rem > 0; er--) {
+      const target = state.enemy[er][dismissCol];
+      if (!target) continue;
+      const key = target.state === "attack" ? `fid_${target.formationId}` : target.uid;
+      if (key && hitKeys.has(key)) continue;
+      if (key) hitKeys.add(key);
+      const { dealt } = applyEnemyDamage(state.enemy, er, dismissCol, rem, { battleMode: true, goldenRoots: enemyRoots });
+      rem -= dealt;
+      impactCells.push({ r: er, c: dismissCol });
+    }
+    let heroDmg = 0;
+    const vNotes = [];
+    if (rem > 0) {
+      const hRes = applyHeroDamage(state, "enemy", rem);
+      heroDmg = hRes.hpLost;
+      if (isSymmetricDuel(state) && heroDmg > 0) addEnemyMp(state, heroDmg * 2);
+      vNotes.push(...hRes.notes);
+    }
+    if (isSymmetricDuel(state)) resolveEnemyCascade(state);
+    const heroSuffix = heroDmg > 0 ? ` (${heroDmg} to Enemy Hero)` : "";
+    const noteSuffix = vNotes.length ? ` [${vNotes.join(" · ")}]` : "";
+    steps.push({
+      type: "voodoo",
+      col: dismissCol,
+      impactCells,
+      heroDmg,
+      snapshot: captureSnapshots ? cloneState(state) : null,
+      text: `🪆 Voodoo Doll curses Col ${dismissCol + 1} for 4 DMG${heroSuffix}!${noteSuffix}`
+    });
+    if ((state.enemyHp ?? 1) <= 0) {
+      state.outcome = "victory";
+      steps.push({
+        type: "victory",
+        snapshot: captureSnapshots ? cloneState(state) : null,
+        text: "VICTORY! Voodoo Doll felled the Enemy Hero!"
+      });
+    }
   }
 
   return steps;
@@ -1757,6 +1911,7 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
           if (enemy.state === "attack" && enemy.formationId) hitUidsInLane.add(`fid_${enemy.formationId}`);
           if (!laneFirstHit) laneFirstHit = { r: er, c: lane, isHero: false };
 
+          const enemyRoots = state.mode === "battle" && isSymmetricDuel(state) && state.enemyArtifact === "golden_roots";
           if (isShieldbreaker && targetIsWall) {
             brokeWallBonus = true;
             wallShatterCells.push({ r: er, c: lane });
@@ -1765,23 +1920,25 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
               const cost = Math.ceil(enemy.hp / 1.5);
               totalDmgDealt += enemy.hp;
               wallDmgDealt += enemy.hp;
-              const sbRes = applyEnemyDamage(state.enemy, er, lane, enemy.hp, { battleMode: state.mode === "battle" });
+              const sbRes = applyEnemyDamage(state.enemy, er, lane, enemy.hp, { battleMode: state.mode === "battle", goldenRoots: enemyRoots });
               if (sbRes.killed && enemy.state === "wall") enemyWallsBroken++;
+              if (sbRes.regrew) traitNotes.push("AI Golden Roots (1 HP)");
               remainingDmg = Math.max(0, remainingDmg - cost);
             } else {
               totalDmgDealt += boosted;
               wallDmgDealt += boosted;
-              applyEnemyDamage(state.enemy, er, lane, boosted, { battleMode: state.mode === "battle" });
+              applyEnemyDamage(state.enemy, er, lane, boosted, { battleMode: state.mode === "battle", goldenRoots: enemyRoots });
               remainingDmg = 0;
             }
             continue;
           }
 
-          const { dealt, killed, shatteredIdle } = applyEnemyDamage(state.enemy, er, lane, remainingDmg, { battleMode: state.mode === "battle" });
+          const { dealt, killed, shatteredIdle, regrew } = applyEnemyDamage(state.enemy, er, lane, remainingDmg, { battleMode: state.mode === "battle", goldenRoots: enemyRoots });
           totalDmgDealt += dealt;
           if (targetIsWall) {
             wallDmgDealt += dealt;
             if (killed && enemy.state === "wall") enemyWallsBroken++;
+            if (regrew) traitNotes.push("AI Golden Roots (1 HP)");
           }
           remainingDmg = Math.max(0, remainingDmg - dealt);
           if (shatteredIdle && trait === "soul_devour") {
@@ -1816,10 +1973,11 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
             heroShieldedByWall = true;
             heroShieldedCols.push(lane);
           } else {
-            totalHeroDmg += remainingDmg;
+            const hRes = applyHeroDamage(state, "enemy", remainingDmg);
+            totalHeroDmg += hRes.hpLost;
             totalDmgDealt += remainingDmg;
-            state.enemyHp = Math.max(0, (state.enemyHp ?? 50) - remainingDmg);
-            if (isSymmetricDuel(state)) enemyComebackMp += addEnemyMp(state, remainingDmg * 2);
+            if (isSymmetricDuel(state) && hRes.hpLost > 0) enemyComebackMp += addEnemyMp(state, hRes.hpLost * 2);
+            if (hRes.notes.length) traitNotes.push(...hRes.notes);
             if (!laneFirstHit) laneFirstHit = { r: 0, c: lane, isHero: true };
           }
         }
@@ -1990,14 +2148,21 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null, opts = {}) 
       impactCells.push({ r: pr, c: col });
 
       let brokenPlayerWall = false;
+      const hasGoldenRoots = state.mode === "battle" && state.artifact === "golden_roots";
       if (isShieldbreaker) {
         const boosted = Math.floor(rem * 1.5);
         if (boosted >= target.hp) {
           const cost = Math.ceil(target.hp / 1.5);
           totalDmgDealt += target.hp;
           wallDmgDealt += target.hp;
-          state.player[pr][col] = null;
-          brokenPlayerWall = true;
+          if (hasGoldenRoots && !target.rootsRevived) {
+            target.hp = 1;
+            target.wallTier = 1;
+            target.rootsRevived = true;
+          } else {
+            state.player[pr][col] = null;
+            brokenPlayerWall = true;
+          }
           rem = Math.max(0, rem - cost);
         } else {
           totalDmgDealt += boosted;
@@ -2013,8 +2178,14 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null, opts = {}) 
         target.hp -= dealt;
         rem = Math.max(0, rem - dealt);
         if (target.hp <= 0) {
-          state.player[pr][col] = null;
-          brokenPlayerWall = true;
+          if (hasGoldenRoots && !target.rootsRevived) {
+            target.hp = 1;
+            target.wallTier = 1;
+            target.rootsRevived = true;
+          } else {
+            state.player[pr][col] = null;
+            brokenPlayerWall = true;
+          }
         } else {
           target.wallTier = computeWallTier(target.hp, target.wallBaseHp || WALL_BASE_HP);
         }
@@ -2079,6 +2250,7 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null, opts = {}) 
   }
 
   let heroDmg = 0;
+  let heroArtifactNotes = [];
   if (wallDmgDealt > 0) {
     const conduit = triggerWallHitTrait(state, "player", 1);
     if (conduit.mpGained > 0) mpGained += conduit.mpGained;
@@ -2087,13 +2259,14 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null, opts = {}) 
     if (coreArcherArcs) {
       heroShieldedByWall = true;
     } else {
-      heroDmg = rem;
-      totalDmgDealt += heroDmg;
-      state.playerHp = Math.max(0, (state.playerHp ?? 50) - rem);
-      mpGained += addPlayerMp(state, heroDmg * 2);
+      const hRes = applyHeroDamage(state, "player", rem);
+      heroDmg = hRes.hpLost;
+      totalDmgDealt += rem;
+      if (heroDmg > 0) mpGained += addPlayerMp(state, heroDmg * 2);
+      if (hRes.notes.length) heroArtifactNotes.push(...hRes.notes);
     }
   }
-  return { heroDmg, effectiveAtk, totalDmgDealt, wallDmgDealt, thornsDealt, wardReduced, mpGained, shatteredIdles, devouredCount, impactCells, coverReduced, coverWallCell, heroShieldedByWall };
+  return { heroDmg, effectiveAtk, totalDmgDealt, wallDmgDealt, thornsDealt, wardReduced, mpGained, shatteredIdles, devouredCount, impactCells, coverReduced, coverWallCell, heroShieldedByWall, heroArtifactNotes };
 }
 
 function resolveAiVolleys(state, steps) {
@@ -2416,6 +2589,7 @@ function resolveAiVolleys(state, steps) {
         heroShieldedCols.push(lane);
       }
       if (res.shatteredIdles?.length) shatteredIdles.push(...res.shatteredIdles);
+      if (res.heroArtifactNotes?.length) perkNotes.push(...res.heroArtifactNotes);
     });
 
     // AI Hero MP from combat damage dealt (+1 MP per DMG dealt)
@@ -3186,13 +3360,16 @@ export function castHeroSpell(state, targetCol = null) {
       impactCells.push({ r: er, c: targetCol });
     }
     let heroDmg = 0;
+    const smiteNotes = [];
     if (rem > 0) {
-      heroDmg = rem;
-      state.enemyHp = Math.max(0, (state.enemyHp ?? 50) - heroDmg);
-      if (isSymmetricDuel(state)) addEnemyMp(state, heroDmg * 2);
+      const hRes = applyHeroDamage(state, "enemy", rem);
+      heroDmg = hRes.hpLost;
+      if (isSymmetricDuel(state) && heroDmg > 0) addEnemyMp(state, heroDmg * 2);
+      if (hRes.notes.length) smiteNotes.push(...hRes.notes);
     }
     syncAiEnemyGrid();
     const heroNote = heroDmg > 0 ? ` (${heroDmg} to Enemy Hero)` : "";
+    const extraNote = smiteNotes.length ? ` [${smiteNotes.join(" · ")}]` : "";
     steps.push({
       type: "hero_spell",
       spellId,
@@ -3200,7 +3377,7 @@ export function castHeroSpell(state, targetCol = null) {
       impactCells,
       heroDmg,
       snapshot: cloneState(state),
-      text: `⚡ Solar Smite strikes Col ${targetCol + 1} for 15 DMG${heroNote}!`
+      text: `⚡ Solar Smite strikes Col ${targetCol + 1} for 15 DMG${heroNote}!${extraNote}`
     });
   } else if (spellId === "shatter") {
     const shatteredCells = [];
@@ -3564,6 +3741,7 @@ export function flipPerspective(state) {
   [s.reserves, s.enemyReserves] = [s.enemyReserves, s.reserves];
   [s.artifact, s.enemyArtifact] = [s.enemyArtifact, s.artifact];
   [s.artifactHpApplied, s.enemyArtifactHpApplied] = [s.enemyArtifactHpApplied, s.artifactHpApplied];
+  [s.reviveUsed, s.enemyReviveUsed] = [s.enemyReviveUsed, s.reviveUsed];
   [s.heroSpellId, s.enemySpellId] = [s.enemySpellId, s.heroSpellId];
   [s.freeReinforceUsed, s.enemyFreeReinforceUsed] = [s.enemyFreeReinforceUsed, s.freeReinforceUsed];
   [s.movesPerTurn, s.enemyMovesPerTurn] = [s.enemyMovesPerTurn ?? s.movesPerTurn, s.movesPerTurn];

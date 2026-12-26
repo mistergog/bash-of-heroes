@@ -48,7 +48,7 @@ import {
 } from "./ui/modals.js";
 import { createOnboardingController } from "./ui/onboarding.js";
 import {
-  playUnitAttackVfx, spawnWallDebris, playHeroOverflowBeam
+  playUnitAttackVfx, spawnImpactSparks, spawnWallDebris, playHeroOverflowBeam
 } from "./ui/combat-vfx.js";
 
 const REPO_ISSUES_URL = "https://github.com/mistergog/bash-of-heroes/issues/new";
@@ -2390,6 +2390,17 @@ async function playSteps(steps, preSnapshot, kind = "board") {
       triggerClassPulse($("player-move-diamond"), "anim-move-bonus", 420);
       const bm = step.bonusMoves || 1;
       spawnCallout($("player-grid"), 0, 3, `CHAIN +${bm} MOVE${bm > 1 ? "S" : ""}!`, "gold");
+    } else if (step.type === "voodoo") {
+      sfx.playHit();
+      const eGrid = $("enemy-grid");
+      (step.impactCells || []).forEach((ic) => {
+        getCellEl(eGrid, ic.r, ic.c)?.querySelector(".unit")?.classList.add("anim-hit", "anim-hit-flash");
+        spawnImpactSparks(getStageCellCenter(eGrid, ic.r, ic.c), ["#a855f7", "#ff4d6d"], 18, buildCombatVfxCtx());
+        spawnCallout(eGrid, ic.r, ic.c, "VOODOO -4", "dmg");
+      });
+      if (step.heroDmg > 0) {
+        playHeroOverflowBeam(getStageCellCenter(eGrid, 0, step.col), false, step.heroDmg, ["#a855f7", "#ff4d6d"], buildCombatVfxCtx());
+      }
     } else if (step.type === "charge" && step.rampedCells?.length) {
       step.rampedCells.forEach((rc) => {
         const badge = getCellEl($("player-grid"), rc.r, rc.c)?.querySelector(".badge-top");
@@ -2644,7 +2655,7 @@ async function attemptDismiss(r, c) {
   state.moves -= 1;
   selectedUid = null;
   sfx.playDismiss();
-  const steps = resolveBoard(state, "dismiss");
+  const steps = resolveBoard(state, "dismiss", { dismissCol: c, dismissedIdle: u.state === "idle" });
   if (u.state === "wall" && steps.length && steps[0].type === "compact") {
     steps[0].text = `Wall dismantled in Col ${c + 1}. Units slide forward.`;
   }

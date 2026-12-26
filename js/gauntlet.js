@@ -132,6 +132,7 @@ export function buildGauntletRoundState(run) {
   }));
 
   const isLeaf = run.artifact === "leaf_plate";
+  const isSpider = run.artifact === "spider_cloak";
   const maxHp = run.playerMaxHp || 80;
   const curHp = Math.max(1, Math.min(maxHp, run.playerHp || maxHp));
 
@@ -146,8 +147,8 @@ export function buildGauntletRoundState(run) {
     enemyMovesPerTurn: 3,
     playerHp: curHp,
     playerMaxHp: maxHp,
-    basePlayerMaxHp: isLeaf ? Math.max(20, maxHp - 15) : maxHp,
-    artifactHpApplied: isLeaf,
+    basePlayerMaxHp: isLeaf ? Math.max(20, maxHp - 15) : isSpider ? Math.round(maxHp / 0.6) : maxHp,
+    artifactHpApplied: isLeaf || isSpider,
     enemyHp: cfg.enemyHp,
     enemyMaxHp: cfg.enemyHp,
     rngSeed: roundSeed,
@@ -271,13 +272,23 @@ export function applyGauntletReward(run, rewardId) {
   if (choice) {
     if (choice.kind === "artifact" && ARTIFACTS[choice.artifactId]) {
       const wasLeaf = next.artifact === "leaf_plate";
+      const wasSpider = next.artifact === "spider_cloak";
       const isLeaf = choice.artifactId === "leaf_plate";
+      const isSpider = choice.artifactId === "spider_cloak";
+      // Restore base Max HP before applying new HP-modifying relic
+      let baseMax = next.playerMaxHp;
+      if (wasLeaf) baseMax = Math.max(40, baseMax - 15);
+      else if (wasSpider) baseMax = Math.max(40, Math.round(baseMax / 0.6));
+
       next.artifact = choice.artifactId;
-      if (!wasLeaf && isLeaf) {
-        next.playerMaxHp += 15;
-        next.playerHp = Math.min(next.playerMaxHp, next.playerHp + 15);
-      } else if (wasLeaf && !isLeaf) {
-        next.playerMaxHp = Math.max(40, next.playerMaxHp - 15);
+      if (isLeaf) {
+        next.playerMaxHp = baseMax + 15;
+        next.playerHp = Math.min(next.playerMaxHp, next.playerHp + (wasLeaf ? 0 : 15));
+      } else if (isSpider) {
+        next.playerMaxHp = Math.max(20, Math.round(baseMax * 0.6));
+        next.playerHp = Math.min(next.playerMaxHp, next.playerHp);
+      } else {
+        next.playerMaxHp = baseMax;
         next.playerHp = Math.min(next.playerMaxHp, next.playerHp);
       }
     } else if (choice.kind === "variant" && UNIT_TYPES[choice.unitId]) {

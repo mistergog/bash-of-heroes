@@ -6,7 +6,7 @@ import {
   placePlayerUnit, placeEnemyUnit, removeUnitByUid,
   findDropRow, resolveBoard, resolveVolley, endTurn,
   callReinforcements, countOccupiedTiles, countEnemies, castHeroSpell,
-  setPlayerCommander
+  setPlayerCommander, setBattleArtifact
 } from "../js/engine.js";
 
 function makePuzzle(overrides = {}) {
@@ -297,5 +297,67 @@ describe("Core Engine Invariants", () => {
     assert.ok(steps.some((st) => st.type === "bonus"), "Expected Free Delete refund");
     assert.ok(steps.some((st) => st.type === "chain"), "Expected Chain bonus");
     assert.equal(s.moves, 4, "Free Delete (+1) + Chain x2 (+1) from 3 moves must reach 4 moves (uncapped!)");
+  });
+
+  it("enforces all 6 new Clash of Heroes Battle Artifacts cleanly (Spider Cloak, Twin Scimitar, Mana Shield, Voodoo Doll, Golden Roots, Revive Flame)", () => {
+    // 1. Spider Cloak: -40% Max HP (80 -> 48), +35% Attack DMG (12 -> 16), reversible via setBattleArtifact
+    const s1 = makeBattle({ playerHp: 80, playerMaxHp: 80, basePlayerMaxHp: 80 });
+    setBattleArtifact(s1, "spider_cloak");
+    assert.equal(s1.playerMaxHp, 48);
+    assert.equal(s1.playerHp, 48);
+    placePlayerUnit(s1.player, 0, 1, "R");
+    placePlayerUnit(s1.player, 1, 1, "R");
+    placePlayerUnit(s1.player, 2, 1, "R");
+    resolveBoard(s1, "move");
+    assert.equal(s1.player[0][1].fullDmg, 16, "Spider Cloak must boost 12 DMG -> 16 DMG (+35%)");
+    setBattleArtifact(s1, "none");
+    assert.equal(s1.playerMaxHp, 80, "Switching off Spider Cloak must cleanly restore base Max HP");
+
+    // 2. Twin Scimitar: 2x Same-Turn Sync Link bonus (+6 instead of +3; +10 for G Link Mastery!)
+    const s2 = makeBattle({ artifact: "scimitar" });
+    placePlayerUnit(s2.player, 0, 1, "G"); placePlayerUnit(s2.player, 1, 1, "G"); placePlayerUnit(s2.player, 2, 1, "G");
+    placePlayerUnit(s2.player, 0, 4, "G"); placePlayerUnit(s2.player, 1, 4, "G"); placePlayerUnit(s2.player, 2, 4, "G");
+    resolveBoard(s2, "move");
+    assert.equal(s2.player[0][1].fullDmg, 20, "Twin Scimitar doubles G Link Mastery (10 + 10 = 20 DMG)");
+
+    // 3. Mana Shield: 2 MP absorbs 1 Hero HP damage before HP is touched
+    const s3 = makeBattle({ playerHp: 50, playerMp: 20, artifact: "mana_shield" });
+    placeEnemyUnit(s3.enemy, 5, 2, "E", { hp: 20, atk: 12, timer: 1 });
+    endTurn(s3);
+    // 20 MP absorbs 10 DMG -> only 2 DMG hits Hero HP (50 -> 48), then +4 comeback MP!
+    assert.equal(s3.playerHp, 48, "Mana Shield must absorb 10 of 12 DMG via 20 MP");
+    assert.equal(s3.playerMp, 4, "20 MP spent -> 0, then +4 comeback MP from 2 HP lost");
+
+    // 4. Voodoo Doll: dismissing an idle unit zaps opposite enemy column for 4 piercing DMG
+    const s4 = makeBattle({ enemyHp: 50, artifact: "voodoo_doll" });
+    placePlayerUnit(s4.player, 0, 3, "R");
+    placeEnemyUnit(s4.enemy, 5, 3, "E", { hp: 4 });
+    removeUnitByUid(s4.player, s4.player[0][3].uid);
+    const vSteps = resolveBoard(s4, "dismiss", { dismissCol: 3, dismissedIdle: true });
+    assert.ok(vSteps.some((st) => st.type === "voodoo"), "Voodoo Doll must emit a voodoo zap step");
+    assert.equal(s4.enemy[5][3], null, "Voodoo Doll 4 DMG must kill 4 HP enemy in Col 3");
+
+    // 5. Golden Roots: first time a friendly wall breaks, it regrows at 1 HP; second hit destroys it
+    const s5 = makeBattle({ playerHp: 50, artifact: "golden_roots" });
+    placePlayerUnit(s5.player, 0, 1, "R"); placePlayerUnit(s5.player, 0, 2, "R"); placePlayerUnit(s5.player, 0, 3, "R");
+    resolveBoard(s5, "move");
+    placeEnemyUnit(s5.enemy, 5, 2, "E", { hp: 30, atk: 15, timer: 1, maxTimer: 1 });
+    endTurn(s5);
+    assert.equal(s5.player[0][2]?.state, "wall", "Golden Roots must regrow broken wall segment");
+    assert.equal(s5.player[0][2]?.hp, 1, "Regrown wall starts at 1 HP");
+    assert.equal(s5.player[0][2]?.rootsRevived, true);
+    endTurn(s5);
+    assert.equal(s5.player[0][2], null, "Second break destroys regrown wall permanently");
+
+    // 6. Revive Flame: once per battle survives lethal at 10 HP & hastes charging formations -1T
+    const s6 = makeBattle({ playerHp: 5, playerMaxHp: 50, artifact: "revive_flame" });
+    placePlayerUnit(s6.player, 0, 5, "R"); placePlayerUnit(s6.player, 1, 5, "R"); placePlayerUnit(s6.player, 2, 5, "R");
+    resolveBoard(s6, "move"); // turnsLeft = 3
+    placeEnemyUnit(s6.enemy, 5, 1, "E", { hp: 30, atk: 20, timer: 1, maxTimer: 1 });
+    endTurn(s6); // R ticks 3->2, then lethal 20 ATK triggers Revive Flame -> 10 HP & R hastes 2->1!
+    assert.equal(s6.outcome, null, "Revive Flame must prevent defeat on first lethal blow");
+    assert.equal(s6.playerHp, 10, "Revive Flame restores Hero to 10 HP");
+    assert.equal(s6.reviveUsed, true);
+    assert.equal(s6.player[0][5].turnsLeft, 1, "Revive Flame must haste charging formations by -1T");
   });
 });

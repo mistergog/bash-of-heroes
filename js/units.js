@@ -671,6 +671,36 @@ export const ARTIFACTS = freezeRegistry({
     id: "crown_of_elrath",
     name: "Crown of Elrath",
     desc: "Gain +50% faster Hero MP in Battle Mode."
+  },
+  spider_cloak: {
+    id: "spider_cloak",
+    name: "Spider Cloak",
+    desc: "-40% Max Hero HP, but all Attack Formations deal +35% DMG."
+  },
+  scimitar: {
+    id: "scimitar",
+    name: "Twin Scimitar",
+    desc: "Double Same-Turn Sync Link bonuses (+6 DMG/link; +10 for Link Mastery)."
+  },
+  mana_shield: {
+    id: "mana_shield",
+    name: "Mana Shield",
+    desc: "Hero MP absorbs incoming Hero HP damage first (2 MP blocks 1 DMG)."
+  },
+  voodoo_doll: {
+    id: "voodoo_doll",
+    name: "Voodoo Doll",
+    desc: "Dismissing an idle unit zaps the opposite enemy column for 4 piercing DMG."
+  },
+  golden_roots: {
+    id: "golden_roots",
+    name: "Golden Roots",
+    desc: "The first time each friendly Wall segment breaks, it regrows at 1 HP."
+  },
+  revive_flame: {
+    id: "revive_flame",
+    name: "Revive Flame",
+    desc: "Once per battle, survive a lethal blow at 10 HP & haste all charges by -1⏳."
   }
 });
 

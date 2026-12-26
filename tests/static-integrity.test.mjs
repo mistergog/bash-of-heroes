@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { COMMANDERS, UNIT_TYPES } from "../js/units.js";
+import { COMMANDERS, UNIT_TYPES, ARTIFACTS } from "../js/units.js";
 import { STARTER_PUZZLES } from "../js/levels.js";
 import { CAMPAIGN_ACTS } from "../js/ui/modals.js";
 
@@ -133,6 +133,12 @@ describe("Static Integrity, CSP & Asset Parity", () => {
 
     const factionUnitCount = Object.values(UNIT_TYPES).filter((u) => ["south", "north", "clans", "arcane"].includes(u.faction)).length;
     assert.equal(factionUnitCount, 60, "Expected 60 faction units (15 per Commander)");
+
+    for (const art of Object.values(ARTIFACTS)) {
+      if (art.id === "none") continue;
+      const artPath = path.join(ROOT, "assets/art/hud", `artifact_${art.id}.webp`);
+      assert.ok(fs.existsSync(artPath), `Missing artifact medallion: assets/art/hud/artifact_${art.id}.webp`);
+    }
 
     for (const style of ART_STYLES) {
       const dir = path.join(ROOT, "assets/art", style);

@@ -137,7 +137,10 @@ export function encodePuzzle(puzzle) {
       if (puzzle.enemySpellId && puzzle.enemySpellId !== "smite" && hasOwn(HERO_SPELLS, puzzle.enemySpellId)) {
         payload.esp = puzzle.enemySpellId;
       }
-      const ahp = (puzzle.artifactHpApplied ? 1 : 0) | (puzzle.enemyArtifactHpApplied ? 2 : 0);
+      const ahp = (puzzle.artifactHpApplied ? 1 : 0)
+        | (puzzle.enemyArtifactHpApplied ? 2 : 0)
+        | (puzzle.reviveUsed ? 4 : 0)
+        | (puzzle.enemyReviveUsed ? 8 : 0);
       if (ahp) payload.ahp = ahp;
       if (puzzle.outcome === "victory") payload.out = "v";
       else if (puzzle.outcome === "defeat") payload.out = "d";
@@ -393,6 +396,8 @@ export function decodePuzzle(hashStr) {
       enemyArtifact: eart,
       artifactHpApplied: Boolean(ahp & 1),
       enemyArtifactHpApplied: Boolean(ahp & 2),
+      reviveUsed: Boolean(ahp & 4),
+      enemyReviveUsed: Boolean(ahp & 8),
       heroSpellId: hasOwn(HERO_SPELLS, data.sp) ? data.sp : "smite",
       enemySpellId: hasOwn(HERO_SPELLS, data.esp) ? data.esp : "smite",
       outcome,
