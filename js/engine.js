@@ -42,8 +42,11 @@ export const BOSS_DEFS = Object.freeze(Object.assign(Object.create(null), {
 const TRUE_INDIRECT_TRAITS = new Set([
   "arcane_snipe", "divine_grace", "wall_leap", "supernova",
   "soul_devour", "soul_leech", "soul_harvest", "cairn_weaver",
-  "raven_omen", "tidal_surge", "chrono_haste", "spell_mirror",
+  "raven_omen", "tidal_surge", "chrono_haste",
   "starfall", "storm_conduit", "time_lock"
+]);
+const HALF_COVER_INDIRECT_TRAITS = new Set([
+  "indirect", "spell_mirror"
 ]);
 const SHIELDBREAKER_TRAITS = new Set([
   "shieldbreaker", "cleave", "reckless_cleave", "earthshaker",
@@ -56,6 +59,10 @@ export function isSymmetricDuel(state) {
 
 export function isTrueIndirectTrait(trait) {
   return TRUE_INDIRECT_TRAITS.has(trait);
+}
+
+export function isHalfCoverIndirectTrait(trait) {
+  return HALF_COVER_INDIRECT_TRAITS.has(trait);
 }
 
 export function isShieldbreakerTrait(trait) {
@@ -1693,10 +1700,10 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
 
       const def = getUnitDef(u.typeId, state.customUnits) || UNIT_TYPES[u.color];
       const trait = def?.trait;
-      const isCoreArcher = trait === "indirect";
+      const isCoreArcher = isHalfCoverIndirectTrait(trait);
       const isTrueIndirect = isTrueIndirectTrait(trait);
       const isShieldbreaker = isShieldbreakerTrait(trait);
-      const delaysTarget = trait === "arcane_snipe" || trait === "hex_delay" || trait === "spell_mirror";
+      const delaysTarget = trait === "arcane_snipe" || trait === "hex_delay";
       const traitNotes = [];
       if (state.mode === "battle" && (trait === "blood_fury" || trait === "blood_charge") && (state.playerHp ?? 50) <= (state.playerMaxHp ?? 50) * 0.6) {
         traitNotes.push("Blood-Fury +4 DMG");
@@ -1887,12 +1894,14 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
         const hitUidsInLane = new Set();
         let laneFirstHit = null;
 
-        // Core Cobalt Archer (B): arcs over walls ONLY to hit units behind them for 50% cover DMG,
-        // and cannot bypass an intact wall to chip Enemy Hero HP directly.
-        // Elite BE & Champion BC (True Indirect) ignore walls & cover completely.
-        let coreArcherArcsThisLane = false;
+        // Indirect wall-shielding rule:
+        // - Half-Cover Indirect (Core Archers, Spell-Mirror Savant): arcs over walls ONLY to hit units behind
+        //   for 50% cover DMG; empty walled lanes strike the wall directly, and intact walls shield Hero HP.
+        // - True Indirect (Mages, Archangels, etc.): arcs over walls to hit units behind for FULL 100% DMG,
+        //   but intact walls STILL shield Hero HP (and empty walled lanes strike the wall directly).
+        let arcsOverWallThisLane = false;
         let firstWallPos = null;
-        if (isCoreArcher) {
+        if (isCoreArcher || isTrueIndirect) {
           let sawWall = false;
           let hasUnitBehindWall = false;
           for (let er = ROWS - 1; er >= 0; er--) {
@@ -1910,16 +1919,18 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
             }
           }
           if (sawWall && hasUnitBehindWall) {
-            coreArcherArcsThisLane = true;
+            arcsOverWallThisLane = true;
             arcedWall = true;
-            coverReduced = true;
-            remainingDmg = Math.max(1, Math.ceil(remainingDmg * ARCHER_WALL_COVER_MULT));
-            if (firstWallPos) coverWallCells.push(firstWallPos);
+            if (isCoreArcher) {
+              coverReduced = true;
+              remainingDmg = Math.max(1, Math.ceil(remainingDmg * ARCHER_WALL_COVER_MULT));
+              if (firstWallPos) coverWallCells.push(firstWallPos);
+            }
           }
         }
         effectiveVolleyDmg += remainingDmg;
 
-        const skipWalls = isTrueIndirect || coreArcherArcsThisLane;
+        const skipWalls = arcsOverWallThisLane;
 
         for (let er = ROWS - 1; er >= 0 && remainingDmg > 0; er--) {
           const cell = state.enemy[er][lane];
@@ -1997,8 +2008,8 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
         }
 
         if (remainingDmg > 0) {
-          if (coreArcherArcsThisLane) {
-            // Intact wall shields the Enemy Hero from Core Archer overflow
+          if (arcsOverWallThisLane) {
+            // Intact wall shields the Enemy Hero from Indirect / True Indirect overflow
             heroShieldedByWall = true;
             heroShieldedCols.push(lane);
           } else {
@@ -2141,11 +2152,12 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null, opts = {}) 
     rem = nextRem;
   }
 
-  // Symmetric Core Cobalt Archer rule: arcs over player walls ONLY to hit units behind them (50% cover),
-  // never bypassing an intact wall into Player Hero HP.
-  let coreArcherArcs = false;
+  // Symmetric Indirect wall-shielding rule:
+  // Half-Cover Indirect arcs over walls to units behind at 50% DMG; True Indirect arcs at 100% DMG.
+  // For BOTH, empty walled lanes hit the wall directly and intact walls ALWAYS shield Player Hero HP!
+  let arcsOverWall = false;
   let coverWallCell = null;
-  if (isCoreArcher) {
+  if (isCoreArcher || isIndirect) {
     let sawWall = false;
     let hasUnitBehindWall = false;
     for (let pr = 0; pr < ROWS; pr++) {
@@ -2160,13 +2172,15 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null, opts = {}) 
       }
     }
     if (sawWall && hasUnitBehindWall) {
-      coreArcherArcs = true;
-      coverReduced = true;
-      rem = Math.max(1, Math.ceil(rem * ARCHER_WALL_COVER_MULT));
+      arcsOverWall = true;
+      if (isCoreArcher) {
+        coverReduced = true;
+        rem = Math.max(1, Math.ceil(rem * ARCHER_WALL_COVER_MULT));
+      }
     }
   }
   const effectiveAtk = rem;
-  const skipWalls = isIndirect || coreArcherArcs;
+  const skipWalls = arcsOverWall;
 
   for (let pr = 0; pr < ROWS && rem > 0; pr++) {
     const target = state.player[pr][col];
@@ -2285,7 +2299,7 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null, opts = {}) 
     if (conduit.mpGained > 0) mpGained += conduit.mpGained;
   }
   if (rem > 0) {
-    if (coreArcherArcs) {
+    if (arcsOverWall) {
       heroShieldedByWall = true;
     } else {
       const hRes = applyHeroDamage(state, "player", rem);
@@ -2391,10 +2405,10 @@ function resolveAiVolleys(state, steps) {
     const { r, c } = u;
     const def = UNIT_TYPES[u.typeId] || UNIT_TYPES[u.color];
     const trait = def?.trait;
-    const isCoreArcher = trait === "indirect";
+    const isCoreArcher = isHalfCoverIndirectTrait(trait);
     const isTrueIndirect = isTrueIndirectTrait(trait);
     const isShieldbreaker = isShieldbreakerTrait(trait);
-    const isArcaneSnipe = trait === "arcane_snipe" || trait === "hex_delay" || trait === "spell_mirror";
+    const isArcaneSnipe = trait === "arcane_snipe" || trait === "hex_delay";
     const isSoulDevour = trait === "soul_devour";
     const aiBloodFury = ((trait === "blood_fury" || trait === "blood_charge") && (state.enemyHp ?? 50) <= (state.enemyMaxHp ?? 50) * 0.65) ? 5 : 0;
     const liveDmg = aiGrid[r]?.[c]?.formationId === u.formationId ? aiGrid[r][c].dmg : u.dmg;

@@ -1,6 +1,6 @@
 // Live Hover & Tap-to-Inspect Tactical Unit Inspector + Lane Sightline Preview
 import { UNIT_TYPES, WALL_SVG, getUnitDef } from "../units.js";
-import { COLS, ROWS, IDLE_UNIT_HP, isTrueIndirectTrait, isShieldbreakerTrait } from "../engine.js";
+import { COLS, ROWS, IDLE_UNIT_HP, isTrueIndirectTrait, isHalfCoverIndirectTrait, isShieldbreakerTrait } from "../engine.js";
 import { COLOR_SHAPES, wallTierLabel, getArtSrc } from "./art-helpers.js";
 
 const $ = (id) => document.getElementById(id);
@@ -62,7 +62,7 @@ export function computeImminentLethal(snapshot) {
 
         if (!isImminent || atk <= 0) continue;
         const isTrueInd = isTrueIndirectTrait(trait);
-        const isCoreArch = trait === "indirect";
+        const isCoreArch = isHalfCoverIndirectTrait(trait);
         const isSb = isShieldbreakerTrait(trait);
 
         lanes.forEach((laneCol, idx) => {
@@ -78,15 +78,14 @@ export function computeImminentLethal(snapshot) {
             const curHp = getCellHp(dr, laneCol, target);
             if (curHp <= 0) continue;
             const isWall = Boolean(target.isWall || target.state === "wall");
-            if (isWall && isTrueInd) { arcedWall = true; continue; }
-            if (isWall && isCoreArch) {
+            if (isWall && (isTrueInd || isCoreArch)) {
               const hasBehind = rowOrderDef.some((br) => (isEnemyAttacker ? br > dr : br < dr)
                 && defenderGrid[br]?.[laneCol]
                 && !(defenderGrid[br][laneCol].isWall || defenderGrid[br][laneCol].state === "wall")
                 && getCellHp(br, laneCol, defenderGrid[br][laneCol]) > 0);
               if (hasBehind) {
+                if (!arcedWall && isCoreArch) rem = Math.max(1, Math.ceil(rem * 0.5));
                 arcedWall = true;
-                rem = Math.max(1, Math.round(rem * 0.5));
                 continue;
               }
             }
@@ -102,7 +101,7 @@ export function computeImminentLethal(snapshot) {
               rem = Math.max(0, rem - curHp); // Idle & attack formations absorb up to full HP
             }
           }
-          if (rem > 0 && !(isCoreArch && arcedWall)) heroDmg += rem;
+          if (rem > 0 && !arcedWall) heroDmg += rem;
         });
       }
     }
@@ -147,7 +146,7 @@ export function computeLaneForecast(snapshot, anchorR, anchorC, unit, isEnemy, g
   const def = getUnitDef(unit.typeId, snapshot.customUnits) || UNIT_TYPES[unit.typeId] || UNIT_TYPES[unit.color] || UNIT_TYPES.E;
   const trait = def?.trait;
   const isTrueInd = isTrueIndirectTrait(trait);
-  const isCoreArch = trait === "indirect";
+  const isCoreArch = isHalfCoverIndirectTrait(trait);
   const isSb = isShieldbreakerTrait(trait);
   const w = unit.w || 1;
   const lanes = w === 2 ? [anchorC, anchorC + 1] : [anchorC];
@@ -173,15 +172,11 @@ export function computeLaneForecast(snapshot, anchorR, anchorC, unit, isEnemy, g
       const cell = targetGrid[rr][col];
       if (!cell) continue;
       const isWall = cell.isWall || cell.state === "wall";
-      if (isWall && isTrueInd) {
-        arcedWall = true;
-        continue;
-      }
-      if (isWall && isCoreArch) {
+      if (isWall && (isTrueInd || isCoreArch)) {
         const hasBehind = rowOrder.some((br) => (isEnemy ? br > rr : br < rr) && targetGrid[br][col] && !(targetGrid[br][col].isWall || targetGrid[br][col].state === "wall"));
         if (hasBehind) {
+          if (!arcedWall && isCoreArch) rem = Math.max(1, Math.ceil(rem * 0.5));
           arcedWall = true;
-          rem = Math.max(1, Math.round(rem * 0.5));
           continue;
         }
       }
@@ -205,7 +200,7 @@ export function computeLaneForecast(snapshot, anchorR, anchorC, unit, isEnemy, g
         rem = Math.max(0, rem - dealt);
       }
     }
-    if (rem > 0 && !(isCoreArch && arcedWall)) {
+    if (rem > 0 && !arcedWall) {
       totalHeroDmg += rem;
     }
   });

@@ -197,17 +197,65 @@ describe("Core Engine Invariants", () => {
     assert.equal(s2.enemy[5][2].hp, 3, "Empty walled lane absorbs Core Archer arrows (12 - 9 = 3)");
     assert.equal(s2.enemyHp, 50, "Intact wall shields Hero HP from Core Archer");
 
-    // 3. True Indirect (BE Mage, 18 DMG) ignores wall & deals full 18 DMG
-    const s3 = makePuzzle();
+    // 3. True Indirect (BE Mage, 18 DMG) hits units behind wall at full 100% DMG,
+    //    but intact walls STILL shield Hero HP from overflow!
+    const s3 = makeBattle({ enemyHp: 50 });
     placePlayerUnit(s3.player, 0, 2, "BE");
     placePlayerUnit(s3.player, 2, 2, "B");
     placePlayerUnit(s3.player, 3, 2, "B");
     placeEnemyUnit(s3.enemy, 5, 2, "E", { hp: 20, isWall: true });
-    placeEnemyUnit(s3.enemy, 4, 2, "E", { hp: 18 });
+    placeEnemyUnit(s3.enemy, 4, 2, "E", { hp: 10 });
     resolveBoard(s3, "move");
-    resolveVolley(s3);
-    assert.equal(s3.enemy[5][2].hp, 20, "True Indirect ignores enemy wall");
-    assert.equal(s3.enemy[4][2], null, "True Indirect deals full 18 DMG with no cover penalty");
+    for (let r = 0; r < 4; r++) if (s3.player[r][2]) s3.player[r][2].turnsLeft = 1;
+    endTurn(s3);
+    assert.equal(s3.enemy[5][2].hp, 20, "True Indirect arcs over enemy wall when a unit stands behind it");
+    assert.equal(s3.enemy[4][2], null, "True Indirect deals full 18 DMG to unit behind wall with no cover penalty");
+    assert.equal(s3.enemyHp, 50, "Systemic rule: intact wall shields Enemy Hero HP from True Indirect overflow");
+
+    // 4. True Indirect into an EMPTY walled lane strikes the wall directly (never whiffs or cheeses Hero HP)
+    const s4 = makeBattle({ enemyHp: 50 });
+    placePlayerUnit(s4.player, 0, 2, "BE");
+    placePlayerUnit(s4.player, 2, 2, "B");
+    placePlayerUnit(s4.player, 3, 2, "B");
+    placeEnemyUnit(s4.enemy, 5, 2, "E", { hp: 20, isWall: true });
+    resolveBoard(s4, "move");
+    for (let r = 0; r < 4; r++) if (s4.player[r][2]) s4.player[r][2].turnsLeft = 1;
+    endTurn(s4);
+    assert.equal(s4.enemy[5][2].hp, 2, "True Indirect chips empty-lane wall (20 - 18 = 2 HP)");
+    assert.equal(s4.enemyHp, 50, "True Indirect cannot bypass an intact empty-lane wall into Hero HP");
+
+    // 5. Symmetric Enemy AI True Indirect: intact Player wall shields Player Hero HP too!
+    const s5 = makeBattle({ aiEnabled: true, playerHp: 50, enemyHp: 50 });
+    placePlayerUnit(s5.player, 0, 1, "R"); placePlayerUnit(s5.player, 0, 2, "R"); placePlayerUnit(s5.player, 0, 3, "R");
+    resolveBoard(s5, "move"); // Row 0 Col 2 has 12 HP wall
+    placePlayerUnit(s5.player, 1, 2, "R"); // Idle 4 HP behind wall
+    s5.enemy[5][2] = { uid: "ai_be", typeId: "NBE2", color: "B", tier: "elite", w: 1, h: 1, dr: 0, dc: 0, isAnchor: true, isHead: true, state: "attack", formationId: 6001, turnsLeft: 1, dmg: 18, fullDmg: 18 };
+    // Verify live danger forecast knows the intact wall protects Player Hero
+    s5.playerHp = 10;
+    const forecast = computeImminentLethal(s5);
+    assert.equal(forecast.enemyLethal, false, "Lethal forecast must respect intact wall shielding Player Hero from True Indirect");
+    endTurn(s5);
+    assert.equal(s5.player[0][2]?.state, "wall", "Player wall stays intact when AI True Indirect arcs to unit behind");
+    assert.equal(s5.player[1][2], null, "AI True Indirect destroys idle unit behind wall at full power");
+    assert.equal(s5.playerHp, 10, "Intact Player wall shields Player Hero from AI True Indirect overflow");
+
+    // 6. Nerfed Spell-Mirror Savant (ABE2): 4T charge, 13 DMG, Half-Cover Indirect (50% over walls), steals 8 MP, NO +1T delay
+    const s6 = makeBattle({ aiEnabled: true, playerFaction: "arcane", playerCommander: "zarek", enemyHp: 50, enemyMp: 30, playerMp: 0 });
+    placePlayerUnit(s6.player, 0, 2, "ABE2");
+    placePlayerUnit(s6.player, 2, 2, "AB");
+    placePlayerUnit(s6.player, 3, 2, "AB");
+    resolveBoard(s6, "move");
+    assert.equal(s6.player[0][2].turnsLeft, 4, "Spell-Mirror Savant must have 4T charge");
+    assert.equal(s6.player[0][2].fullDmg, 13, "Spell-Mirror Savant must have 13 base DMG");
+    for (let r = 0; r < 4; r++) if (s6.player[r][2]) { s6.player[r][2].turnsLeft = 1; s6.player[r][2].dmg = 13; }
+    placeEnemyUnit(s6.enemy, 5, 2, "E", { hp: 20, isWall: true });
+    placeEnemyUnit(s6.enemy, 4, 2, "E", { hp: 12, timer: 2, maxTimer: 2 });
+    resolveVolley(s6);
+    assert.equal(s6.enemy[5][2].hp, 20, "Spell-Mirror Savant arcs over wall to hit unit behind");
+    assert.equal(s6.enemy[4][2].hp, 5, "Spell-Mirror Savant deals 50% cover DMG (12 - ceil(13*0.5) = 5 HP)");
+    assert.equal(s6.enemy[4][2].timer, 2, "Spell-Mirror Savant must NOT add +1T delay");
+    assert.equal(s6.enemyMp, 22, "Spell-Mirror Savant steals 8 MP (30 -> 22)");
+    assert.equal(s6.enemyHp, 50, "Intact wall shields Enemy Hero HP from Spell-Mirror Savant");
   });
 
   it("enforces Battle Charging Power Ramp, Idle Unit HP shields, and Damage-Only Hero MP", () => {

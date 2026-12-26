@@ -411,9 +411,9 @@ export const UNIT_TYPES = freezeRegistry({
   },
   ABE2: {
     id: "ABE2", faction: "arcane", color: "B", tier: "elite", w: 1, h: 2,
-    name: "Spell-Mirror Savant", baseDmg: 19, charge: 3, wallHp: WALL_BASE_HP,
+    name: "Spell-Mirror Savant", baseDmg: 13, charge: 4, wallHp: WALL_BASE_HP,
     trait: "spell_mirror", traitLabel: "Spell Mirror",
-    traitDesc: "True Indirect (ignores walls & cover); adds +1⏳ to hit enemy timer and steals 8 Hero MP (3T charge).",
+    traitDesc: "Half-Cover Indirect (50% DMG over walls to units; walls shield Hero); steals 8 Hero MP on hit (4T charge).",
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="12 2 20 12 12 22 4 12"/><circle cx="12" cy="12" r="3"/></svg>`
   },
   AGE: {
@@ -772,7 +772,7 @@ export const CUSTOM_UNIT_TRAITS = freezeRegistry({
   tidal_surge:     { id: "tidal_surge",     label: "Tidal Surge",        desc: "True Indirect + heals Hero +10 HP and fortifies all walls +4 HP." },
   venom_coil:      { id: "venom_coil",      label: "Venom Coil",         desc: "Saps 2 DMG/turn from opposing lanes while charging + 4 front-row splash." },
   arcane_blitz:    { id: "arcane_blitz",    label: "Arcane Blitz",       desc: "Grants +10 bonus Hero MP on launch in Battle Mode." },
-  spell_mirror:    { id: "spell_mirror",    label: "Spell Mirror",       desc: "True Indirect + adds +1⏳ to hit enemy timer and steals 8 Hero MP." },
+  spell_mirror:    { id: "spell_mirror",    label: "Spell Mirror",       desc: "Half-Cover Indirect (50% over walls; walls shield Hero) + steals 8 Hero MP." },
   solar_flare:     { id: "solar_flare",     label: "Solar Flare",        desc: "Deals 5 front-row splash DMG + empowers other charging allies +5 DMG." },
   time_lock:       { id: "time_lock",       label: "Time Lock",          desc: "True Indirect + -1⏳ all charging allies AND +1⏳ all enemy charges." },
   sanctuary_ward:  { id: "sanctuary_ward",  label: "Sanctuary Ward",     desc: "Adjacent friendly cols take 35% less DMG while charging + +6 HP walls." },

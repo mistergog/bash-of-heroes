@@ -6,7 +6,7 @@ import {
   getBackMostIdleUid, findUnitAnchorByUid, findDropRow,
   countOccupiedTiles, canCallReinforcements, callReinforcements,
   canCastEnemyHeroSpell, castEnemyHeroSpell,
-  isTrueIndirectTrait, isShieldbreakerTrait
+  isTrueIndirectTrait, isHalfCoverIndirectTrait, isShieldbreakerTrait
 } from "./engine.js";
 
 const MAX_AI_ACTIONS_PER_TURN = 8;
@@ -316,11 +316,11 @@ function evaluateBoard(aiGrid, profile, state, { bonusMoves = 0, casual = false 
       if (!u || u.state !== "attack" || !u.isHead || !u.isAnchor) continue;
       const def = UNIT_TYPES[u.typeId] || UNIT_TYPES[u.color];
       const trait = def?.trait;
-      const isCoreArcher = trait === "indirect";
+      const isCoreArcher = isHalfCoverIndirectTrait(trait);
       const isTrueIndirect = isTrueIndirectTrait(trait);
       const isIndirect = isCoreArcher || isTrueIndirect;
       const isShieldbreaker = isShieldbreakerTrait(trait);
-      const isDelayTrait = trait === "arcane_snipe" || trait === "hex_delay" || trait === "raven_omen" || trait === "soul_harvest" || trait === "spell_mirror" || trait === "time_lock";
+      const isDelayTrait = trait === "arcane_snipe" || trait === "hex_delay" || trait === "raven_omen" || trait === "soul_harvest" || trait === "time_lock";
       const dmg = (u.fullDmg ?? u.dmg ?? def.baseDmg) + (bloodFuryActive && (trait === "blood_fury" || trait === "blood_charge") ? 4 : 0);
       const tl = u.turnsLeft ?? def.charge ?? 1;
       const mult = u.fusionCount || 1;
@@ -366,9 +366,11 @@ function evaluateBoard(aiGrid, profile, state, { bonusMoves = 0, casual = false 
           const pImm = profile.imminentDmg[lane];
           const pInc = profile.incomingDmg[lane];
 
-          // Trait matchups
-          if (isTrueIndirect && pWall >= 12) score += 22; // True Indirect ignores walls & cover!
-          else if (isCoreArcher && pWall >= 12) {
+          // Trait matchups (walls always shield Hero HP; True Indirect excels at sniping units behind walls!)
+          if (isTrueIndirect && pWall >= 12) {
+            const hasUnitBehind = profile.colTotalHp[lane] > pWall;
+            score += hasUnitBehind ? 20 : -4;
+          } else if (isCoreArcher && pWall >= 12) {
             const hasUnitBehind = profile.colTotalHp[lane] > pWall;
             score += hasUnitBehind ? 7 : -6;
           }
