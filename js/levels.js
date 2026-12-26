@@ -989,7 +989,131 @@ export const STARTER_PUZZLES = [
       playerFaction: "clans",
       playerCommander: "cormac"
     }
-  )
+  ),
+
+  // =========================================================================
+  // ACT VI — BESPOKE CLASH OF HEROES BOSS ENCOUNTERS (Stages 57–60)
+  // =========================================================================
+  (() => {
+    const boss = buildSkirmishLevel("57. Boss: The Sunwall Bastion (vs Velerie)", 57057, {
+      playerFaction: "north",
+      enemyFaction: "south",
+      aiDifficulty: "tactician",
+      playerHp: 85,
+      enemyHp: 110,
+      heroSpellId: "shatter",
+      enemySpellId: "mend",
+      enemyArtifact: "golden_roots",
+      targetTiles: 18,
+      startElites: 2,
+      startChamps: 0,
+      reserves: { elites: 8, champions: 4 },
+      enemyReserves: { elites: 8, champions: 4 }
+    });
+    boss.bossId = "sunwall_citadel";
+    boss.bossPhase = 1;
+    // Anchor twin Tier II Sunwalls (24 HP) at the enemy center frontline (clearing full uids cleanly)
+    for (const wc of [2, 3, 4, 5]) {
+      const existing = boss.enemy[ROWS - 1][wc];
+      if (existing?.uid) {
+        for (let rr = 0; rr < ROWS; rr++) {
+          for (let cc = 0; cc < COLS; cc++) {
+            if (boss.enemy[rr][cc]?.uid === existing.uid) boss.enemy[rr][cc] = null;
+          }
+        }
+      }
+      boss.enemy[ROWS - 1][wc] = {
+        uid: `sunwall_init_${wc}`,
+        typeId: "R",
+        color: "R",
+        tier: "core",
+        w: 1, h: 1, dr: 0, dc: 0, isAnchor: true,
+        state: "wall",
+        hp: 24, maxHp: 24, wallBaseHp: 12, wallTier: 2
+      };
+    }
+    return boss;
+  })(),
+
+  (() => {
+    const boss = buildSkirmishLevel("58. Boss: The Bone Reliquary (vs Malakor)", 58058, {
+      playerFaction: "south",
+      enemyFaction: "north",
+      aiDifficulty: "tactician",
+      playerHp: 85,
+      enemyHp: 115,
+      heroSpellId: "smite",
+      enemySpellId: "smite",
+      enemyArtifact: "voodoo_doll",
+      targetTiles: 16,
+      startElites: 2,
+      startChamps: 0,
+      reserves: { elites: 8, champions: 4 },
+      enemyReserves: { elites: 8, champions: 4 }
+    });
+    boss.bossId = "bone_reliquary";
+    boss.bossPhase = 1;
+    // Clear center 2x2 frontline (full uids so multi-tile units are never sheared) & anchor a 42 HP Reliquary Idol (EC)!
+    for (let r = 4; r <= 5; r++) {
+      for (let c = 3; c <= 4; c++) {
+        const existing = boss.enemy[r][c];
+        if (existing?.uid) {
+          for (let rr = 0; rr < ROWS; rr++) {
+            for (let cc = 0; cc < COLS; cc++) {
+              if (boss.enemy[rr][cc]?.uid === existing.uid) boss.enemy[rr][cc] = null;
+            }
+          }
+        } else {
+          boss.enemy[r][c] = null;
+        }
+      }
+    }
+    placeEnemyUnit(boss.enemy, 4, 3, "EC", { hp: 42, atk: 14, timer: 2, maxTimer: 2 });
+    return boss;
+  })(),
+
+  (() => {
+    const boss = buildSkirmishLevel("59. Boss: Blood-Moon Fomorian (vs Cormac)", 59059, {
+      playerFaction: "arcane",
+      enemyFaction: "clans",
+      aiDifficulty: "diabolical",
+      playerHp: 85,
+      enemyHp: 180,
+      heroSpellId: "chrono",
+      enemySpellId: "rally",
+      enemyArtifact: "spider_cloak",
+      targetTiles: 18,
+      startElites: 2,
+      startChamps: 1,
+      reserves: { elites: 8, champions: 4 },
+      enemyReserves: { elites: 9, champions: 4 }
+    });
+    boss.bossId = "blood_moon";
+    boss.bossPhase = 1;
+    return boss;
+  })(),
+
+  (() => {
+    const boss = buildSkirmishLevel("60. Boss: The Astral Astrolabe (vs Zarek)", 60060, {
+      playerFaction: "clans",
+      enemyFaction: "arcane",
+      aiDifficulty: "diabolical",
+      playerHp: 90,
+      enemyHp: 110,
+      heroSpellId: "rally",
+      enemySpellId: "chrono",
+      enemyArtifact: "mana_shield",
+      targetTiles: 18,
+      startElites: 2,
+      startChamps: 1,
+      reserves: { elites: 9, champions: 4 },
+      enemyReserves: { elites: 9, champions: 4 }
+    });
+    boss.bossId = "astral_astrolabe";
+    boss.bossPhase = 1;
+    boss.enemyMp = 50;
+    return boss;
+  })()
 ];
 
 export function buildPuzzle(title, moves, pList, eList, opts = {}) {

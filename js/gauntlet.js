@@ -147,7 +147,7 @@ export function buildGauntletRoundState(run) {
     enemyMovesPerTurn: 3,
     playerHp: curHp,
     playerMaxHp: maxHp,
-    basePlayerMaxHp: isLeaf ? Math.max(20, maxHp - 15) : isSpider ? Math.round(maxHp / 0.6) : maxHp,
+    basePlayerMaxHp: isLeaf ? Math.max(20, maxHp - 15) : isSpider ? Math.round(maxHp / 0.7) : maxHp,
     artifactHpApplied: isLeaf || isSpider,
     enemyHp: cfg.enemyHp,
     enemyMaxHp: cfg.enemyHp,
@@ -278,14 +278,14 @@ export function applyGauntletReward(run, rewardId) {
       // Restore base Max HP before applying new HP-modifying relic
       let baseMax = next.playerMaxHp;
       if (wasLeaf) baseMax = Math.max(40, baseMax - 15);
-      else if (wasSpider) baseMax = Math.max(40, Math.round(baseMax / 0.6));
+      else if (wasSpider) baseMax = Math.max(40, Math.round(baseMax / 0.7));
 
       next.artifact = choice.artifactId;
       if (isLeaf) {
         next.playerMaxHp = baseMax + 15;
         next.playerHp = Math.min(next.playerMaxHp, next.playerHp + (wasLeaf ? 0 : 15));
       } else if (isSpider) {
-        next.playerMaxHp = Math.max(20, Math.round(baseMax * 0.6));
+        next.playerMaxHp = Math.max(20, Math.round(baseMax * 0.7));
         next.playerHp = Math.min(next.playerMaxHp, next.playerHp);
       } else {
         next.playerMaxHp = baseMax;

@@ -257,6 +257,11 @@ function evaluateBoard(aiGrid, profile, state, { bonusMoves = 0, casual = false 
   const lowHp = aiHp / aiMaxHp < 0.55;
   const bloodFuryActive = aiHp <= aiMaxHp * 0.6;
   const personality = casual ? COMMANDER_AI_PROFILES.velerie : getAiPersonality(state);
+  const aiArt = state.enemyArtifact || "none";
+  const playerArt = state.artifact || "none";
+  const spiderAggro = aiArt === "spider_cloak" ? 1.25 : 1.0;
+  const rootsWallMult = aiArt === "golden_roots" ? 1.28 : 1.0;
+  const scimitarLinkMult = aiArt === "scimitar" ? 1.9 : 1.0;
 
   let score = bonusMoves * 15;
   let aiImminentHeroDmg = 0;
@@ -295,11 +300,11 @@ function evaluateBoard(aiGrid, profile, state, { bonusMoves = 0, casual = false 
       const inc = profile.incomingDmg[c];
       if (imm > 0) {
         const blocked = Math.min(wHp, imm);
-        score += blocked * (underLethal ? 4.2 : lowHp ? 2.8 : 2.1) * personality.wallWeight * personality.conduitWallMult;
+        score += blocked * (underLethal ? 4.2 : lowHp ? 2.8 : 2.1) * personality.wallWeight * personality.conduitWallMult * rootsWallMult;
       } else if (inc > 0) {
-        score += Math.min(wHp, inc) * 1.1 * personality.wallWeight * personality.conduitWallMult;
+        score += Math.min(wHp, inc) * 1.1 * personality.wallWeight * personality.conduitWallMult * rootsWallMult;
       } else {
-        score += Math.min(wHp, 24) * 0.35 * personality.wallWeight;
+        score += Math.min(wHp, 24) * 0.35 * personality.wallWeight * rootsWallMult;
       }
     }
   }
@@ -324,7 +329,7 @@ function evaluateBoard(aiGrid, profile, state, { bonusMoves = 0, casual = false 
 
       // Base offensive power scaled across CoH 1T–6T charge horizons
       const speedMult = tl <= 1 ? 1.25 : tl === 2 ? 1.08 : tl === 3 ? 0.95 : tl === 4 ? 0.86 : 0.78;
-      score += dmg * 2.0 * speedMult * personality.aggroWeight;
+      score += dmg * 2.0 * speedMult * personality.aggroWeight * spiderAggro;
       if (mult >= 2) score += 28 * (mult - 1); // Fusion hunger!
       if (u.tier === "champion") score += 26;
       else if (u.tier === "elite") score += 15;
@@ -393,12 +398,17 @@ function evaluateBoard(aiGrid, profile, state, { bonusMoves = 0, casual = false 
   for (const [key, count] of syncColorAttacks.entries()) {
     if (count >= 2) {
       const col = key[0];
-      score += (count - 1) * (col === "G" ? 24 : 16) * personality.syncLinkMult;
+      score += (count - 1) * (col === "G" ? 24 : 16) * personality.syncLinkMult * scimitarLinkMult;
     }
   }
 
+  // Account for Player's Mana Shield / Revive Flame in Lethal Valuation
+  const playerEffectiveHp = playerHp
+    + (playerArt === "mana_shield" ? Math.floor((state.playerMp ?? 0) / 3) : 0)
+    + (playerArt === "revive_flame" && !state.reviveUsed ? 15 : 0);
+
   // Lethal Awareness: huge reward if AI can kill Player Hero next turn!
-  if (!casual && aiImminentHeroDmg >= playerHp) {
+  if (!casual && aiImminentHeroDmg >= playerEffectiveHp) {
     score += 75;
   }
 
@@ -695,6 +705,18 @@ function maybeCastAiSpell(state, aiShadow, steps) {
 
   const profile = analyzePlayerBoard(state.player);
   const spellId = state.enemySpellId || "smite";
+
+  // Mana Shield awareness: if facing lethal/heavy incoming fire, conserve 100 MP as a 50-HP shield
+  // unless Solar Smite secures immediate lethal!
+  if (state.enemyArtifact === "mana_shield" && profile.totalImminentDmg >= (state.enemyHp ?? 50) * 0.65) {
+    let smiteLethal = false;
+    if (spellId === "smite") {
+      for (let c = 0; c < COLS; c++) {
+        if (Math.max(0, 15 - profile.colTotalHp[c]) >= (state.playerHp ?? 50)) { smiteLethal = true; break; }
+      }
+    }
+    if (!smiteLethal) return false;
+  }
 
   const syncShadowAfterSpell = () => {
     aiShadow.player = flipGridRows(state.enemy);

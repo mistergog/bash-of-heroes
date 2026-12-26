@@ -4506,7 +4506,7 @@ body[data-style="pixel"] .wr-spell-icon {
 }
 .campaign-act-tabs {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   border-bottom: 1px solid var(--border-ui);
   background: var(--bg-panel-alt);
 }
@@ -4868,4 +4868,57 @@ body.stat-view-on .cmd-reserve-wrap .reserves-row {
     animation: none !important;
     filter: none !important;
   }
+}
+
+
+/* Live Lethal / Danger HP Forecast Pills & War Room Spell VFX Preview */
+.lethal-badge,
+.danger-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.12rem 0.48rem;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  pointer-events: none;
+}
+.lethal-badge {
+  background: linear-gradient(135deg, #ffd447, #f59e0b);
+  color: #1c1002;
+  border: 1px solid #fff3b0;
+  box-shadow: 0 0 12px rgba(255, 208, 64, 0.72);
+  animation: lethalPillPulse 1.15s ease-in-out infinite;
+}
+.danger-badge {
+  background: linear-gradient(135deg, #ef4444, #991b1b);
+  color: #fff5f5;
+  border: 1px solid #fecaca;
+  box-shadow: 0 0 12px rgba(239, 68, 68, 0.75);
+  animation: lethalPillPulse 1.0s ease-in-out infinite;
+}
+@keyframes lethalPillPulse {
+  0%, 100% { transform: scale(1); filter: brightness(1); }
+  50% { transform: scale(1.06); filter: brightness(1.18); }
+}
+#btn-launch.is-lethal-ready {
+  box-shadow: 0 0 0 2px rgba(255, 212, 71, 0.85), 0 0 18px rgba(245, 158, 11, 0.72);
+  border-color: #ffd447;
+  animation: lethalBtnGlow 1.25s ease-in-out infinite;
+}
+@keyframes lethalBtnGlow {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(255, 212, 71, 0.72), 0 0 14px rgba(245, 158, 11, 0.55); }
+  50% { box-shadow: 0 0 0 3px rgba(255, 236, 153, 0.96), 0 0 24px rgba(255, 196, 36, 0.88); }
+}
+.wr-spell-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+@media (prefers-reduced-motion: reduce) {
+  .lethal-badge, .danger-badge, #btn-launch.is-lethal-ready { animation: none !important; }
 }

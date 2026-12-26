@@ -6,8 +6,9 @@ import {
   placePlayerUnit, placeEnemyUnit, removeUnitByUid,
   findDropRow, resolveBoard, resolveVolley, endTurn,
   callReinforcements, countOccupiedTiles, countEnemies, castHeroSpell,
-  setPlayerCommander, setBattleArtifact
+  setPlayerCommander, setBattleArtifact, BOSS_DEFS, triggerBossTurnPassive
 } from "../js/engine.js";
+import { computeImminentLethal } from "../js/ui/unit-inspector.js";
 
 function makePuzzle(overrides = {}) {
   return normalizeState({
@@ -300,11 +301,11 @@ describe("Core Engine Invariants", () => {
   });
 
   it("enforces all 6 new Clash of Heroes Battle Artifacts cleanly (Spider Cloak, Twin Scimitar, Mana Shield, Voodoo Doll, Golden Roots, Revive Flame)", () => {
-    // 1. Spider Cloak: -40% Max HP (80 -> 48), +35% Attack DMG (12 -> 16), reversible via setBattleArtifact
+    // 1. Spider Cloak: -30% Max HP (80 -> 56), +35% Attack DMG (12 -> 16), reversible via setBattleArtifact
     const s1 = makeBattle({ playerHp: 80, playerMaxHp: 80, basePlayerMaxHp: 80 });
     setBattleArtifact(s1, "spider_cloak");
-    assert.equal(s1.playerMaxHp, 48);
-    assert.equal(s1.playerHp, 48);
+    assert.equal(s1.playerMaxHp, 56);
+    assert.equal(s1.playerHp, 56);
     placePlayerUnit(s1.player, 0, 1, "R");
     placePlayerUnit(s1.player, 1, 1, "R");
     placePlayerUnit(s1.player, 2, 1, "R");
@@ -320,13 +321,13 @@ describe("Core Engine Invariants", () => {
     resolveBoard(s2, "move");
     assert.equal(s2.player[0][1].fullDmg, 20, "Twin Scimitar doubles G Link Mastery (10 + 10 = 20 DMG)");
 
-    // 3. Mana Shield: 2 MP absorbs 1 Hero HP damage before HP is touched
-    const s3 = makeBattle({ playerHp: 50, playerMp: 20, artifact: "mana_shield" });
+    // 3. Mana Shield: 3 MP absorbs 1 Hero HP damage before HP is touched
+    const s3 = makeBattle({ playerHp: 50, playerMp: 21, artifact: "mana_shield" });
     placeEnemyUnit(s3.enemy, 5, 2, "E", { hp: 20, atk: 12, timer: 1 });
     endTurn(s3);
-    // 20 MP absorbs 10 DMG -> only 2 DMG hits Hero HP (50 -> 48), then +4 comeback MP!
-    assert.equal(s3.playerHp, 48, "Mana Shield must absorb 10 of 12 DMG via 20 MP");
-    assert.equal(s3.playerMp, 4, "20 MP spent -> 0, then +4 comeback MP from 2 HP lost");
+    // 21 MP absorbs 7 DMG -> only 5 DMG hits Hero HP (50 -> 45), then +10 comeback MP!
+    assert.equal(s3.playerHp, 45, "Mana Shield must absorb 7 of 12 DMG via 21 MP");
+    assert.equal(s3.playerMp, 10, "21 MP spent -> 0, then +10 comeback MP from 5 HP lost");
 
     // 4. Voodoo Doll: dismissing an idle unit zaps opposite enemy column for 4 piercing DMG
     const s4 = makeBattle({ enemyHp: 50, artifact: "voodoo_doll" });
@@ -337,27 +338,95 @@ describe("Core Engine Invariants", () => {
     assert.ok(vSteps.some((st) => st.type === "voodoo"), "Voodoo Doll must emit a voodoo zap step");
     assert.equal(s4.enemy[5][3], null, "Voodoo Doll 4 DMG must kill 4 HP enemy in Col 3");
 
-    // 5. Golden Roots: first time a friendly wall breaks, it regrows at 1 HP; second hit destroys it
+    // 5. Golden Roots: first time a friendly wall breaks, it regrows at 4 HP; second hit destroys it
     const s5 = makeBattle({ playerHp: 50, artifact: "golden_roots" });
     placePlayerUnit(s5.player, 0, 1, "R"); placePlayerUnit(s5.player, 0, 2, "R"); placePlayerUnit(s5.player, 0, 3, "R");
     resolveBoard(s5, "move");
     placeEnemyUnit(s5.enemy, 5, 2, "E", { hp: 30, atk: 15, timer: 1, maxTimer: 1 });
     endTurn(s5);
     assert.equal(s5.player[0][2]?.state, "wall", "Golden Roots must regrow broken wall segment");
-    assert.equal(s5.player[0][2]?.hp, 1, "Regrown wall starts at 1 HP");
+    assert.equal(s5.player[0][2]?.hp, 4, "Regrown wall starts at 4 HP");
     assert.equal(s5.player[0][2]?.rootsRevived, true);
     endTurn(s5);
     assert.equal(s5.player[0][2], null, "Second break destroys regrown wall permanently");
 
-    // 6. Revive Flame: once per battle survives lethal at 10 HP & hastes charging formations -1T
+    // 6. Revive Flame: once per battle survives lethal at 15 HP & hastes charging formations -1T
     const s6 = makeBattle({ playerHp: 5, playerMaxHp: 50, artifact: "revive_flame" });
     placePlayerUnit(s6.player, 0, 5, "R"); placePlayerUnit(s6.player, 1, 5, "R"); placePlayerUnit(s6.player, 2, 5, "R");
     resolveBoard(s6, "move"); // turnsLeft = 3
     placeEnemyUnit(s6.enemy, 5, 1, "E", { hp: 30, atk: 20, timer: 1, maxTimer: 1 });
-    endTurn(s6); // R ticks 3->2, then lethal 20 ATK triggers Revive Flame -> 10 HP & R hastes 2->1!
+    endTurn(s6); // R ticks 3->2, then lethal 20 ATK triggers Revive Flame -> 15 HP & R hastes 2->1!
     assert.equal(s6.outcome, null, "Revive Flame must prevent defeat on first lethal blow");
-    assert.equal(s6.playerHp, 10, "Revive Flame restores Hero to 10 HP");
+    assert.equal(s6.playerHp, 15, "Revive Flame restores Hero to 15 HP");
     assert.equal(s6.reviveUsed, true);
     assert.equal(s6.player[0][5].turnsLeft, 1, "Revive Flame must haste charging formations by -1T");
+  });
+
+  it("triggers all 4 bespoke Act VI Boss Passives cleanly (Sunwall, Bone Reliquary, Blood-Moon Phase 2, Astral Astrolabe)", () => {
+    assert.equal(Object.keys(BOSS_DEFS).length, 4);
+
+    // 1. Sunwall Bastion: repairs damaged wall (+6 HP) on even turns, or raises a 12 HP Sunwall
+    const b1 = makeBattle({ aiEnabled: true, bossId: "sunwall_citadel", turn: 2 });
+    b1.enemy[5][3] = { uid: "w_boss", typeId: "R", color: "R", tier: "core", w: 1, h: 1, dr: 0, dc: 0, isAnchor: true, state: "wall", hp: 10, maxHp: 24, wallBaseHp: 12, wallTier: 1 };
+    const steps1 = [];
+    assert.equal(triggerBossTurnPassive(b1, steps1), true);
+    assert.equal(b1.enemy[5][3].hp, 16, "Sunwall Bastion must repair damaged wall +6 HP");
+    assert.equal(steps1[0].type, "boss_trigger");
+
+    const b1b = makeBattle({ aiEnabled: true, bossId: "sunwall_citadel", turn: 4 });
+    assert.equal(triggerBossTurnPassive(b1b, []), true);
+    assert.equal(b1b.enemy[5][3]?.state, "wall", "Sunwall Bastion must raise 12 HP Sunwall in open lane");
+    assert.equal(b1b.enemy[5][3]?.hp, 12);
+
+    // 2. Bone Reliquary: drains +12 MP & +4 HP while EC Idol stands; stops when destroyed
+    const b2 = makeBattle({ aiEnabled: true, bossId: "bone_reliquary", enemyHp: 90, enemyMaxHp: 115, enemyMp: 20 });
+    placeEnemyUnit(b2.enemy, 4, 3, "EC", { hp: 42, atk: 14, timer: 2 });
+    assert.equal(triggerBossTurnPassive(b2, []), true);
+    assert.equal(b2.enemyMp, 32);
+    assert.equal(b2.enemyHp, 94);
+    b2.enemy = createEmptyGrid();
+    assert.equal(triggerBossTurnPassive(b2, []), false, "Reliquary passive must stop once Idol is destroyed");
+
+    // 3. Blood-Moon Frenzy: triggers Phase 2 at <=55% HP (+15 HP, +50 MP, -1T), then +3 DMG/turn
+    const b3 = makeBattle({ aiEnabled: true, bossId: "blood_moon", bossPhase: 1, enemyHp: 60, enemyMaxHp: 120, enemyMp: 10 });
+    b3.enemy[5][2] = { uid: "ai_att", typeId: "CR", color: "R", tier: "core", w: 1, h: 1, dr: 0, dc: 0, isAnchor: true, state: "attack", formationId: 5001, turnsLeft: 3, dmg: 12, fullDmg: 12 };
+    assert.equal(triggerBossTurnPassive(b3, []), true);
+    assert.equal(b3.bossPhase, 2);
+    assert.equal(b3.enemyHp, 75);
+    assert.equal(b3.enemyMp, 60);
+    assert.equal(b3.enemy[5][2].turnsLeft, 2);
+    assert.equal(triggerBossTurnPassive(b3, []), true);
+    assert.equal(b3.enemy[5][2].dmg, 15, "Phase 2 Blood-Moon must grant +3 DMG per turn to charging AI attacks");
+
+    // 4. Astral Astrolabe: on even turns delays player's strongest charging unit (+1T) and grants +10 Enemy MP
+    const b4 = makeBattle({ aiEnabled: true, bossId: "astral_astrolabe", turn: 2, enemyMp: 50 });
+    placePlayerUnit(b4.player, 0, 2, "R"); placePlayerUnit(b4.player, 1, 2, "R"); placePlayerUnit(b4.player, 2, 2, "R");
+    resolveBoard(b4, "move"); // turnsLeft = 3
+    assert.equal(triggerBossTurnPassive(b4, []), true);
+    assert.equal(b4.player[0][2].turnsLeft, 4, "Astral Astrolabe must delay strongest charging player formation by +1T");
+    assert.equal(b4.enemyMp, 60);
+  });
+
+  it("computes live LETHAL & DANGER HP forecasts accurately (including Mana Shield & Revive Flame)", () => {
+    const s = makeBattle({ aiEnabled: true, playerHp: 10, enemyHp: 12, playerMp: 0, enemyMp: 0 });
+    placePlayerUnit(s.player, 0, 2, "R"); placePlayerUnit(s.player, 1, 2, "R"); placePlayerUnit(s.player, 2, 2, "R");
+    resolveBoard(s, "move");
+    // Set player R formation to 1T (full 12 DMG) -> lethal against 12 HP enemy Hero!
+    for (let r = 0; r < 3; r++) s.player[r][2].turnsLeft = 1;
+    // Set enemy 1T striker in Col 5 (10 ATK) -> lethal against 10 HP player Hero!
+    placeEnemyUnit(s.enemy, 5, 5, "E", { hp: 20, atk: 10, timer: 1 });
+
+    const f1 = computeImminentLethal(s);
+    assert.equal(f1.playerLethal, true);
+    assert.equal(f1.enemyLethal, true);
+
+    // Enemy Mana Shield with 18 MP (+6 effective HP -> 18 eff HP) prevents lethal from 12 DMG
+    s.enemyArtifact = "mana_shield";
+    s.enemyMp = 18;
+    // Player unspent Revive Flame prevents enemy lethal
+    s.artifact = "revive_flame";
+    const f2 = computeImminentLethal(s);
+    assert.equal(f2.playerLethal, false, "Mana Shield must prevent false lethal indicator");
+    assert.equal(f2.enemyLethal, false, "Unspent Revive Flame must prevent false danger indicator");
   });
 });

@@ -94,13 +94,16 @@ describe("Static Integrity, CSP & Asset Parity", () => {
     assert.ok(html.includes("style-src 'self'"), "CSP must lock style-src to 'self'");
     assert.equal(/\sstyle\s*=/i.test(html), false, "Found forbidden inline style= attribute in index.html");
     assert.equal(/\son[a-z]+\s*=/i.test(html), false, "Found forbidden inline on*= event handler in index.html");
-    for (const id of ["btn-campaign-map", "campaign-modal", "topbar-settings-menu", "onboarding-coach", "daily-stats-modal"]) {
+    for (const id of [
+      "btn-campaign-map", "campaign-modal", "topbar-settings-menu", "onboarding-coach",
+      "daily-stats-modal", "btn-preview-spell-vfx", "enemy-lethal-pill", "player-danger-pill"
+    ]) {
       assert.ok(html.includes(`id="${id}"`), `Missing required UI element #${id} in index.html`);
     }
   });
 
-  it("verifies 5-Act Campaign Picker covers all starter stages contiguously with zero gaps", () => {
-    assert.equal(CAMPAIGN_ACTS.length, 5);
+  it("verifies 6-Act Campaign Picker covers all starter stages contiguously with zero gaps", () => {
+    assert.equal(CAMPAIGN_ACTS.length, 6);
     let cursor = 0;
     for (const act of CAMPAIGN_ACTS) {
       assert.equal(act.start, cursor, `Gap or overlap before ${act.short}`);

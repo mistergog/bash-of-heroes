@@ -11,7 +11,7 @@ import {
   countEnemies, countOccupiedTiles, resolveVolley, endTurn, callReinforcements, canCallReinforcements,
   isFreeReinforceAvailable, getReinforceSummary, canCastHeroSpell, castHeroSpell,
   flipGridRows, createSkirmishGrid, createPvpMatch, endPvpTurn, flipPerspective,
-  isTrueIndirectTrait, isShieldbreakerTrait
+  isTrueIndirectTrait, isShieldbreakerTrait, BOSS_DEFS
 } from "./engine.js";
 import {
   GAUNTLET_TOTAL_ROUNDS, createGauntletRun, buildGauntletRoundState,
@@ -38,7 +38,8 @@ import {
   getHudArtSrc, getCommanderPortraitFile, setImgWithFallback
 } from "./ui/art-helpers.js";
 import {
-  clearSightlinePreview, clearUnitInspector, updateUnitInspector as renderUnitInspector
+  clearSightlinePreview, clearUnitInspector, updateUnitInspector as renderUnitInspector,
+  computeImminentLethal
 } from "./ui/unit-inspector.js";
 import { isWarRoomEditable as checkWarRoomEditable, renderWarRoomModal as renderWarRoomDialog } from "./ui/war-room.js";
 import {
@@ -610,6 +611,20 @@ function renderWarRoomModal(snapshot = state) {
     refreshHeroXpUI,
     render,
     cancelSpellAimState: () => { isAimingSpell = false; clearSpellAim(); },
+    previewSpellVfx: (spellId) => {
+      closeWarRoomModal();
+      const spell = HERO_SPELLS[spellId] || HERO_SPELLS.smite;
+      clearSpellAnimations();
+      const targetGrid = (spellId === "mend" || spellId === "rally") ? $("player-grid") : $("enemy-grid");
+      void playSpellAnimation(spellId, 3, {
+        speedFactor: speedFactor(),
+        reducedMotion: prefersReducedMotion(),
+        direction: "up",
+        gridEl: targetGrid
+      });
+      sfx.playSpellCast?.();
+      setToast(`⚡ Previewing ${spell.name} VFX!`);
+    },
     switchCommanderAction: (cmdId, actionType) => {
       const cmd = getCommander(cmdId, "south");
       if (actionType === "restart" && currentPuzzle?.mode === "battle") {
@@ -794,9 +809,11 @@ function render(snapshot = state) {
     if (enemyLvEl) {
       enemyLvEl.textContent = isPvp
         ? `PVP · P${oppSeat}`
-        : isSkirmish
-          ? (snapshot.aiDifficulty === "diabolical" ? "LV 10" : snapshot.aiDifficulty === "casual" ? "LV 4" : "LV 7")
-          : "BOSS";
+        : snapshot.bossId
+          ? `BOSS${(snapshot.bossPhase || 1) > 1 ? ` P${snapshot.bossPhase}` : ""}`
+          : isSkirmish
+            ? (snapshot.aiDifficulty === "diabolical" ? "LV 10" : snapshot.aiDifficulty === "casual" ? "LV 4" : "LV 7")
+            : "BOSS";
     }
 
     const mpMax = Math.max(1, snapshot.playerMaxMp || 100);
@@ -840,6 +857,24 @@ function render(snapshot = state) {
     }
   }
 
+  const lethalInfo = (isBattle && !snapshot.outcome && mode === "play")
+    ? computeImminentLethal(snapshot)
+    : { playerLethal: false, playerExpectedHeroDmg: 0, enemyLethal: false, enemyExpectedHeroDmg: 0 };
+  const enemyLethalEl = $("enemy-lethal-pill");
+  if (enemyLethalEl) {
+    enemyLethalEl.classList.toggle("hidden", !lethalInfo.playerLethal);
+    if (lethalInfo.playerLethal) {
+      enemyLethalEl.title = `Ready 1T attacks deal ~${lethalInfo.playerExpectedHeroDmg} Hero DMG — End Turn for lethal!`;
+    }
+  }
+  const playerDangerEl = $("player-danger-pill");
+  if (playerDangerEl) {
+    playerDangerEl.classList.toggle("hidden", !lethalInfo.enemyLethal);
+    if (lethalInfo.enemyLethal) {
+      playerDangerEl.title = `Warning: imminent enemy strikes deal ~${lethalInfo.enemyExpectedHeroDmg} Hero DMG — reinforce walls or disrupt!`;
+    }
+  }
+
   const launchBtn = $("btn-launch");
   const launchLabel = $("btn-launch-label");
   if (launchBtn) {
@@ -852,6 +887,7 @@ function render(snapshot = state) {
     else launchBtn.textContent = btnText;
     launchBtn.disabled = isPvp ? false : Boolean(snapshot.outcome);
     launchBtn.classList.toggle("is-turn-ready", isBattle && !snapshot.outcome && movesLeft === 0);
+    launchBtn.classList.toggle("is-lethal-ready", lethalInfo.playerLethal);
   }
 
   const reinforceInfo = isBattle ? getReinforceSummary(snapshot, snapshot.player) : null;
@@ -2390,6 +2426,18 @@ async function playSteps(steps, preSnapshot, kind = "board") {
       triggerClassPulse($("player-move-diamond"), "anim-move-bonus", 420);
       const bm = step.bonusMoves || 1;
       spawnCallout($("player-grid"), 0, 3, `CHAIN +${bm} MOVE${bm > 1 ? "S" : ""}!`, "gold");
+    } else if (step.type === "boss_trigger") {
+      sfx.playSpellCast?.();
+      const eGrid = $("enemy-grid");
+      const pGrid = $("player-grid");
+      if (!prefersReducedMotion()) triggerClassPulse(eGrid, "vfx-micro-shake", 260);
+      if (step.highlightCells?.length) {
+        const targetGrid = step.targetSide === "player" ? pGrid : eGrid;
+        step.highlightCells.forEach((pos) => {
+          spawnImpactSparks(getStageCellCenter(targetGrid, pos.r, pos.c), ["#fbbf24", "#f97316"], 16, buildCombatVfxCtx());
+          spawnCallout(targetGrid, pos.r, pos.c, step.callout || "BOSS!", "gold");
+        });
+      }
     } else if (step.type === "voodoo") {
       sfx.playHit();
       const eGrid = $("enemy-grid");
@@ -3919,7 +3967,9 @@ function loadPuzzle(puzzle, starterIdx = null) {
       : currentPuzzle.mode === "battle"
         ? "Multi-Turn Battle"
         : "1-Turn Puzzle";
-  $("puzzle-meta").textContent = `${currentPuzzle.title} · ${modeTag}`;
+  const bossDef = currentPuzzle.bossId ? BOSS_DEFS[currentPuzzle.bossId] : null;
+  const bossSuffix = bossDef ? ` · 👑 ${bossDef.name}: ${bossDef.shortDesc}` : "";
+  $("puzzle-meta").textContent = `${currentPuzzle.title} · ${modeTag}${bossSuffix}`;
   renderCustomUnitList();
   if (currentPuzzle.pvpEnabled && currentPuzzle.lastTurnSummary?.length) {
     for (const line of currentPuzzle.lastTurnSummary) logEvent(`📨 ${line}`);

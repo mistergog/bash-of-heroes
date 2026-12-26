@@ -12,6 +12,33 @@ export const MAX_ACTIVE_CHAMPIONS = 1;
 export const MAX_SPECIALTY_PER_CALL = 1;
 export const DEFAULT_RESERVES = { elites: 6, champions: 3 };
 
+export const BOSS_DEFS = Object.freeze(Object.assign(Object.create(null), {
+  sunwall_citadel: Object.freeze({
+    id: "sunwall_citadel",
+    name: "Sunwall Bastion",
+    shortDesc: "Every 2nd turn repairs walls (+6 HP) or raises a 12 HP Sunwall",
+    desc: "Every 2nd turn, Marshal Velerie repairs damaged Sunwalls (+6 HP) or raises a 12 HP Sunwall in an open frontline lane."
+  }),
+  bone_reliquary: Object.freeze({
+    id: "bone_reliquary",
+    name: "Soul Reliquary",
+    shortDesc: "+12 AI MP & +4 AI HP each turn while the Reliquary Idol stands",
+    desc: "While the towering Reliquary Idol (2×2 EC) stands on the enemy board, Malakor siphons +12 MP and +4 Hero HP every turn."
+  }),
+  blood_moon: Object.freeze({
+    id: "blood_moon",
+    name: "Blood-Moon Frenzy",
+    shortDesc: "Phase 2 (≤55% HP): +15 HP, +50 MP, -1⏳ & +3 DMG/turn",
+    desc: "At ≤55% HP, Cormac enters Phase 2 (+15 HP, +50 MP, -1⏳ to all charging AI units once), then empowers charging AI attacks by +3 DMG every turn."
+  }),
+  astral_astrolabe: Object.freeze({
+    id: "astral_astrolabe",
+    name: "Astral Astrolabe",
+    shortDesc: "Every 2nd turn delays your strongest charging unit (+1⏳) & gains +10 MP",
+    desc: "Every 2nd turn, Archmage Zarek shifts the Astrolabe: +1⏳ to the player's highest-DMG charging formation and +10 Enemy MP."
+  })
+}));
+
 const TRUE_INDIRECT_TRAITS = new Set([
   "arcane_snipe", "divine_grace", "wall_leap", "supernova",
   "soul_devour", "soul_leech", "soul_harvest", "cairn_weaver",
@@ -136,6 +163,8 @@ export function normalizeState(raw) {
   s.enemyArtifactHpApplied = Boolean(s.enemyArtifactHpApplied);
   s.reviveUsed = Boolean(s.reviveUsed);
   s.enemyReviveUsed = Boolean(s.enemyReviveUsed);
+  s.bossId = (typeof s.bossId === "string" && hasOwn(BOSS_DEFS, s.bossId)) ? s.bossId : null;
+  s.bossPhase = safeNum(s.bossPhase, 1, 1, 5);
   s.pvpEnabled = s.mode === "battle" && Boolean(s.pvpEnabled);
   s.aiEnabled = !s.pvpEnabled && Boolean(s.aiEnabled);
   s.lockedLoadout = Boolean(s.lockedLoadout);
@@ -162,7 +191,7 @@ export function normalizeState(raw) {
     s.playerHp = Math.min(s.playerMaxHp, s.playerHp + 15);
     s.artifactHpApplied = true;
   } else if (s.mode === "battle" && s.artifact === "spider_cloak" && !s.artifactHpApplied) {
-    s.playerMaxHp = Math.max(15, Math.round(s.basePlayerMaxHp * 0.6));
+    s.playerMaxHp = Math.max(15, Math.round(s.basePlayerMaxHp * 0.7));
     s.playerHp = Math.min(s.playerMaxHp, s.playerHp);
     s.artifactHpApplied = true;
   }
@@ -171,7 +200,7 @@ export function normalizeState(raw) {
     s.enemyHp = Math.min(s.enemyMaxHp, s.enemyHp + 15);
     s.enemyArtifactHpApplied = true;
   } else if (s.mode === "battle" && symDuel && s.enemyArtifact === "spider_cloak" && !s.enemyArtifactHpApplied) {
-    s.enemyMaxHp = Math.max(15, Math.round(s.baseEnemyMaxHp * 0.6));
+    s.enemyMaxHp = Math.max(15, Math.round(s.baseEnemyMaxHp * 0.7));
     s.enemyHp = Math.min(s.enemyMaxHp, s.enemyHp);
     s.enemyArtifactHpApplied = true;
   }
@@ -417,7 +446,7 @@ export function setBattleArtifact(state, artifactId) {
     state.playerHp = Math.min(state.playerMaxHp, state.playerHp + 15);
     state.artifactHpApplied = true;
   } else if (state.mode === "battle" && next === "spider_cloak") {
-    state.playerMaxHp = Math.max(15, Math.round((state.basePlayerMaxHp || state.playerMaxHp) * 0.6));
+    state.playerMaxHp = Math.max(15, Math.round((state.basePlayerMaxHp || state.playerMaxHp) * 0.7));
     state.playerHp = Math.min(state.playerMaxHp, state.playerHp);
     state.artifactHpApplied = true;
   }
@@ -543,10 +572,10 @@ function applyHeroDamage(state, targetSide, rawDmg) {
 
   if (state.mode === "battle" && art === "mana_shield") {
     const curMp = isPlayer ? (state.playerMp ?? 0) : (state.enemyMp ?? 0);
-    const blockable = Math.min(rem, Math.floor(curMp / 2));
+    const blockable = Math.min(rem, Math.floor(curMp / 3));
     if (blockable > 0) {
       mpAbsorbed = blockable;
-      const mpSpent = blockable * 2;
+      const mpSpent = blockable * 3;
       if (isPlayer) state.playerMp = Math.max(0, curMp - mpSpent);
       else state.enemyMp = Math.max(0, curMp - mpSpent);
       rem -= blockable;
@@ -567,7 +596,7 @@ function applyHeroDamage(state, targetSide, rawDmg) {
     if (state.mode === "battle" && art === "revive_flame" && nextHp <= 0 && !reviveAlreadyUsed) {
       revived = true;
       const maxHp = isPlayer ? (state.playerMaxHp ?? 50) : (state.enemyMaxHp ?? 50);
-      const restoreHp = Math.min(maxHp, 10);
+      const restoreHp = Math.min(maxHp, 15);
       if (isPlayer) {
         state.reviveUsed = true;
         state.playerHp = restoreHp;
@@ -764,7 +793,7 @@ function applyEnemyDamage(enemyGrid, r, c, dmg, { battleMode = false, goldenRoot
   const newHp = curHp - dealt;
   if (newHp <= 0) {
     if (battleMode && goldenRoots && target.state === "wall" && !target.rootsRevived) {
-      const patch = { hp: 1, wallTier: 1, rootsRevived: true };
+      const patch = { hp: 4, wallTier: 1, rootsRevived: true };
       if (target.uid) setEnemyUnitFields(enemyGrid, target.uid, patch);
       else Object.assign(target, patch);
       return { dealt, killed: false, target, shatteredIdle: false, regrew: true };
@@ -1922,7 +1951,7 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
               wallDmgDealt += enemy.hp;
               const sbRes = applyEnemyDamage(state.enemy, er, lane, enemy.hp, { battleMode: state.mode === "battle", goldenRoots: enemyRoots });
               if (sbRes.killed && enemy.state === "wall") enemyWallsBroken++;
-              if (sbRes.regrew) traitNotes.push("AI Golden Roots (1 HP)");
+              if (sbRes.regrew) traitNotes.push("AI Golden Roots (4 HP)");
               remainingDmg = Math.max(0, remainingDmg - cost);
             } else {
               totalDmgDealt += boosted;
@@ -1938,7 +1967,7 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
           if (targetIsWall) {
             wallDmgDealt += dealt;
             if (killed && enemy.state === "wall") enemyWallsBroken++;
-            if (regrew) traitNotes.push("AI Golden Roots (1 HP)");
+            if (regrew) traitNotes.push("AI Golden Roots (4 HP)");
           }
           remainingDmg = Math.max(0, remainingDmg - dealt);
           if (shatteredIdle && trait === "soul_devour") {
@@ -2156,7 +2185,7 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null, opts = {}) 
           totalDmgDealt += target.hp;
           wallDmgDealt += target.hp;
           if (hasGoldenRoots && !target.rootsRevived) {
-            target.hp = 1;
+            target.hp = 4;
             target.wallTier = 1;
             target.rootsRevived = true;
           } else {
@@ -2179,7 +2208,7 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null, opts = {}) 
         rem = Math.max(0, rem - dealt);
         if (target.hp <= 0) {
           if (hasGoldenRoots && !target.rootsRevived) {
-            target.hp = 1;
+            target.hp = 4;
             target.wallTier = 1;
             target.rootsRevived = true;
           } else {
@@ -2914,6 +2943,11 @@ export function endTurn(state, { runAiTurn = null } = {}) {
         return steps;
       }
     }
+  }
+
+  // 2.9 Bespoke Boss Encounter Passives (Act VI: Stages 57-60)
+  if (state.bossId && !state.outcome) {
+    triggerBossTurnPassive(state, steps);
   }
 
   // 3. Compact gaps, cascade any newly aligned formations/walls/fusions, apply Commander Cairn Regrowth, advance turn
@@ -3961,6 +3995,218 @@ export function endPvpTurn(state, extraRecap = []) {
   recalcDamage(nextState);
 
   return { steps, nextState };
+}
+
+/**
+ * Execute bespoke Act VI Boss Encounter turn passives & phase transitions.
+ * Called near the end of endTurn() while state.bossId is active and !state.outcome.
+ */
+export function triggerBossTurnPassive(state, steps = []) {
+  if (!state || state.outcome || !state.bossId || !hasOwn(BOSS_DEFS, state.bossId)) return false;
+  const turn = state.turn || 1;
+
+  if (state.bossId === "sunwall_citadel") {
+    if (turn % 2 !== 0) return false;
+    const repaired = [];
+    for (let r = ROWS - 1; r >= 0 && repaired.length < 4; r--) {
+      for (let c = 0; c < COLS && repaired.length < 4; c++) {
+        const cell = state.enemy[r][c];
+        if (!cell || cell.state !== "wall") continue;
+        const cap = Math.max(cell.maxHp || 0, cell.wallBaseHp || WALL_BASE_HP, 24);
+        if (cell.hp < cap) {
+          cell.hp = Math.min(cap, cell.hp + 6);
+          cell.wallTier = computeWallTier(cell.hp, cell.wallBaseHp || WALL_BASE_HP);
+          repaired.push({ r, c });
+        }
+      }
+    }
+    if (repaired.length > 0) {
+      steps.push({
+        type: "boss_trigger",
+        bossId: state.bossId,
+        targetSide: "enemy",
+        highlightCells: repaired,
+        callout: "+6 WALL",
+        snapshot: cloneState(state),
+        text: `👑 Sunwall Bastion: Velerie reinforces ${repaired.length} Sunwall${repaired.length === 1 ? "" : "s"} (+6 HP)!`
+      });
+      return true;
+    }
+    const order = [3, 4, 2, 5, 1, 6, 0, 7];
+    for (const c of order) {
+      if (!state.enemy[ROWS - 1][c]) {
+        state.enemy[ROWS - 1][c] = {
+          uid: `boss_sunwall_${turn}_${c}`,
+          typeId: "R",
+          color: "R",
+          tier: "core",
+          w: 1, h: 1, dr: 0, dc: 0, isAnchor: true,
+          state: "wall",
+          hp: WALL_BASE_HP,
+          maxHp: WALL_BASE_HP,
+          wallBaseHp: WALL_BASE_HP,
+          wallTier: 1
+        };
+        steps.push({
+          type: "boss_trigger",
+          bossId: state.bossId,
+          targetSide: "enemy",
+          highlightCells: [{ r: ROWS - 1, c }],
+          callout: "SUNWALL!",
+          snapshot: cloneState(state),
+          text: `👑 Sunwall Bastion: Velerie raises a 12 HP Sunwall in Col ${c + 1}!`
+        });
+        return true;
+      }
+    }
+    return false;
+  }
+
+  if (state.bossId === "bone_reliquary") {
+    const idolCells = [];
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const cell = state.enemy[r][c];
+        if (cell && cell.typeId === "EC" && cell.isAnchor) {
+          idolCells.push({ r, c });
+        }
+      }
+    }
+    if (!idolCells.length) return false;
+    const prevHp = state.enemyHp ?? 0;
+    state.enemyHp = Math.min(state.enemyMaxHp ?? prevHp, prevHp + 4);
+    const healed = state.enemyHp - prevHp;
+    const prevMp = state.enemyMp ?? 0;
+    addEnemyMp(state, 12);
+    const gainedMp = (state.enemyMp ?? 0) - prevMp;
+    steps.push({
+      type: "boss_trigger",
+      bossId: state.bossId,
+      targetSide: "enemy",
+      highlightCells: idolCells,
+      callout: "+12 MP",
+      snapshot: cloneState(state),
+      text: `👑 Soul Reliquary pulses! Malakor drains +${gainedMp} MP${healed > 0 ? ` & +${healed} Hero HP` : ""}.`
+    });
+    return true;
+  }
+
+  if (state.bossId === "blood_moon") {
+    const hpRatio = (state.enemyHp ?? 0) / Math.max(1, state.enemyMaxHp ?? 1);
+    if ((state.bossPhase || 1) < 2 && hpRatio <= 0.55) {
+      state.bossPhase = 2;
+      const prevHp = state.enemyHp ?? 0;
+      state.enemyHp = Math.min(state.enemyMaxHp ?? prevHp, prevHp + 15);
+      const healed = state.enemyHp - prevHp;
+      addEnemyMp(state, 50);
+      const boostedCells = [];
+      const seenFids = new Set();
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const u = state.enemy[r][c];
+          if (!u || u.state !== "attack") continue;
+          if (u.turnsLeft > 1) u.turnsLeft -= 1;
+          if (!seenFids.has(u.formationId)) {
+            seenFids.add(u.formationId);
+            boostedCells.push({ r, c });
+          }
+        }
+      }
+      steps.push({
+        type: "boss_trigger",
+        bossId: state.bossId,
+        targetSide: "enemy",
+        highlightCells: boostedCells,
+        callout: "PHASE 2!",
+        snapshot: cloneState(state),
+        text: `👑 BLOOD-MOON PHASE 2! Cormac erupts in Fomorian Fury (+${healed} HP, +50 MP${boostedCells.length ? `, -1⏳ to ${boostedCells.length} formation${boostedCells.length === 1 ? "" : "s"}` : ""})!`
+      });
+      return true;
+    }
+    if ((state.bossPhase || 1) >= 2) {
+      const powered = [];
+      const seenFids = new Set();
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const u = state.enemy[r][c];
+          if (!u || u.state !== "attack") continue;
+          u.bonusDmg = (u.bonusDmg || 0) + 3;
+          u.dmg = (u.dmg || 0) + 3;
+          if (u.fullDmg != null) u.fullDmg += 3;
+          if (!seenFids.has(u.formationId)) {
+            seenFids.add(u.formationId);
+            powered.push({ r, c });
+          }
+        }
+      }
+      if (powered.length > 0) {
+        steps.push({
+          type: "boss_trigger",
+          bossId: state.bossId,
+          targetSide: "enemy",
+          highlightCells: powered,
+          callout: "+3 FURY",
+          snapshot: cloneState(state),
+          text: `👑 Blood-Moon Frenzy empowers ${powered.length} charging AI formation${powered.length === 1 ? "" : "s"} (+3 DMG)!`
+        });
+        return true;
+      }
+    }
+    return false;
+  }
+
+  if (state.bossId === "astral_astrolabe") {
+    if (turn % 2 !== 0) return false;
+    let bestFid = null;
+    let bestDmg = -1;
+    let bestAnchor = null;
+    for (let r = 0; r < ROWS; r++) {
+      for (let c = 0; c < COLS; c++) {
+        const u = state.player[r][c];
+        if (!u || u.state !== "attack" || (u.turnsLeft ?? 0) <= 0) continue;
+        const d = u.dmg ?? u.fullDmg ?? 0;
+        if (d > bestDmg) {
+          bestDmg = d;
+          bestFid = u.formationId;
+          bestAnchor = { r, c };
+        }
+      }
+    }
+    addEnemyMp(state, 10);
+    if (bestFid != null) {
+      for (let r = 0; r < ROWS; r++) {
+        for (let c = 0; c < COLS; c++) {
+          const u = state.player[r][c];
+          if (u && u.state === "attack" && u.formationId === bestFid) {
+            u.turnsLeft = (u.turnsLeft ?? 1) + 1;
+          }
+        }
+      }
+      recalcDamage(state);
+      steps.push({
+        type: "boss_trigger",
+        bossId: state.bossId,
+        targetSide: "player",
+        highlightCells: [bestAnchor],
+        callout: "+1⏳",
+        snapshot: cloneState(state),
+        text: `👑 Astral Astrolabe shifts! Your Col ${bestAnchor.c + 1} formation is delayed (+1⏳) and Zarek gains +10 MP.`
+      });
+      return true;
+    }
+    steps.push({
+      type: "boss_trigger",
+      bossId: state.bossId,
+      targetSide: "enemy",
+      highlightCells: [],
+      callout: "+10 MP",
+      snapshot: cloneState(state),
+      text: `👑 Astral Astrolabe aligns! Zarek draws +10 MP.`
+    });
+    return true;
+  }
+
+  return false;
 }
 
 

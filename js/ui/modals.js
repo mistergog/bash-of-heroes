@@ -17,7 +17,8 @@ export const CAMPAIGN_ACTS = [
   { id: 1, short: "Act II", name: "Act II — Elites & Relics", subtitle: "Multi-tile Elites, Champions, Battle Mode & Artifacts", start: 12, end: 23 },
   { id: 2, short: "Act III", name: "Act III — Factions & Variants", subtitle: "All 4 Commanders, wall traits & variant showcase drills", start: 24, end: 37 },
   { id: 3, short: "Act IV", name: "Act IV — Skirmish Arena", subtitle: "Full tactical AI duels from Casual to Grandmaster", start: 38, end: 45 },
-  { id: 4, short: "Act V", name: "Act V — Desperation & Master", subtitle: "8 mandatory Commander-ability puzzles + Master Tactics challenges", start: 46, end: 55 }
+  { id: 4, short: "Act V", name: "Act V — Desperation & Master", subtitle: "8 mandatory Commander-ability puzzles + Master Tactics challenges", start: 46, end: 55 },
+  { id: 5, short: "Act VI", name: "Act VI — Boss Encounters", subtitle: "4 asymmetric Clash-of-Heroes Boss Fights with signature passives & phases", start: 56, end: 59 }
 ];
 
 export function getActForStageIndex(idx) {
@@ -548,11 +549,13 @@ export function renderCampaignModal(ctx) {
       num.textContent = cleared ? `✓ #${i + 1}` : `#${i + 1}`;
       const tag = document.createElement("span");
       tag.className = "cs-tag";
-      tag.textContent = lvl.aiEnabled
-        ? `AI · ${lvl.aiDifficulty === "diabolical" ? "Diabolical" : lvl.aiDifficulty === "casual" ? "Casual" : "Tactician"}`
-        : lvl.mode === "battle"
-          ? (i >= 46 ? "Desperation" : "Battle")
-          : "1-Turn";
+      tag.textContent = lvl.bossId
+        ? "👑 BOSS"
+        : lvl.aiEnabled
+          ? `AI · ${lvl.aiDifficulty === "diabolical" ? "Diabolical" : lvl.aiDifficulty === "casual" ? "Casual" : "Tactician"}`
+          : lvl.mode === "battle"
+            ? (i >= 46 ? "Desperation" : "Battle")
+            : "1-Turn";
       head.appendChild(img);
       head.appendChild(num);
       head.appendChild(tag);

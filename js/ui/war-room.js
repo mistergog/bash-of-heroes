@@ -333,6 +333,12 @@ export function renderWarRoomModal(snapshot, ctx) {
       if ($("war-room-spell-desc")) {
         $("war-room-spell-desc").textContent = HERO_SPELLS[spellId]?.desc || "";
       }
+      const previewBtn = $("btn-preview-spell-vfx");
+      if (previewBtn) {
+        previewBtn.onclick = () => {
+          ctx.previewSpellVfx?.(spellId);
+        };
+      }
 
       const artId = hasOwn(ARTIFACTS, snapshot.artifact) ? snapshot.artifact : "none";
       const artGrid = $("war-room-artifacts");

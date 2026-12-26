@@ -675,7 +675,7 @@ export const ARTIFACTS = freezeRegistry({
   spider_cloak: {
     id: "spider_cloak",
     name: "Spider Cloak",
-    desc: "-40% Max Hero HP, but all Attack Formations deal +35% DMG."
+    desc: "-30% Max Hero HP, but all Attack Formations deal +35% DMG."
   },
   scimitar: {
     id: "scimitar",
@@ -685,7 +685,7 @@ export const ARTIFACTS = freezeRegistry({
   mana_shield: {
     id: "mana_shield",
     name: "Mana Shield",
-    desc: "Hero MP absorbs incoming Hero HP damage first (2 MP blocks 1 DMG)."
+    desc: "Hero MP absorbs incoming Hero HP damage first (3 MP blocks 1 DMG)."
   },
   voodoo_doll: {
     id: "voodoo_doll",
@@ -695,12 +695,12 @@ export const ARTIFACTS = freezeRegistry({
   golden_roots: {
     id: "golden_roots",
     name: "Golden Roots",
-    desc: "The first time each friendly Wall segment breaks, it regrows at 1 HP."
+    desc: "The first time each friendly Wall segment breaks, it regrows at 4 HP."
   },
   revive_flame: {
     id: "revive_flame",
     name: "Revive Flame",
-    desc: "Once per battle, survive a lethal blow at 10 HP & haste all charges by -1⏳."
+    desc: "Once per battle, survive a lethal blow at 15 HP & haste all charges by -1⏳."
   }
 });
 

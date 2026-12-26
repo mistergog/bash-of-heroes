@@ -5,6 +5,126 @@ import { COLOR_SHAPES, wallTierLabel, getArtSrc } from "./art-helpers.js";
 
 const $ = (id) => document.getElementById(id);
 
+/**
+ * Pure Battle Mode lethal forecast: simulates all imminent firing attacks (1T left)
+ * across both sides, accounting for walls, Idle HP shields, Indirect/True Indirect,
+ * Shieldbreaker 1.5x, Mana Shield, and unspent Revive Flame!
+ */
+export function computeImminentLethal(snapshot) {
+  if (!snapshot || snapshot.mode !== "battle" || snapshot.outcome) {
+    return { playerLethal: false, playerExpectedHeroDmg: 0, enemyLethal: false, enemyExpectedHeroDmg: 0 };
+  }
+
+  const simulateSide = (attackerGrid, defenderGrid, isEnemyAttacker) => {
+    let heroDmg = 0;
+    const seenFids = new Set();
+    const seenUids = new Set();
+    // Track remaining wall/unit HP locally across multiple firing formations in the same lane!
+    const hpMap = new Map();
+    const getCellHp = (r, c, cell) => {
+      const key = cell.state === "attack" ? `f_${cell.formationId}` : (cell.uid || `${r}_${c}`);
+      if (hpMap.has(key)) return hpMap.get(key);
+      if (cell.isWall || cell.state === "wall") return cell.hp ?? 12;
+      if (cell.state === "attack") return cell.dmg ?? 1;
+      return cell.hp ?? IDLE_UNIT_HP[cell.tier] ?? 4;
+    };
+    const setCellHp = (r, c, cell, val) => {
+      const key = cell.state === "attack" ? `f_${cell.formationId}` : (cell.uid || `${r}_${c}`);
+      hpMap.set(key, Math.max(0, val));
+    };
+
+    const rowOrderDef = isEnemyAttacker ? [0, 1, 2, 3, 4, 5] : [5, 4, 3, 2, 1, 0];
+
+    for (let c = 0; c < COLS; c++) {
+      for (let r = 0; r < ROWS; r++) {
+        const u = attackerGrid[r]?.[c];
+        if (!u) continue;
+        let isImminent = false;
+        let atk = 0;
+        let lanes = [c];
+        let trait = null;
+
+        if (u.state === "attack" && u.isHead && u.isAnchor && (u.turnsLeft ?? 1) <= 1) {
+          if (seenFids.has(u.formationId)) continue;
+          seenFids.add(u.formationId);
+          isImminent = true;
+          const def = getUnitDef(u.typeId, snapshot.customUnits) || UNIT_TYPES[u.typeId] || UNIT_TYPES[u.color];
+          atk = u.fullDmg ?? u.dmg ?? def?.baseDmg ?? 9;
+          lanes = (u.w || 1) === 2 ? [c, c + 1] : [c];
+          trait = def?.trait;
+        } else if (isEnemyAttacker && !u.state && !u.isWall && u.isAnchor !== false && u.timer === 1) {
+          if (u.uid && seenUids.has(u.uid)) continue;
+          if (u.uid) seenUids.add(u.uid);
+          isImminent = true;
+          atk = u.atk ?? 6;
+          lanes = (u.w || 1) === 2 ? [c, c + 1] : [c];
+        }
+
+        if (!isImminent || atk <= 0) continue;
+        const isTrueInd = isTrueIndirectTrait(trait);
+        const isCoreArch = trait === "indirect";
+        const isSb = isShieldbreakerTrait(trait);
+
+        lanes.forEach((laneCol, idx) => {
+          let rem = lanes.length === 2 ? (idx === 0 ? Math.ceil(atk / 2) : Math.floor(atk / 2)) : atk;
+          let arcedWall = false;
+          const hitInLane = new Set();
+          for (const dr of rowOrderDef) {
+            if (rem <= 0) break;
+            const target = defenderGrid[dr]?.[laneCol];
+            if (!target) continue;
+            const tKey = target.state === "attack" ? `f_${target.formationId}` : (target.uid || `${dr}_${laneCol}`);
+            if (hitInLane.has(tKey)) continue;
+            const curHp = getCellHp(dr, laneCol, target);
+            if (curHp <= 0) continue;
+            const isWall = Boolean(target.isWall || target.state === "wall");
+            if (isWall && isTrueInd) { arcedWall = true; continue; }
+            if (isWall && isCoreArch) {
+              const hasBehind = rowOrderDef.some((br) => (isEnemyAttacker ? br > dr : br < dr)
+                && defenderGrid[br]?.[laneCol]
+                && !(defenderGrid[br][laneCol].isWall || defenderGrid[br][laneCol].state === "wall")
+                && getCellHp(br, laneCol, defenderGrid[br][laneCol]) > 0);
+              if (hasBehind) {
+                arcedWall = true;
+                rem = Math.max(1, Math.round(rem * 0.5));
+                continue;
+              }
+            }
+            hitInLane.add(tKey);
+            if (isWall) {
+              const eff = isSb ? Math.floor(rem * 1.5) : rem;
+              const dealt = Math.min(curHp, eff);
+              setCellHp(dr, laneCol, target, curHp - dealt);
+              rem = isSb ? Math.max(0, rem - Math.ceil(dealt / 1.5)) : Math.max(0, rem - dealt);
+            } else {
+              const dealt = Math.min(curHp, rem);
+              setCellHp(dr, laneCol, target, curHp - dealt);
+              rem = Math.max(0, rem - curHp); // Idle & attack formations absorb up to full HP
+            }
+          }
+          if (rem > 0 && !(isCoreArch && arcedWall)) heroDmg += rem;
+        });
+      }
+    }
+    return heroDmg;
+  };
+
+  const playerExpectedHeroDmg = simulateSide(snapshot.player, snapshot.enemy, false);
+  const enemyExpectedHeroDmg = simulateSide(snapshot.enemy, snapshot.player, true);
+
+  const enemyManaBuffer = snapshot.enemyArtifact === "mana_shield" ? Math.floor((snapshot.enemyMp ?? 0) / 3) : 0;
+  const enemyHasRevive = snapshot.enemyArtifact === "revive_flame" && !snapshot.enemyReviveUsed;
+  const playerManaBuffer = snapshot.artifact === "mana_shield" ? Math.floor((snapshot.playerMp ?? 0) / 3) : 0;
+  const playerHasRevive = snapshot.artifact === "revive_flame" && !snapshot.reviveUsed;
+
+  return {
+    playerExpectedHeroDmg,
+    enemyExpectedHeroDmg,
+    playerLethal: !enemyHasRevive && playerExpectedHeroDmg >= (snapshot.enemyHp ?? 50) + enemyManaBuffer,
+    enemyLethal: !playerHasRevive && enemyExpectedHeroDmg >= (snapshot.playerHp ?? 50) + playerManaBuffer
+  };
+}
+
 export function clearSightlinePreview() {
   [$("player-grid"), $("enemy-grid")].forEach((g) => {
     if (!g) return;

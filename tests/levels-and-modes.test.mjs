@@ -38,10 +38,10 @@ function doDismiss(state, r, c) {
   return resolveBoard(state, "dismiss");
 }
 
-describe("Starter Campaign, Act V Desperation & Master Puzzles (Stages 1-56)", () => {
-  it("validates all 56 starter stages have sequential numbering, unique slugs, and zero Turn-1 auto-matches", () => {
-    assert.equal(STARTER_PUZZLES.length, 56);
-    assert.equal(new Set(STARTER_SLUGS).size, 56);
+describe("Starter Campaign, Act V Desperation, Master Puzzles & Act VI Bosses (Stages 1-60)", () => {
+  it("validates all 60 starter stages have sequential numbering, unique slugs, and zero Turn-1 auto-matches", () => {
+    assert.equal(STARTER_PUZZLES.length, 60);
+    assert.equal(new Set(STARTER_SLUGS).size, 60);
     STARTER_PUZZLES.forEach((p, idx) => {
       assert.ok(p.title.startsWith(`${idx + 1}. `), `Bad title numbering: ${p.title}`);
       const s = cloneState(p);
@@ -49,6 +49,13 @@ describe("Starter Campaign, Act V Desperation & Master Puzzles (Stages 1-56)", (
       const auto = steps.some((x) => x.type === "form" || x.type === "wall_merge" || x.type === "fuse");
       assert.equal(auto, false, `Stage ${idx + 1} (${p.title}) auto-matched on load!`);
     });
+    // Verify all 4 Act VI Bosses carry valid bossId & AI enabled
+    const bosses = STARTER_PUZZLES.slice(56, 60);
+    assert.deepEqual(
+      bosses.map((b) => b.bossId),
+      ["sunwall_citadel", "bone_reliquary", "blood_moon", "astral_astrolabe"]
+    );
+    bosses.forEach((b) => assert.equal(b.aiEnabled, true, `Boss ${b.title} must have AI enabled`));
   });
 
   it("proves Stages 47-54 (Act V Desperation Pack) require each Commander's special ability to win", () => {
