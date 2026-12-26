@@ -55,7 +55,7 @@ describe("Static Integrity, CSP & Asset Parity", () => {
     }
   });
 
-  it("verifies 5-Act Campaign Picker covers all 54 stages contiguously with zero gaps", () => {
+  it("verifies 5-Act Campaign Picker covers all starter stages contiguously with zero gaps", () => {
     assert.equal(CAMPAIGN_ACTS.length, 5);
     let cursor = 0;
     for (const act of CAMPAIGN_ACTS) {
@@ -63,7 +63,7 @@ describe("Static Integrity, CSP & Asset Parity", () => {
       assert.ok(act.end >= act.start);
       cursor = act.end + 1;
     }
-    assert.equal(cursor, STARTER_PUZZLES.length, "CAMPAIGN_ACTS must cover all 54 starter stages");
+    assert.equal(cursor, STARTER_PUZZLES.length, "CAMPAIGN_ACTS must cover all starter stages");
   });
 
   it("verifies 100% WebP asset coverage for all 4 Commanders and all 60 units across all 5 art styles", () => {

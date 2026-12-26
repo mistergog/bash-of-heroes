@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { STARTER_PUZZLES, STARTER_SLUGS } from "../js/levels.js";
 import {
   cloneState, getBackMostIdleUid, findUnitAnchorByUid, findDropRow,
-  removeUnitByUid, placePlayerUnit, resolveBoard, endTurn, castHeroSpell
+  removeUnitByUid, placePlayerUnit, resolveBoard, resolveVolley, countEnemies, endTurn, castHeroSpell
 } from "../js/engine.js";
 import { runAiTurn } from "../js/ai.js";
 import {
@@ -38,10 +38,10 @@ function doDismiss(state, r, c) {
   return resolveBoard(state, "dismiss");
 }
 
-describe("Starter Campaign & Act V Desperation Pack (Stages 1-54)", () => {
-  it("validates all 54 starter stages have sequential numbering, unique slugs, and zero Turn-1 auto-matches", () => {
-    assert.equal(STARTER_PUZZLES.length, 54);
-    assert.equal(new Set(STARTER_SLUGS).size, 54);
+describe("Starter Campaign, Act V Desperation & Master Puzzles (Stages 1-56)", () => {
+  it("validates all 56 starter stages have sequential numbering, unique slugs, and zero Turn-1 auto-matches", () => {
+    assert.equal(STARTER_PUZZLES.length, 56);
+    assert.equal(new Set(STARTER_SLUGS).size, 56);
     STARTER_PUZZLES.forEach((p, idx) => {
       assert.ok(p.title.startsWith(`${idx + 1}. `), `Bad title numbering: ${p.title}`);
       const s = cloneState(p);
@@ -155,6 +155,39 @@ describe("Starter Campaign & Act V Desperation Pack (Stages 1-54)", () => {
     endTurn(l54);
     endTurn(l54);
     assert.equal(l54.outcome, "defeat");
+  });
+
+  it("proves Stages 55-56 (Master Tactics Puzzles) solve cleanly and fail naive non-combo lines", () => {
+    // 55. Simultaneous Crossfire: Move Col 6 -> Col 2 (L-Chain +1 Move), then Col 6 -> Col 5 (Red Link)
+    const w55 = cloneState(STARTER_PUZZLES[54]);
+    doMove(w55, 6, 2);
+    assert.equal(w55.moves, 1, "Simultaneous L-shape must award +1 Chain Move");
+    doMove(w55, 6, 5);
+    resolveVolley(w55);
+    assert.equal(countEnemies(w55.enemy), 0, "Stage 55 must clear all enemies via L-Chain + Rune Blast + Red Link");
+
+    // Naive fail: skipping L-Chain by moving Col 6 -> Col 5 first leaves 0 moves and enemies standing
+    const l55 = cloneState(STARTER_PUZZLES[54]);
+    doMove(l55, 6, 5);
+    assert.equal(l55.moves, 0);
+    resolveVolley(l55);
+    assert.ok(countEnemies(l55.enemy) > 0, "Stage 55 must fail without the L-Chain sequence");
+
+    // 56. Wild Hunt Pounce: Free Delete (2,1) CR, Move Col 7 -> Col 4 (CGC), Move Col 7 -> Col 6 (CG) -> Triple Green Link!
+    const w56 = cloneState(STARTER_PUZZLES[55]);
+    doDismiss(w56, 2, 1);
+    assert.equal(w56.moves, 2, "Free Delete on (2,1) must refund the spent move");
+    doMove(w56, 7, 4);
+    doMove(w56, 7, 6);
+    resolveVolley(w56);
+    assert.equal(countEnemies(w56.enemy), 0, "Stage 56 must clear all enemies via Wall-Leap + Triple Green Link");
+
+    // Naive fail: skipping Free Delete leaves only 2 formations (not enough Link DMG for 29/29/20/23 HP enemies)
+    const l56 = cloneState(STARTER_PUZZLES[55]);
+    doMove(l56, 7, 4);
+    doMove(l56, 7, 6);
+    resolveVolley(l56);
+    assert.ok(countEnemies(l56.enemy) > 0, "Stage 56 must fail without Free Delete Triple Link");
   });
 });
 

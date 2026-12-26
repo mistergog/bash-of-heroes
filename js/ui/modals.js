@@ -17,7 +17,7 @@ export const CAMPAIGN_ACTS = [
   { id: 1, short: "Act II", name: "Act II — Elites & Relics", subtitle: "Multi-tile Elites, Champions, Battle Mode & Artifacts", start: 12, end: 23 },
   { id: 2, short: "Act III", name: "Act III — Factions & Variants", subtitle: "All 4 Commanders, wall traits & variant showcase drills", start: 24, end: 37 },
   { id: 3, short: "Act IV", name: "Act IV — Skirmish Arena", subtitle: "Full tactical AI duels from Casual to Grandmaster", start: 38, end: 45 },
-  { id: 4, short: "Act V", name: "Act V — Desperation Pack", subtitle: "8 mandatory Commander-ability 1-HP tactical puzzles", start: 46, end: 53 }
+  { id: 4, short: "Act V", name: "Act V — Desperation & Master", subtitle: "8 mandatory Commander-ability puzzles + Master Tactics challenges", start: 46, end: 55 }
 ];
 
 export function getActForStageIndex(idx) {

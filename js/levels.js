@@ -942,6 +942,53 @@ export const STARTER_PUZZLES = [
         { r: 0, c: 6, typeId: "ARE", turnsLeft: 3 }
       ]
     }
+  ),
+
+  // 55. Simultaneous Crossfire (Zarek · L-Chain + Rune Blast + Red Link)
+  buildPuzzle(
+    "55. Simultaneous Crossfire (L-Chain + Rune Blast)",
+    1,
+    [
+      [0,1,"AB"], [1,1,"AG"], [2,1,"AB"], [3,1,"AR"],
+      [0,2,"ARE"], [2,2,"AR"],
+      [0,3,"AB"], [1,3,"AG"], [2,3,"AB"], [3,3,"AR"],
+      [0,5,"AR"], [1,5,"AR"],
+      [0,6,"AR"], [1,6,"AR"]
+    ],
+    [
+      [5,1,4],
+      [5,2,{ hp: 18, isWall: true }],
+      [4,2,13],
+      [5,3,4],
+      [5,5,14]
+    ],
+    {
+      playerFaction: "arcane",
+      playerCommander: "zarek"
+    }
+  ),
+
+  // 56. Wild Hunt Pounce (Cormac · Free Delete + Wall-Leap Triple Green Link)
+  buildPuzzle(
+    "56. Wild Hunt Pounce (Wall-Leap Triple Link)",
+    2,
+    [
+      [0,1,"CGE"], [2,1,"CR"], [3,1,"CG"], [4,1,"CG"],
+      [0,3,"CGC"], [2,3,"CG"], [3,3,"CG"], [2,4,"CG"],
+      [0,6,"CG"], [1,6,"CG"],
+      [0,7,"CG"], [1,7,"CG"]
+    ],
+    [
+      [5,1,{ hp: 40, isWall: true }],
+      [4,1,23],
+      [5,3,29],
+      [5,4,29],
+      [5,6,20]
+    ],
+    {
+      playerFaction: "clans",
+      playerCommander: "cormac"
+    }
   )
 ];
 
