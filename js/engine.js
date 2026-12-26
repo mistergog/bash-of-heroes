@@ -1374,11 +1374,13 @@ export function resolveBoard(state, actionType, { captureSnapshots = true } = {}
     });
   }
   if (actionType !== "combat_cascade" && formationsCreated >= 2) {
-    state.moves += 1;
+    const chainBonus = formationsCreated - 1;
+    state.moves += chainBonus;
     steps.push({
       type: "chain",
+      bonusMoves: chainBonus,
       snapshot: captureSnapshots ? cloneState(state) : null,
-      text: `Chain x${formationsCreated}! Bonus move (+1 Move).`
+      text: `Chain x${formationsCreated}! Bonus move${chainBonus > 1 ? "s" : ""} (+${chainBonus} Move${chainBonus > 1 ? "s" : ""}).`
     });
   }
 

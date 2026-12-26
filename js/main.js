@@ -47,6 +47,9 @@ import {
   renderDailyModal as showDailyModal, renderCampaignModal as showCampaignModal
 } from "./ui/modals.js";
 import { createOnboardingController } from "./ui/onboarding.js";
+import {
+  playUnitAttackVfx, spawnWallDebris, playHeroOverflowBeam
+} from "./ui/combat-vfx.js";
 
 const REPO_ISSUES_URL = "https://github.com/mistergog/bash-of-heroes/issues/new";
 const PUBLIC_SITE_BASE_URL = "https://mistergog.github.io/bash-of-heroes/";
@@ -727,7 +730,8 @@ function render(snapshot = state) {
     if (totalPips <= 6) {
       for (let i = 0; i < totalPips; i++) {
         const pip = document.createElement("span");
-        pip.className = `move-pip${i < movesLeft ? " is-lit" : ""}`;
+        const isBonusPip = i >= baseCap && i < movesLeft;
+        pip.className = `move-pip${i < movesLeft ? " is-lit" : ""}${isBonusPip ? " is-bonus" : ""}`;
         movePipsEl.appendChild(pip);
       }
     } else {
@@ -1636,12 +1640,24 @@ function triggerClassPulse(el, cls, ms = 360) {
   setTimeout(() => el.classList.remove(cls), Math.max(100, Math.round(ms * speedFactor())));
 }
 
-async function playVolleyVfx(step, myRunId = animRunId) {
-  if (prefersReducedMotion()) return;
-  const layer = $("vfx-layer");
-  if (!layer || !document.createElementNS) return;
+function buildCombatVfxCtx() {
+  return {
+    getState: () => state,
+    getAnimRunId: () => animRunId,
+    prefersReducedMotion,
+    speedFactor,
+    delay,
+    getCellEl,
+    getStageCellCenter,
+    svgEl,
+    addVfxNode,
+    triggerClassPulse,
+    spawnCallout
+  };
+}
 
-  const pGrid = $("player-grid");
+async function playVolleyVfx(step, prevSnap, myRunId = animRunId) {
+  if (prefersReducedMotion()) return;
   const eGrid = $("enemy-grid");
   const typeId = step.typeId;
   const def = getUnitDef(typeId, state?.customUnits);
@@ -1656,209 +1672,28 @@ async function playVolleyVfx(step, myRunId = animRunId) {
       speedFactor: speedFactor(),
       reducedMotion: prefersReducedMotion()
     });
-    triggerClassPulse(eGrid, "vfx-micro-shake", 260);
+    triggerClassPulse(eGrid, "vfx-heavy-shake", 260);
   }
 
-  // Emerald Lancer (G): flash link tether lines before launch
-  if (typeId === "G" && step.linkedHeads?.length) {
-    const src = getStageCellCenter(pGrid, step.row ?? 0, step.col);
-    if (src) {
-      step.linkedHeads.forEach((h) => {
-        const dst = getStageCellCenter(pGrid, h.r, h.c);
-        if (!dst) return;
-        addVfxNode(svgEl("line", {
-          x1: src.x, y1: src.y, x2: dst.x, y2: dst.y, class: "vfx-tether"
-        }, 200), 220);
-      });
-      await delay(110, myRunId);
-      if (myRunId !== animRunId) return;
-    }
-  }
-
-  // Crimson Dragon (RC): horizontal Firebreath wave across frontmost occupied row first
-  if (typeId === "RC" && step.firebreathRow >= 0) {
-    const leftPt = getStageCellCenter(eGrid, step.firebreathRow, 0);
-    const rightPt = getStageCellCenter(eGrid, step.firebreathRow, COLS - 1);
-    if (leftPt && rightPt) {
-      const h = leftPt.size * 0.62;
-      const g = svgEl("g", { class: "vfx-flame-wave" }, 320);
-      const x0 = leftPt.x - leftPt.size * 0.45;
-      const w = (rightPt.x - leftPt.x) + leftPt.size * 0.9;
-      const y0 = leftPt.y - h / 2;
-      g.appendChild(svgEl("rect", { x: x0, y: y0, width: w, height: h, rx: h / 2, fill: "rgba(255, 118, 36, 0.55)" }, 320));
-      g.appendChild(svgEl("rect", { x: x0 + 6, y: y0 + h * 0.22, width: Math.max(10, w - 12), height: h * 0.56, rx: h * 0.28, fill: "rgba(255, 224, 112, 0.85)" }, 320));
-      for (let i = 0; i < 6; i++) {
-        const ex = x0 + (w * (i + 0.5)) / 6;
-        const ey = leftPt.y + (i % 2 === 0 ? -h * 0.25 : h * 0.22);
-        g.appendChild(svgEl("circle", { cx: ex, cy: ey, r: 4, fill: "#fff3b0" }, 320));
-      }
-      addVfxNode(g, 350);
-      await delay(110, myRunId);
-      if (myRunId !== animRunId) return;
-    }
-  }
-
-  // Per-lane attack VFX
-  for (const imp of impacts) {
-    const src = getStageCellCenter(pGrid, step.row ?? 0, imp.c);
-    const dst = getStageCellCenter(eGrid, imp.r, imp.c);
-    if (!src || !dst) continue;
-    const sz = dst.size;
-
-    if (typeId === "R" || typeId === "NR") {
-      // Crisp crimson half-moon slash arc + subtle impact micro-shake
-      const r = sz * 0.52;
-      const d = `M ${dst.x - r} ${dst.y + r * 0.35} Q ${dst.x} ${dst.y - r * 1.15} ${dst.x + r} ${dst.y + r * 0.35}`;
-      addVfxNode(svgEl("path", { d, class: "vfx-slash", stroke: "#e8423a", "stroke-width": 7 }, 260), 290);
-      addVfxNode(svgEl("path", { d, class: "vfx-slash", stroke: "#fff2cc", "stroke-width": 2.5 }, 260), 290);
-      triggerClassPulse(eGrid, "vfx-micro-shake", 220);
-    } else if (typeId === "RE" || typeId === "RE2" || typeId === "RC2" || typeId === "NRE") {
-      // Wider, brighter double-arc heavy cleave
-      const r1 = sz * 0.72;
-      const r2 = sz * 0.52;
-      const d1 = `M ${dst.x - r1} ${dst.y + r1 * 0.45} Q ${dst.x} ${dst.y - r1 * 1.25} ${dst.x + r1} ${dst.y + r1 * 0.45}`;
-      const d2 = `M ${dst.x - r2} ${dst.y + r2 * 0.6} Q ${dst.x} ${dst.y - r2 * 0.8} ${dst.x + r2} ${dst.y + r2 * 0.6}`;
-      addVfxNode(svgEl("path", { d: d1, class: "vfx-slash", stroke: "#ff5a36", "stroke-width": 8 }, 310), 340);
-      addVfxNode(svgEl("path", { d: d2, class: "vfx-slash", stroke: "#ffd56b", "stroke-width": 4.5 }, 310), 340);
-      triggerClassPulse(eGrid, "vfx-micro-shake", 240);
-    } else if (typeId === "RC" || typeId === "NRC") {
-      // Twin-lane Dragon/Pit Fiend impact bursts after Firebreath sweep
-      const r = sz * 0.55;
-      const d = `M ${dst.x - r} ${dst.y + r * 0.4} Q ${dst.x} ${dst.y - r} ${dst.x + r} ${dst.y + r * 0.4}`;
-      addVfxNode(svgEl("path", { d, class: "vfx-slash", stroke: "#ff6b2b", "stroke-width": 8 }, 270), 300);
-      addVfxNode(svgEl("circle", { cx: dst.x, cy: dst.y, r: sz * 0.34, fill: "rgba(255, 200, 82, 0.7)", class: "vfx-shatter" }, 270), 300);
-      triggerClassPulse(eGrid, "vfx-micro-shake", 240);
-    } else if (typeId === "B" || typeId === "NB") {
-      // Parabolic arrow arc when flying over a wall; crisp direct arrow shot when striking open lane or hitting a wall head-on
-      const pathStr = step.arcedWall
-        ? `M ${src.x} ${src.y} Q ${(src.x + dst.x) / 2 + sz * 0.34} ${(src.y + dst.y) / 2 - sz * 0.38} ${dst.x} ${dst.y}`
-        : `M ${src.x} ${src.y} L ${dst.x} ${dst.y}`;
-      addVfxNode(svgEl("path", { d: pathStr, class: "vfx-arc-trail", stroke: "rgba(122, 198, 255, 0.78)", "stroke-width": 2.5, "stroke-dasharray": "6 5" }, 310), 340);
-      const arrow = svgEl("g", { class: "vfx-arc-proj" }, 310);
-      arrow.style.offsetPath = `path("${pathStr}")`;
-      arrow.appendChild(svgEl("polygon", { points: "10,0 -8,-4 -4,0 -8,4", fill: "#eef7ff", stroke: "#2c6cb0", "stroke-width": 1.6 }, 310));
-      addVfxNode(arrow, 340);
-    } else if (typeId === "BE" || typeId === "BE2" || typeId === "NBE") {
-      // High-arc glowing blue arcane bolt
-      const midX = (src.x + dst.x) / 2 - sz * 0.36;
-      const midY = (src.y + dst.y) / 2 - sz * 0.42;
-      const pathStr = `M ${src.x} ${src.y} Q ${midX} ${midY} ${dst.x} ${dst.y}`;
-      addVfxNode(svgEl("path", { d: pathStr, class: "vfx-arc-trail", stroke: "rgba(96, 196, 255, 0.85)", "stroke-width": 4 }, 320), 350);
-      const orb = svgEl("g", { class: "vfx-arc-proj" }, 320);
-      orb.style.offsetPath = `path("${pathStr}")`;
-      orb.appendChild(svgEl("circle", { cx: 0, cy: 0, r: 7, fill: "#5ec8ff", opacity: 0.7 }, 320));
-      orb.appendChild(svgEl("circle", { cx: 0, cy: 0, r: 3.8, fill: "#ffffff" }, 320));
-      addVfxNode(orb, 350);
-    } else if (typeId === "BC" || typeId === "BC2" || typeId === "NBC") {
-      // Twin golden-blue sky-lances arcing down onto both lanes
-      const topY = Math.max(4, dst.y - sz * 2.2);
-      const g = svgEl("g", { class: "vfx-sky-lance" }, 320);
-      g.appendChild(svgEl("line", { x1: dst.x, y1: topY, x2: dst.x, y2: dst.y + sz * 0.25, stroke: "#68bfff", "stroke-width": 7, "stroke-linecap": "round" }, 320));
-      g.appendChild(svgEl("line", { x1: dst.x, y1: topY + 6, x2: dst.x, y2: dst.y + sz * 0.25, stroke: "#fff3b0", "stroke-width": 3, "stroke-linecap": "round" }, 320));
-      g.appendChild(svgEl("circle", { cx: dst.x, cy: dst.y, r: sz * 0.3, fill: "rgba(255, 232, 138, 0.65)" }, 320));
-      addVfxNode(g, 350);
-    } else if (typeId === "G" || typeId === "NG") {
-      // Fast, straight emerald piercing thrust
-      const d = `M ${src.x} ${src.y} L ${dst.x} ${dst.y}`;
-      addVfxNode(svgEl("path", { d, class: "vfx-thrust", stroke: "#38c963", "stroke-width": 7 }, 250), 280);
-      addVfxNode(svgEl("path", { d, class: "vfx-thrust", stroke: "#d9ffe3", "stroke-width": 2.5 }, 250), 280);
-    } else if (typeId === "GE" || typeId === "GE2" || typeId === "NGE") {
-      // Rapid wind-streak dive swoop down the lane
-      const dx = sz * 0.26;
-      const d1 = `M ${src.x - dx} ${src.y} Q ${src.x + dx} ${(src.y + dst.y) / 2} ${dst.x - dx * 0.4} ${dst.y}`;
-      const d2 = `M ${src.x} ${src.y} Q ${src.x - dx * 0.8} ${(src.y + dst.y) / 2} ${dst.x} ${dst.y}`;
-      const d3 = `M ${src.x + dx} ${src.y} Q ${src.x + dx * 1.1} ${(src.y + dst.y) / 2} ${dst.x + dx * 0.4} ${dst.y}`;
-      addVfxNode(svgEl("path", { d: d1, class: "vfx-wind", stroke: "#5ee39a", "stroke-width": 4.5 }, 260), 290);
-      addVfxNode(svgEl("path", { d: d2, class: "vfx-wind", stroke: "#e6fff0", "stroke-width": 3 }, 260), 290);
-      addVfxNode(svgEl("path", { d: d3, class: "vfx-wind", stroke: "#2da656", "stroke-width": 4 }, 260), 290);
-    } else if (typeId === "GC" || typeId === "GC2" || typeId === "NGC") {
-      // Jagged green/brown root spikes erupting up both lanes
-      const stepsN = 5;
-      const pts = [];
-      for (let i = 0; i <= stepsN; i++) {
-        const t = i / stepsN;
-        const px = src.x + (i === 0 || i === stepsN ? 0 : (i % 2 === 1 ? -sz * 0.24 : sz * 0.24));
-        const py = src.y + (dst.y - src.y) * t;
-        pts.push(`${i === 0 ? "M" : "L"} ${px} ${py}`);
-      }
-      const d = pts.join(" ");
-      addVfxNode(svgEl("path", { d, class: "vfx-root", stroke: "#6e4726", "stroke-width": 8 }, 330), 360);
-      addVfxNode(svgEl("path", { d, class: "vfx-root", stroke: "#48c768", "stroke-width": 4 }, 330), 360);
-    } else if (def) {
-      // Universal trait/color-matched VFX for Highland Clans, Arcane Conclave, Shadow Variants & Custom Units
-      const colColor = def.color || "R";
-      if (colColor === "B") {
-        const pathStr = (step.arcedWall || isTrueIndirectTrait(def.trait))
-          ? `M ${src.x} ${src.y} Q ${(src.x + dst.x) / 2 - sz * 0.34} ${(src.y + dst.y) / 2 - sz * 0.4} ${dst.x} ${dst.y}`
-          : `M ${src.x} ${src.y} L ${dst.x} ${dst.y}`;
-        addVfxNode(svgEl("path", { d: pathStr, class: "vfx-arc-trail", stroke: "rgba(96, 196, 255, 0.85)", "stroke-width": def.tier === "core" ? 3 : 4.5 }, 310), 340);
-        const orb = svgEl("g", { class: "vfx-arc-proj" }, 310);
-        orb.style.offsetPath = `path("${pathStr}")`;
-        orb.appendChild(svgEl("circle", { cx: 0, cy: 0, r: def.tier === "core" ? 5 : 7, fill: "#5ec8ff", opacity: 0.75 }, 310));
-        orb.appendChild(svgEl("circle", { cx: 0, cy: 0, r: 3, fill: "#ffffff" }, 310));
-        addVfxNode(orb, 340);
-      } else if (colColor === "G") {
-        const d = `M ${src.x} ${src.y} L ${dst.x} ${dst.y}`;
-        addVfxNode(svgEl("path", { d, class: "vfx-thrust", stroke: "#38c963", "stroke-width": def.tier === "core" ? 6.5 : 8 }, 260), 290);
-        addVfxNode(svgEl("path", { d, class: "vfx-thrust", stroke: "#d9ffe3", "stroke-width": 2.5 }, 260), 290);
-      } else {
-        const r = sz * (def.tier === "core" ? 0.54 : 0.72);
-        const d = `M ${dst.x - r} ${dst.y + r * 0.4} Q ${dst.x} ${dst.y - r * 1.15} ${dst.x + r} ${dst.y + r * 0.4}`;
-        addVfxNode(svgEl("path", { d, class: "vfx-slash", stroke: "#ff5a36", "stroke-width": def.tier === "core" ? 7 : 8.5 }, 280), 310);
-        addVfxNode(svgEl("path", { d, class: "vfx-slash", stroke: "#ffe596", "stroke-width": 3 }, 280), 310);
-        triggerClassPulse(eGrid, "vfx-micro-shake", 220);
-      }
-    }
-  }
-
-  // Trait-specific impact & buff highlights
-  if ((typeId === "RE" || typeId === "RC2") && step.wallShatterCells?.length) {
-    step.wallShatterCells.forEach((wc) => {
-      const pt = getStageCellCenter(eGrid, wc.r, wc.c);
-      if (!pt) return;
-      const g = svgEl("g", { class: "vfx-shatter" }, 300);
-      const r = pt.size * 0.48;
-      for (let a = 0; a < 8; a++) {
-        const rad = (a * Math.PI) / 4;
-        g.appendChild(svgEl("line", {
-          x1: pt.x + Math.cos(rad) * (r * 0.25),
-          y1: pt.y + Math.sin(rad) * (r * 0.25),
-          x2: pt.x + Math.cos(rad) * r,
-          y2: pt.y + Math.sin(rad) * r,
-          stroke: a % 2 === 0 ? "#ffd56b" : "#ff9b26",
-          "stroke-width": 3.5,
-          "stroke-linecap": "round"
-        }, 300));
-      }
-      addVfxNode(g, 330);
-      spawnCallout(eGrid, wc.r, wc.c, "1.5×", "gold");
-    });
-  }
-
-  if ((typeId === "BE" || typeId === "NGE") && step.snipedCells?.length) {
-    step.snipedCells.forEach((sc) => {
-      const pt = getStageCellCenter(eGrid, sc.r, sc.c);
-      if (pt) {
-        const g = svgEl("g", { class: "vfx-frost-ring" }, 320);
-        g.appendChild(svgEl("circle", { cx: pt.x, cy: pt.y, r: pt.size * 0.42, stroke: "#62caff", "stroke-width": 4 }, 320));
-        g.appendChild(svgEl("circle", { cx: pt.x, cy: pt.y, r: pt.size * 0.26, stroke: "#d9f4ff", "stroke-width": 2, "stroke-dasharray": "4 3" }, 320));
-        addVfxNode(g, 350);
-      }
-      spawnCallout(eGrid, sc.r, sc.c, "+1⏳", "blue");
-    });
-  }
-
-  if ((typeId === "BC" || typeId === "NBE") && step.snapshot?.mode === "battle" && step.healed > 0) {
-    triggerClassPulse($("player-hp-wrap"), "vfx-heal-shimmer", 400);
-  }
-
-  if (typeId === "GC" && step.fortifiedWallCells?.length) {
-    step.fortifiedWallCells.forEach((wc) => {
-      const unitEl = getCellEl(pGrid, wc.r, wc.c)?.querySelector(".unit");
-      triggerClassPulse(unitEl, "vfx-wall-glow", 380);
-      spawnCallout(pGrid, wc.r, wc.c, "+5", "green");
-    });
-  }
+  const headUnit = prevSnap?.player?.[step.row ?? 0]?.[step.col];
+  await playUnitAttackVfx({
+    isEnemy: false,
+    typeId,
+    srcRow: step.row ?? 0,
+    srcCol: step.col ?? 0,
+    impacts,
+    dmg: headUnit?.dmg ?? step.dmg ?? def?.baseDmg ?? 12,
+    fusionCount: headUnit?.fusionCount ?? 1,
+    linkCount: headUnit?.linkCount ?? 0,
+    arcedWall: Boolean(step.arcedWall),
+    linkedHeads: step.linkedHeads || [],
+    firebreathRow: step.firebreathRow ?? -1,
+    wallShatterCells: step.wallShatterCells || [],
+    snipedCells: step.snipedCells || [],
+    healed: step.healed || 0,
+    fortifiedWallCells: step.fortifiedWallCells || [],
+    myRunId
+  }, buildCombatVfxCtx());
 }
 
 const LINK_COLORS = {
@@ -2067,7 +1902,7 @@ async function playSteps(steps, preSnapshot, kind = "board") {
             }
           }
         }
-        await playVolleyVfx(step, myRunId);
+        await playVolleyVfx(step, prev, myRunId);
         if (myRunId !== animRunId) return false;
       if (step.healed > 0) {
         spawnCallout($("player-grid"), 0, step.col, `+${step.healed} HP`, "green");
@@ -2106,7 +1941,11 @@ async function playSteps(steps, preSnapshot, kind = "board") {
             anyHit = true;
             const dealt = Math.max(1, beforeVal - afterVal);
             const cell = getCellEl($("enemy-grid"), er, ec);
-            cell?.querySelector(".unit")?.classList.add("anim-hit");
+            const uEl = cell?.querySelector(".unit");
+            uEl?.classList.add("anim-hit", "anim-hit-flash");
+            if ((beforeEnemy.isWall || beforeEnemy.state === "wall") && !afterEnemy) {
+              spawnWallDebris(getStageCellCenter($("enemy-grid"), er, ec), buildCombatVfxCtx());
+            }
             spawnCallout($("enemy-grid"), er, ec, `-${dealt}`, "dmg");
           }
         }
@@ -2114,6 +1953,9 @@ async function playSteps(steps, preSnapshot, kind = "board") {
       if (anyHit || step.heroDmg > 0) sfx.playHit();
       if (step.heroDmg > 0 && step.snapshot.mode === "battle") {
         spawnCallout($("enemy-grid"), 0, step.col, `HERO -${step.heroDmg}`, "dmg");
+        const vDef = getUnitDef(step.typeId, state?.customUnits);
+        const beamColors = vDef?.color === "B" ? ["#4ab8ff", "#eef9ff"] : vDef?.color === "G" ? ["#38d66b", "#dcffe6"] : ["#ff5a36", "#ffe596"];
+        playHeroOverflowBeam(getStageCellCenter($("enemy-grid"), 0, step.col), false, step.heroDmg, beamColors, buildCombatVfxCtx());
       }
       setToast(step.text);
       logEvent(step.text);
@@ -2138,9 +1980,29 @@ async function playSteps(steps, preSnapshot, kind = "board") {
           speedFactor: speedFactor(),
           reducedMotion: prefersReducedMotion()
         });
-        triggerClassPulse($("player-grid"), "vfx-micro-shake", 260);
+        triggerClassPulse($("player-grid"), "vfx-heavy-shake", 260);
       }
-      await delay(180, myRunId);
+      // Symmetric bidirectional unit attack VFX for AI Core, Elite, Champion & Raider strikes!
+      const enemyImpacts = atkLanes.map((lc) => {
+        let targetR = 0;
+        for (let pr = 0; pr < ROWS; pr++) {
+          if (prev.player[pr][lc]) { targetR = pr; break; }
+        }
+        return { r: targetR, c: lc };
+      });
+      await playUnitAttackVfx({
+        isEnemy: true,
+        typeId: eAttacker?.typeId || "E",
+        srcRow: step.r ?? (ROWS - 1),
+        srcCol: step.c ?? 0,
+        impacts: enemyImpacts,
+        dmg: eAttacker?.dmg ?? eAttacker?.atk ?? 10,
+        fusionCount: eAttacker?.fusionCount ?? 1,
+        linkCount: eAttacker?.linkCount ?? 0,
+        arcedWall: Boolean(step.coverWallCells?.length),
+        myRunId
+      }, buildCombatVfxCtx());
+      await delay(140, myRunId);
       if (myRunId !== animRunId) return;
       if (step.shatteredIdles?.length) sfx.playShatter();
       else sfx.playHit();
@@ -2156,7 +2018,10 @@ async function playSteps(steps, preSnapshot, kind = "board") {
             (beforeP.dmg != null && afterP.dmg < beforeP.dmg)
           );
           if (tookHit && !shatteredKeys.has(`${pr}_${laneCol}`)) {
-            getCellEl($("player-grid"), pr, laneCol)?.querySelector(".unit")?.classList.add("anim-hit");
+            getCellEl($("player-grid"), pr, laneCol)?.querySelector(".unit")?.classList.add("anim-hit", "anim-hit-flash");
+            if (beforeP.state === "wall" && !afterP) {
+              spawnWallDebris(getStageCellCenter($("player-grid"), pr, laneCol), buildCombatVfxCtx());
+            }
             spawnCallout($("player-grid"), pr, laneCol, "HIT!", "dmg");
           }
         }
@@ -2191,6 +2056,8 @@ async function playSteps(steps, preSnapshot, kind = "board") {
       });
       if (step.heroDmg > 0) {
         spawnCallout($("player-grid"), ROWS - 1, step.c, `HERO -${step.heroDmg}`, "dmg");
+        const eBeamColors = eAtkDef?.color === "B" ? ["#a855f7", "#e9d5ff"] : eAtkDef?.color === "G" ? ["#4ade80", "#d9f99d"] : ["#ff3b5c", "#ffb8c6"];
+        playHeroOverflowBeam(getStageCellCenter($("player-grid"), ROWS - 1, step.c), true, step.heroDmg, eBeamColors, buildCombatVfxCtx());
       }
 
       setToast(step.text);
@@ -2516,10 +2383,13 @@ async function playSteps(steps, preSnapshot, kind = "board") {
       playLinkFeedback(step.snapshot, step.color, step.col, step.formationId, step.turnsLeft);
     } else if (step.type === "bonus") {
       sfx.playBonus();
+      triggerClassPulse($("player-move-diamond"), "anim-move-bonus", 420);
       spawnCallout($("player-grid"), 0, 3, "FREE DELETE +1", "green");
     } else if (step.type === "chain") {
       sfx.playBonus();
-      spawnCallout($("player-grid"), 0, 3, "CHAIN +1 MOVE!", "green");
+      triggerClassPulse($("player-move-diamond"), "anim-move-bonus", 420);
+      const bm = step.bonusMoves || 1;
+      spawnCallout($("player-grid"), 0, 3, `CHAIN +${bm} MOVE${bm > 1 ? "S" : ""}!`, "gold");
     } else if (step.type === "charge" && step.rampedCells?.length) {
       step.rampedCells.forEach((rc) => {
         const badge = getCellEl($("player-grid"), rc.r, rc.c)?.querySelector(".badge-top");

@@ -281,4 +281,21 @@ describe("Core Engine Invariants", () => {
     assert.equal(s.player[0][2].typeId, "NBE");
     assert.equal(s.player[0][4].typeId, "NGC");
   });
+
+  it("never caps moves at 3 and scales Clash-of-Heroes Chain bonuses (+1 for x2, +2 for x3)", () => {
+    const s = makeBattle({ moves: 3, movesPerTurn: 3 });
+    // Dismiss (0,2) B so (1,2) R slides to (0,2): forms BOTH horizontal R Wall (0,1..3) AND vertical R Attack (0..2,2)
+    placePlayerUnit(s.player, 0, 1, "R");
+    placePlayerUnit(s.player, 0, 2, "B"); // Blocker to dismiss
+    placePlayerUnit(s.player, 0, 3, "R");
+    placePlayerUnit(s.player, 1, 2, "R");
+    placePlayerUnit(s.player, 2, 2, "R");
+    placePlayerUnit(s.player, 3, 2, "R");
+    removeUnitByUid(s.player, s.player[0][2].uid);
+    s.moves -= 1; // 3 -> 2
+    const steps = resolveBoard(s, "dismiss");
+    assert.ok(steps.some((st) => st.type === "bonus"), "Expected Free Delete refund");
+    assert.ok(steps.some((st) => st.type === "chain"), "Expected Chain bonus");
+    assert.equal(s.moves, 4, "Free Delete (+1) + Chain x2 (+1) from 3 moves must reach 4 moves (uncapped!)");
+  });
 });
