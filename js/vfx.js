@@ -1,11 +1,11 @@
 // Transparent 8-frame vertical lane Hero Spell VFX overlay player (Canvas + rAF, non-blocking)
 
 export const SPELL_VFX_ASSETS = {
-  solar_smite: { file: "assets/vfx/solar_smite.png", frames: 8, durationMs: 1080, defaultTarget: "enemy" },
-  wallbreaker: { file: "assets/vfx/wallbreaker.png", frames: 8, durationMs: 1120, defaultTarget: "enemy" },
-  time_warp: { file: "assets/vfx/time_warp.png", frames: 8, durationMs: 1120, defaultTarget: "enemy" },
-  divine_mend: { file: "assets/vfx/divine_mend.png", frames: 8, durationMs: 1120, defaultTarget: "player" },
-  war_horn: { file: "assets/vfx/war_horn.png", frames: 8, durationMs: 1080, defaultTarget: "player" }
+  solar_smite: { file: "assets/vfx/solar_smite.png", frames: 8, durationMs: 1080, defaultTarget: "enemy", glow: true },
+  wallbreaker: { file: "assets/vfx/wallbreaker.png", frames: 8, durationMs: 1120, defaultTarget: "enemy", glow: false },
+  time_warp: { file: "assets/vfx/time_warp.png", frames: 8, durationMs: 1120, defaultTarget: "enemy", glow: true },
+  divine_mend: { file: "assets/vfx/divine_mend.png", frames: 8, durationMs: 1120, defaultTarget: "player", glow: true },
+  war_horn: { file: "assets/vfx/war_horn.png", frames: 8, durationMs: 1080, defaultTarget: "player", glow: true }
 };
 
 const SPELL_ALIASES = {
@@ -158,7 +158,7 @@ export async function playSpellAnimation(spellName, colIndex, opts = {}) {
   }
 
   const canvas = document.createElement("canvas");
-  canvas.className = "spell-vfx-canvas";
+  canvas.className = `spell-vfx-canvas${spec.glow ? " is-glow" : ""}${opts.isChampionBurst ? " is-champ-burst" : ""}`;
   canvas.dataset.spell = key;
   canvas.dataset.col = String(col);
   canvas.width = frameW;
@@ -269,4 +269,44 @@ export function playSpellColumns(spellName, cols, opts = {}) {
       staggerMs: (opts.staggerMs || 0) + idx * baseStagger
     }))
   ).then(() => {});
+}
+
+const CHAMPION_TRAIT_TO_VFX = {
+  firebreath: "solar_smite",
+  cleave: "solar_smite",
+  solar_flare: "solar_smite",
+  pack_alpha: "solar_smite",
+  juggernaut_cleave: "wallbreaker",
+  earthshaker: "wallbreaker",
+  colossus_breach: "wallbreaker",
+  rootwall: "wallbreaker",
+  bone_bastion: "wallbreaker",
+  divine_grace: "divine_mend",
+  phoenix_grace: "divine_mend",
+  sanctuary: "divine_mend",
+  kelpie_tide: "divine_mend",
+  runic_bulwark: "divine_mend",
+  starfall: "time_warp",
+  chronos_rift: "time_warp",
+  storm_conduit: "time_warp",
+  soul_devour: "time_warp",
+  dread_curse: "time_warp",
+  dread_drain: "time_warp",
+  raven_omen: "time_warp",
+  venom_coil: "war_horn"
+};
+
+/**
+ * Fires dramatic dual-lane spritesheet impact bursts for 2x2 Champion volleys.
+ */
+export function playChampionBurst(trait, color, cols, opts = {}) {
+  const spellName = (trait && hasOwn(CHAMPION_TRAIT_TO_VFX, trait))
+    ? CHAMPION_TRAIT_TO_VFX[trait]
+    : (color === "B" ? "time_warp" : color === "G" ? "divine_mend" : "solar_smite");
+  return playSpellColumns(spellName, cols, {
+    durationMs: 620,
+    staggerStepMs: 45,
+    isChampionBurst: true,
+    ...opts
+  });
 }

@@ -31,7 +31,7 @@ import { STARTER_PUZZLES, STARTER_SLUGS, STARTER_SLUG_SET, buildSkirmishLevel } 
 import { encodePuzzle, decodePuzzle } from "./serializer.js";
 import * as sfx from "./sfx.js";
 import * as audio from "./audio.js";
-import { playSpellAnimation, playSpellColumns, preloadSpellVfx, clearSpellAnimations } from "./vfx.js";
+import { playSpellAnimation, playSpellColumns, playChampionBurst, preloadSpellVfx, clearSpellAnimations } from "./vfx.js";
 import {
   STYLE_STORAGE_KEY, THEME_STORAGE_KEY, COLOR_SHAPES, SPELL_ICON_FILES, hasOwn,
   wallTierLabel, getArtSrc as resolveArtSrc, getHudAssetPath as resolveHudAssetPath,
@@ -1644,7 +1644,20 @@ async function playVolleyVfx(step, myRunId = animRunId) {
   const pGrid = $("player-grid");
   const eGrid = $("enemy-grid");
   const typeId = step.typeId;
+  const def = getUnitDef(typeId, state?.customUnits);
   const impacts = step.impactCells || [{ r: ROWS - 1, c: step.col, isHero: false }];
+
+  // 2x2 Champion volleys across ALL 4 Commanders fire dramatic dual-lane spritesheet bursts!
+  if (def?.tier === "champion") {
+    const champCols = [...new Set(impacts.map((imp) => imp.c))];
+    playChampionBurst(def.trait, def.color, champCols, {
+      gridEl: eGrid,
+      direction: "up",
+      speedFactor: speedFactor(),
+      reducedMotion: prefersReducedMotion()
+    });
+    triggerClassPulse(eGrid, "vfx-micro-shake", 260);
+  }
 
   // Emerald Lancer (G): flash link tether lines before launch
   if (typeId === "G" && step.linkedHeads?.length) {
@@ -1771,6 +1784,30 @@ async function playVolleyVfx(step, myRunId = animRunId) {
       const d = pts.join(" ");
       addVfxNode(svgEl("path", { d, class: "vfx-root", stroke: "#6e4726", "stroke-width": 8 }, 330), 360);
       addVfxNode(svgEl("path", { d, class: "vfx-root", stroke: "#48c768", "stroke-width": 4 }, 330), 360);
+    } else if (def) {
+      // Universal trait/color-matched VFX for Highland Clans, Arcane Conclave, Shadow Variants & Custom Units
+      const colColor = def.color || "R";
+      if (colColor === "B") {
+        const pathStr = (step.arcedWall || isTrueIndirectTrait(def.trait))
+          ? `M ${src.x} ${src.y} Q ${(src.x + dst.x) / 2 - sz * 0.34} ${(src.y + dst.y) / 2 - sz * 0.4} ${dst.x} ${dst.y}`
+          : `M ${src.x} ${src.y} L ${dst.x} ${dst.y}`;
+        addVfxNode(svgEl("path", { d: pathStr, class: "vfx-arc-trail", stroke: "rgba(96, 196, 255, 0.85)", "stroke-width": def.tier === "core" ? 3 : 4.5 }, 310), 340);
+        const orb = svgEl("g", { class: "vfx-arc-proj" }, 310);
+        orb.style.offsetPath = `path("${pathStr}")`;
+        orb.appendChild(svgEl("circle", { cx: 0, cy: 0, r: def.tier === "core" ? 5 : 7, fill: "#5ec8ff", opacity: 0.75 }, 310));
+        orb.appendChild(svgEl("circle", { cx: 0, cy: 0, r: 3, fill: "#ffffff" }, 310));
+        addVfxNode(orb, 340);
+      } else if (colColor === "G") {
+        const d = `M ${src.x} ${src.y} L ${dst.x} ${dst.y}`;
+        addVfxNode(svgEl("path", { d, class: "vfx-thrust", stroke: "#38c963", "stroke-width": def.tier === "core" ? 6.5 : 8 }, 260), 290);
+        addVfxNode(svgEl("path", { d, class: "vfx-thrust", stroke: "#d9ffe3", "stroke-width": 2.5 }, 260), 290);
+      } else {
+        const r = sz * (def.tier === "core" ? 0.54 : 0.72);
+        const d = `M ${dst.x - r} ${dst.y + r * 0.4} Q ${dst.x} ${dst.y - r * 1.15} ${dst.x + r} ${dst.y + r * 0.4}`;
+        addVfxNode(svgEl("path", { d, class: "vfx-slash", stroke: "#ff5a36", "stroke-width": def.tier === "core" ? 7 : 8.5 }, 280), 310);
+        addVfxNode(svgEl("path", { d, class: "vfx-slash", stroke: "#ffe596", "stroke-width": 3 }, 280), 310);
+        triggerClassPulse(eGrid, "vfx-micro-shake", 220);
+      }
     }
   }
 
@@ -2091,13 +2128,24 @@ async function playSteps(steps, preSnapshot, kind = "board") {
 
     if (step.type === "enemy_attack") {
       getCellEl($("enemy-grid"), step.r, step.c)?.querySelector(".unit")?.classList.add("anim-lunge-down");
+      const atkLanes = step.lanes || [step.c];
+      const eAttacker = prev.enemy?.[step.r]?.[step.c];
+      const eAtkDef = eAttacker ? getUnitDef(eAttacker.typeId, prev.customUnits) : null;
+      if (eAtkDef?.tier === "champion" || atkLanes.length >= 2) {
+        playChampionBurst(eAtkDef?.trait, eAtkDef?.color, atkLanes, {
+          gridEl: $("player-grid"),
+          direction: "down",
+          speedFactor: speedFactor(),
+          reducedMotion: prefersReducedMotion()
+        });
+        triggerClassPulse($("player-grid"), "vfx-micro-shake", 260);
+      }
       await delay(180, myRunId);
       if (myRunId !== animRunId) return;
       if (step.shatteredIdles?.length) sfx.playShatter();
       else sfx.playHit();
 
       const shatteredKeys = new Set((step.shatteredIdles || []).map((s) => `${s.r}_${s.c}`));
-      const atkLanes = step.lanes || [step.c];
       for (const laneCol of atkLanes) {
         for (let pr = 0; pr < ROWS; pr++) {
           const beforeP = prev.player[pr][laneCol];
