@@ -43,6 +43,50 @@ describe("Static Integrity, CSP & Asset Parity", () => {
     }
   });
 
+  it("has zero missing imports for exported helper symbols across js/main.js and js/ui/", () => {
+    const files = listJsFiles(path.join(ROOT, "js"));
+    const allExports = new Map();
+    for (const f of files) {
+      const src = fs.readFileSync(f, "utf8");
+      for (const m of src.matchAll(/export\s+(?:async\s+)?(?:function|const|let|var|class)\s+([A-Za-z0-9_$]+)/g)) {
+        if (!allExports.has(m[1])) allExports.set(m[1], []);
+        allExports.get(m[1]).push(path.relative(ROOT, f));
+      }
+    }
+    const targets = files.filter((f) => f.endsWith("main.js") || f.includes(`${path.sep}ui${path.sep}`));
+    for (const f of targets) {
+      const src = fs.readFileSync(f, "utf8");
+      const rel = path.relative(ROOT, f);
+      const known = new Set();
+      for (const m of src.matchAll(/import\s*\{([^}]+)\}\s*from/g)) {
+        for (const part of m[1].split(",")) {
+          const clean = part.trim();
+          if (!clean) continue;
+          const asMatch = clean.match(/\bas\s+([A-Za-z0-9_$]+)/);
+          known.add(asMatch ? asMatch[1] : clean);
+        }
+      }
+      for (const m of src.matchAll(/(?:^|\n)\s*(?:export\s+)?(?:async\s+)?(?:function|const|let|var|class)\s+([A-Za-z0-9_$]+)/g)) {
+        known.add(m[1]);
+      }
+      const lines = src.split(/\r?\n/);
+      for (const [sym, origins] of allExports) {
+        if (known.has(sym) || origins.includes(rel)) continue;
+        // Skip generic/local param names like `init` or `$`
+        if (sym.length <= 3) continue;
+        const callRe = new RegExp(`(?<![.\\w$])\\b${sym}\\b\\s*\\(`, "g");
+        lines.forEach((line, idx) => {
+          const trimmed = line.trim();
+          if (trimmed.startsWith("//") || trimmed.startsWith("*") || trimmed.startsWith("import ")) return;
+          if (callRe.test(line)) {
+            assert.fail(`Unimported call to ${sym}() in ${rel}:${idx + 1} (exported from ${origins.join(", ")})`);
+          }
+          callRe.lastIndex = 0;
+        });
+      }
+    }
+  });
+
   it("enforces strict zero-inline-style and zero-inline-handler CSP in index.html", () => {
     const html = fs.readFileSync(path.join(ROOT, "index.html"), "utf8");
     assert.ok(html.includes('http-equiv="Content-Security-Policy"'), "Missing CSP meta tag");

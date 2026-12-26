@@ -35,7 +35,7 @@ import { playSpellAnimation, playSpellColumns, playChampionBurst, preloadSpellVf
 import {
   STYLE_STORAGE_KEY, THEME_STORAGE_KEY, COLOR_SHAPES, SPELL_ICON_FILES, hasOwn,
   wallTierLabel, getArtSrc as resolveArtSrc, getHudAssetPath as resolveHudAssetPath,
-  getCommanderPortraitFile, setImgWithFallback
+  getHudArtSrc, getCommanderPortraitFile, setImgWithFallback
 } from "./ui/art-helpers.js";
 import {
   clearSightlinePreview, clearUnitInspector, updateUnitInspector as renderUnitInspector
