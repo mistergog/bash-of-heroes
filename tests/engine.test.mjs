@@ -5,7 +5,8 @@ import {
   createEmptyGrid, cloneState, normalizeState,
   placePlayerUnit, placeEnemyUnit, removeUnitByUid,
   findDropRow, resolveBoard, resolveVolley, endTurn,
-  callReinforcements, countOccupiedTiles, countEnemies, castHeroSpell
+  callReinforcements, countOccupiedTiles, countEnemies, castHeroSpell,
+  setPlayerCommander
 } from "../js/engine.js";
 
 function makePuzzle(overrides = {}) {
@@ -251,5 +252,33 @@ describe("Core Engine Invariants", () => {
     assert.ok(countOccupiedTiles(s.player) <= 24, "Reinforcements must not overshoot tile cap");
     const post = resolveBoard(cloneState(s));
     assert.equal(post.some((st) => st.type === "form"), false, "Reinforcements must never auto-match");
+  });
+
+  it("swaps Commander, faction, loadout, and idle board units cleanly via setPlayerCommander", () => {
+    const s = makeBattle();
+    placePlayerUnit(s.player, 0, 0, "R");
+    placePlayerUnit(s.player, 0, 2, "BE");
+    placePlayerUnit(s.player, 0, 4, "GC");
+
+    setPlayerCommander(s, "cormac");
+    assert.equal(s.playerCommander, "cormac");
+    assert.equal(s.playerFaction, "clans");
+    assert.equal(s.player[0][0].typeId, "CR");
+    assert.equal(s.player[0][2].typeId, "CBE");
+    assert.equal(s.player[0][4].typeId, "CGC");
+
+    setPlayerCommander(s, "zarek");
+    assert.equal(s.playerCommander, "zarek");
+    assert.equal(s.playerFaction, "arcane");
+    assert.equal(s.player[0][0].typeId, "AR");
+    assert.equal(s.player[0][2].typeId, "ABE");
+    assert.equal(s.player[0][4].typeId, "AGC");
+
+    setPlayerCommander(s, "malakor");
+    assert.equal(s.playerCommander, "malakor");
+    assert.equal(s.playerFaction, "north");
+    assert.equal(s.player[0][0].typeId, "NR");
+    assert.equal(s.player[0][2].typeId, "NBE");
+    assert.equal(s.player[0][4].typeId, "NGC");
   });
 });

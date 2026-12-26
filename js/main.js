@@ -27,7 +27,7 @@ import {
   loadHeroXp, saveHeroXp, XP_STORAGE_KEY
 } from "./progression.js";
 import { runAiTurn } from "./ai.js";
-import { STARTER_PUZZLES, STARTER_SLUGS, STARTER_SLUG_SET } from "./levels.js";
+import { STARTER_PUZZLES, STARTER_SLUGS, STARTER_SLUG_SET, buildSkirmishLevel } from "./levels.js";
 import { encodePuzzle, decodePuzzle } from "./serializer.js";
 import * as sfx from "./sfx.js";
 import * as audio from "./audio.js";
@@ -603,9 +603,46 @@ function renderWarRoomModal(snapshot = state) {
     getState: () => state,
     getCurrentPuzzle: () => currentPuzzle,
     logEvent,
+    setToast,
     refreshHeroXpUI,
     render,
-    cancelSpellAimState: () => { isAimingSpell = false; clearSpellAim(); }
+    cancelSpellAimState: () => { isAimingSpell = false; clearSpellAim(); },
+    switchCommanderAction: (cmdId, actionType) => {
+      const cmd = getCommander(cmdId, "south");
+      if (actionType === "restart" && currentPuzzle?.mode === "battle") {
+        setPlayerCommander(currentPuzzle, cmd.id);
+        if (cmd.defaultSpellId && hasOwn(HERO_SPELLS, cmd.defaultSpellId)) {
+          setHeroSpell(currentPuzzle, cmd.defaultSpellId);
+        }
+        closeWarRoomModal();
+        loadPuzzle(currentPuzzle, activeStarterIndex);
+        setToast(`👑 Battle restarted with ${cmd.name}!`);
+        logEvent(`👑 Restarted stage commanding as ${cmd.name} (${cmd.wallName}).`);
+        return;
+      }
+      const rivalId = cmd.id === "malakor" ? "velerie" : "malakor";
+      const rival = getCommander(rivalId, "north");
+      const skirmish = buildSkirmishLevel(
+        `Skirmish: ${cmd.name} vs ${rival.name}`,
+        (Date.now() ^ (cmd.id.charCodeAt(0) * 7919)) >>> 0,
+        {
+          playerFaction: cmd.faction,
+          enemyFaction: rival.faction,
+          heroSpellId: cmd.defaultSpellId || "smite",
+          enemySpellId: rival.defaultSpellId || "shatter",
+          aiDifficulty: "tactician",
+          playerHp: 80,
+          enemyHp: 80
+        }
+      );
+      setPlayerCommander(skirmish, cmd.id);
+      setEnemyCommander(skirmish, rival.id);
+      closeWarRoomModal();
+      setMode("play");
+      loadPuzzle(skirmish, null);
+      setToast(`⚔️ Skirmish launched as ${cmd.name} vs ${rival.name}!`);
+      logEvent(`⚔️ Launched Tactician Skirmish as ${cmd.name} (${FACTIONS[cmd.faction]?.name}) vs ${rival.name}.`);
+    }
   });
 }
 

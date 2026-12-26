@@ -25,6 +25,7 @@ export function renderWarRoomModal(snapshot, ctx) {
   const artStyle = ctx.getArtStyle();
   const isBattle = snapshot.mode === "battle";
   const isSkirmish = isBattle && Boolean(snapshot.aiEnabled);
+  const canRestartStage = isBattle && !snapshot.gauntletRound && !snapshot.lockedLoadout && !snapshot.pvpEnabled;
   const editable = isWarRoomEditable(snapshot, ctx.getHistoryLength());
   const activeCmd = getCommander(snapshot.playerCommander, snapshot.playerFaction || "south");
   const viewedCmd = editable
@@ -36,17 +37,32 @@ export function renderWarRoomModal(snapshot, ctx) {
     statusPill.textContent = editable
       ? "Turn 1 · Editable"
       : isBattle
-        ? "Battle Underway · Codex View"
-        : "1-Turn Puzzle · Codex View";
+        ? "Locked · Codex View"
+        : "1-Turn Puzzle · Fixed Squad";
     statusPill.classList.toggle("is-locked", !editable);
+  }
+  const cmdHeading = $("war-room-cmd-heading");
+  if (cmdHeading) {
+    cmdHeading.textContent = editable
+      ? "Choose Battle Commander"
+      : "Browse Commanders (Locked on This Stage)";
   }
   const lockNote = $("war-room-lock-note");
   if (lockNote) {
     lockNote.textContent = editable
       ? "Click any Commander to lead this battle with their faction units & signature wall trait."
-      : isBattle
-        ? "Commanders & gear lock after Move 1 (Reset to switch). Click any Commander card below to inspect their units."
-        : "1-Turn Puzzles use fixed squads. Click any Commander card below to browse all 4 factions & unit abilities.";
+      : "Click any Commander card to preview their units or launch a battle as them below.";
+  }
+  const lockBanner = $("war-room-locked-banner");
+  if (lockBanner) {
+    lockBanner.classList.toggle("hidden", editable);
+    if (!editable) {
+      lockBanner.textContent = !isBattle
+        ? "🔒 1-Turn Puzzles use fixed squads tuned to exact damage math. Click any Commander below to inspect their roster or launch a Skirmish as them!"
+        : canRestartStage
+          ? "🔒 Commanders lock after Move 1. Click another Commander below to inspect their army or restart this battle with them!"
+          : "🔒 This challenge uses a fixed Commander & loadout. Click any Commander below to inspect their roster or launch a Skirmish as them!";
+    }
   }
 
   // 1. Commander cards (4 commanders)
@@ -56,9 +72,17 @@ export function renderWarRoomModal(snapshot, ctx) {
     Object.values(COMMANDERS).forEach((cmd) => {
       const card = document.createElement("button");
       card.type = "button";
-      const isSelected = editable ? cmd.id === activeCmd.id : cmd.id === viewedCmd.id;
-      card.className = `wr-cmd-card${isSelected ? " is-selected" : ""}`;
-      card.setAttribute("aria-pressed", String(isSelected));
+      const isActive = cmd.id === activeCmd.id;
+      const isPreviewing = !editable && !isActive && cmd.id === viewedCmd.id;
+      card.className = `wr-cmd-card${isActive ? " is-selected" : ""}${isPreviewing ? " is-previewing" : ""}`;
+      card.setAttribute("aria-pressed", String(editable ? isActive : cmd.id === viewedCmd.id));
+
+      if (isActive || isPreviewing) {
+        const badge = document.createElement("span");
+        badge.className = `wr-cmd-badge ${isActive ? "is-active" : "is-preview"}`;
+        badge.textContent = isActive ? "✓ Active" : "Preview";
+        card.appendChild(badge);
+      }
 
       const top = document.createElement("div");
       top.className = "wr-cmd-top";
@@ -105,6 +129,7 @@ export function renderWarRoomModal(snapshot, ctx) {
           }
           ctx.setPreviewCmdId(cmd.id);
           ctx.logEvent(`Commander: ${cmd.name} — ${cmd.wallName} (${cmd.wallTraitLabel}: ${cmd.wallTraitDesc})`);
+          ctx.setToast?.(`👑 Now commanding as ${cmd.name}!`);
           ctx.refreshHeroXpUI();
           ctx.render();
           renderWarRoomModal(st, ctx);
@@ -348,6 +373,22 @@ export function renderWarRoomModal(snapshot, ctx) {
 
   if ($("war-room-wall-summary")) {
     $("war-room-wall-summary").textContent = `${viewedCmd.name} · ${viewedCmd.wallName} (${viewedCmd.wallTraitLabel})`;
+  }
+  const playCmdBtn = $("btn-war-room-play-cmd");
+  if (playCmdBtn) {
+    const showSwitchCta = !editable && viewedCmd.id !== activeCmd.id;
+    playCmdBtn.classList.toggle("hidden", !showSwitchCta);
+    if (showSwitchCta) {
+      playCmdBtn.textContent = canRestartStage
+        ? `↻ Restart Battle as ${viewedCmd.name}`
+        : `⚔️ Play Skirmish as ${viewedCmd.name}`;
+      playCmdBtn.onclick = () => {
+        sfx.playBonus();
+        ctx.switchCommanderAction?.(viewedCmd.id, canRestartStage ? "restart" : "skirmish");
+      };
+    } else {
+      playCmdBtn.onclick = null;
+    }
   }
   if ($("btn-war-room-done")) {
     $("btn-war-room-done").textContent = editable ? "Enter Battle" : "Close";

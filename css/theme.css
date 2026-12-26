@@ -4624,6 +4624,50 @@ body[data-style="pixel"] .wr-spell-icon {
   .campaign-stages-grid { grid-template-columns: 1fr; }
 }
 
+/* War Room Active vs Preview Commander Badges & Locked Stage Action CTA */
+.wr-cmd-card.is-previewing {
+  border-color: #6da8e8;
+  border-style: dashed;
+  box-shadow: 0 0 0 2px rgba(109, 168, 232, 0.25);
+}
+.wr-cmd-badge {
+  position: absolute;
+  top: 0.4rem;
+  right: 0.45rem;
+  padding: 0.1rem 0.42rem;
+  border-radius: 999px;
+  font-size: 0.62rem;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.wr-cmd-badge.is-active {
+  background: rgba(74, 186, 112, 0.22);
+  border: 1px solid rgba(74, 186, 112, 0.65);
+  color: #7df0a4;
+}
+.wr-cmd-badge.is-preview {
+  background: rgba(109, 168, 232, 0.2);
+  border: 1px solid rgba(109, 168, 232, 0.6);
+  color: #a6d1ff;
+}
+.wr-locked-banner {
+  margin-bottom: 0.55rem;
+  padding: 0.46rem 0.68rem;
+  border-radius: 8px;
+  background: rgba(234, 179, 64, 0.13);
+  border: 1px solid rgba(234, 179, 64, 0.48);
+  color: var(--text-main);
+  font-size: 0.76rem;
+  line-height: 1.38;
+}
+.war-room-footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
 /* Lane Sightline Impact Preview (hovering charging formations or aiming Solar Smite) */
 .cell.sightline-lane-player {
   box-shadow: inset 0 0 0 2px rgba(242, 190, 68, 0.55), inset 0 0 12px rgba(242, 190, 68, 0.22);

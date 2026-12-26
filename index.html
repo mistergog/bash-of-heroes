@@ -518,9 +518,10 @@
       <div class="war-room-body">
         <section class="war-room-section">
           <div class="war-room-sec-head">
-            <h3>Choose Battle Commander</h3>
+            <h3 id="war-room-cmd-heading">Choose Battle Commander</h3>
             <span id="war-room-lock-note" class="war-room-hint">Select a Commander before Move 1 to command their faction &amp; wall trait.</span>
           </div>
+          <div id="war-room-locked-banner" class="wr-locked-banner hidden" role="note"></div>
           <div id="war-room-commanders" class="wr-commander-grid"></div>
         </section>
 
@@ -561,7 +562,10 @@
 
       <footer class="war-room-footer">
         <span id="war-room-wall-summary" class="war-room-wall-summary"></span>
-        <button id="btn-war-room-done" class="btn btn-accent" type="button">Enter Battle</button>
+        <div class="war-room-footer-actions">
+          <button id="btn-war-room-play-cmd" class="btn btn-outcome-primary hidden" type="button">⚔️ Play Skirmish</button>
+          <button id="btn-war-room-done" class="btn btn-accent" type="button">Enter Battle</button>
+        </div>
       </footer>
     </div>
   </div>
