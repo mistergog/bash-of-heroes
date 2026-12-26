@@ -37,7 +37,7 @@ export function renderWarRoomModal(snapshot, ctx) {
     statusPill.textContent = editable
       ? "Turn 1 · Editable"
       : isBattle
-        ? "Locked · Codex View"
+        ? "Mid-Battle · View Only"
         : "1-Turn Puzzle · Fixed Squad";
     statusPill.classList.toggle("is-locked", !editable);
   }

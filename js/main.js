@@ -706,8 +706,8 @@ function render(snapshot = state) {
     const pCmd = getCommander(snapshot.playerCommander, snapshot.playerFaction || "south");
     const seatPrefix = isPvp ? `P${activeSeat} · ` : "";
     wrBtnLabel.textContent = isWarRoomEditable(snapshot)
-      ? `👑 ${seatPrefix}${pCmd.name} · Army`
-      : `👑 ${seatPrefix}${pCmd.name} · Codex`;
+      ? `👑 ${seatPrefix}${pCmd.name} · Edit Army`
+      : `👑 ${seatPrefix}${pCmd.name} · View Army`;
   }
 
   if ($("enemy-nameplate")) {
