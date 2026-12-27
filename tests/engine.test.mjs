@@ -4,7 +4,7 @@ import {
   COLS, ROWS, IDLE_UNIT_HP,
   createEmptyGrid, cloneState, normalizeState,
   placePlayerUnit, placeEnemyUnit, removeUnitByUid,
-  findDropRow, resolveBoard, resolveVolley, endTurn,
+  findDropRow, resolvePlayerDrop, findUnitAnchorByUid, resolveBoard, resolveVolley, endTurn,
   callReinforcements, countOccupiedTiles, countEnemies, castHeroSpell,
   setPlayerCommander, setBattleArtifact, BOSS_DEFS, triggerBossTurnPassive
 } from "../js/engine.js";
@@ -376,6 +376,24 @@ describe("Core Engine Invariants", () => {
     assert.equal(s.moves, 4, "Free Delete (+1) + Chain x2 (+1) from 3 moves must reach 4 moves (uncapped!)");
   });
 
+  it("allows a 2x2 Champion overhanging an empty lane to slide cleanly into that lane without blocking itself (Issue #30)", () => {
+    const s = makeBattle();
+    // Col 1 has units at rows 0 & 1; Champion RC sits behind at (2,1) spanning Cols 1-2, overhanging empty Col 2 & Col 3!
+    placePlayerUnit(s.player, 0, 1, "R");
+    placePlayerUnit(s.player, 1, 1, "B");
+    placePlayerUnit(s.player, 2, 1, "RC");
+    const info = findUnitAnchorByUid(s.player, s.player[2][1].uid);
+    // Clicking Col 2 (its right-hand overhanging column) must slide it forward into Cols 2-3 at Row 0!
+    const dropRight = resolvePlayerDrop(s.player, info, 2);
+    assert.deepEqual(dropRight, { r: 0, c: 2 }, "Champion must slide cleanly into overhanging empty Col 2 (Cols 2-3)");
+    // Clicking Col 3 when Col 4 is full must right-align cleanly into Cols 2-3 at Row 0!
+    for (let r = 0; r < ROWS; r++) placePlayerUnit(s.player, r, 4, "G");
+    const dropAlign = resolvePlayerDrop(s.player, info, 3);
+    assert.deepEqual(dropAlign, { r: 0, c: 2 }, "Clicking empty Col 3 next to full Col 4 must right-align Champion into Cols 2-3");
+    // Clicking its own anchor column (Col 1) cleanly returns null (deselect)
+    assert.equal(resolvePlayerDrop(s.player, info, 1), null, "Clicking own anchor column must deselect");
+  });
+
   it("enforces all 6 new Clash of Heroes Battle Artifacts cleanly (Spider Cloak, Twin Scimitar, Mana Shield, Voodoo Doll, Golden Roots, Revive Flame)", () => {
     // 1. Spider Cloak: -30% Max HP (80 -> 56), +35% Attack DMG (12 -> 16), reversible via setBattleArtifact
     const s1 = makeBattle({ playerHp: 80, playerMaxHp: 80, basePlayerMaxHp: 80 });
@@ -397,13 +415,13 @@ describe("Core Engine Invariants", () => {
     resolveBoard(s2, "move");
     assert.equal(s2.player[0][1].fullDmg, 20, "Twin Scimitar doubles G Link Mastery (10 + 10 = 20 DMG)");
 
-    // 3. Mana Shield: 3 MP absorbs 1 Hero HP damage before HP is touched
-    const s3 = makeBattle({ playerHp: 50, playerMp: 21, artifact: "mana_shield" });
+    // 3. Mana Shield: diverts up to 35% of each Hero hit (max 6 DMG/hit) into MP at 4 MP/DMG (no comeback MP on shielded hits)
+    const s3 = makeBattle({ playerHp: 50, playerMp: 20, artifact: "mana_shield" });
     placeEnemyUnit(s3.enemy, 5, 2, "E", { hp: 20, atk: 12, timer: 1 });
     endTurn(s3);
-    // 21 MP absorbs 7 DMG -> only 5 DMG hits Hero HP (50 -> 45), then +10 comeback MP!
-    assert.equal(s3.playerHp, 45, "Mana Shield must absorb 7 of 12 DMG via 21 MP");
-    assert.equal(s3.playerMp, 10, "21 MP spent -> 0, then +10 comeback MP from 5 HP lost");
+    // 35% of 12 DMG = floor(4.2) = 4 DMG diverted (-16 MP: 20 -> 4) -> 8 DMG punches through to Hero HP (50 -> 42), 0 comeback MP!
+    assert.equal(s3.playerHp, 42, "Mana Shield must divert at most 35% (4 of 12 DMG) so Hero hits deal real progress");
+    assert.equal(s3.playerMp, 4, "16 MP spent (20->4) with no comeback MP refund on Mana Shielded hit");
 
     // 4. Voodoo Doll: dismissing an idle unit zaps opposite enemy column for 4 piercing DMG
     const s4 = makeBattle({ enemyHp: 50, artifact: "voodoo_doll" });

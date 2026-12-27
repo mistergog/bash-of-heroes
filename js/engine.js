@@ -581,10 +581,13 @@ function applyHeroDamage(state, targetSide, rawDmg) {
 
   if (state.mode === "battle" && art === "mana_shield") {
     const curMp = isPlayer ? (state.playerMp ?? 0) : (state.enemyMp ?? 0);
-    const blockable = Math.min(rem, Math.floor(curMp / 3));
+    // Diverts up to 35% of each Hero hit (max 6 DMG/hit) into MP at 4 MP per 1 DMG blocked;
+    // big fused/Champion strikes punch right through while draining the defender's spell gauge.
+    const maxDivert = Math.min(6, Math.floor(rem * 0.35));
+    const blockable = Math.min(maxDivert, Math.floor(curMp / 4));
     if (blockable > 0) {
       mpAbsorbed = blockable;
-      const mpSpent = blockable * 3;
+      const mpSpent = blockable * 4;
       if (isPlayer) state.playerMp = Math.max(0, curMp - mpSpent);
       else state.enemyMp = Math.max(0, curMp - mpSpent);
       rem -= blockable;
@@ -1563,7 +1566,7 @@ export function resolveBoard(state, actionType, { captureSnapshots = true, dismi
     if (rem > 0) {
       const hRes = applyHeroDamage(state, "enemy", rem);
       heroDmg = hRes.hpLost;
-      if (isSymmetricDuel(state) && heroDmg > 0) addEnemyMp(state, heroDmg * 2);
+      if (isSymmetricDuel(state) && heroDmg > 0 && hRes.mpAbsorbed === 0) addEnemyMp(state, heroDmg * 2);
       vNotes.push(...hRes.notes);
     }
     if (isSymmetricDuel(state)) resolveEnemyCascade(state);
@@ -1680,6 +1683,34 @@ export function findDropRow(grid, col, w, h) {
   }
   const targetR = lastOcc + 1;
   return targetR + h <= ROWS ? { r: targetR, c: startCol } : null;
+}
+
+/**
+ * Resolves the target landing cell when moving a selected unit (`info = { r, c, unit }`)
+ * to `clickedCol`. Removes the unit from a trial copy first so multi-tile Champions never
+ * block themselves when sliding into an adjacent empty lane they overhang, and allows
+ * shifting 1 column over (or right-aligned into a 2-column gap) while returning null when
+ * the click resolves to the unit's current position (clean deselect).
+ */
+export function resolvePlayerDrop(grid, info, clickedCol) {
+  if (!grid || !info?.unit || clickedCol < 0 || clickedCol >= COLS) return null;
+  const w = info.unit.w || 1;
+  const h = info.unit.h || 1;
+  // Clicking the unit's own anchor column cleanly cancels selection
+  if (clickedCol === info.c) return null;
+  const trial = cloneGrid(grid);
+  removeUnitByUid(trial, info.unit.uid);
+  const primary = findDropRow(trial, clickedCol, w, h);
+  if (primary && (primary.c !== info.c || primary.r !== info.r)) {
+    return primary;
+  }
+  if (w > 1 && clickedCol > 0) {
+    const rightAligned = findDropRow(trial, clickedCol - 1, w, h);
+    if (rightAligned && (rightAligned.c !== info.c || rightAligned.r !== info.r)) {
+      return rightAligned;
+    }
+  }
+  return null;
 }
 
 export function countEnemies(enemyGrid) {
@@ -2035,7 +2066,7 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
             const hRes = applyHeroDamage(state, "enemy", remainingDmg);
             totalHeroDmg += hRes.hpLost;
             totalDmgDealt += remainingDmg;
-            if (isSymmetricDuel(state) && hRes.hpLost > 0) enemyComebackMp += addEnemyMp(state, hRes.hpLost * 2);
+            if (isSymmetricDuel(state) && hRes.hpLost > 0 && hRes.mpAbsorbed === 0) enemyComebackMp += addEnemyMp(state, hRes.hpLost * 2);
             if (hRes.notes.length) traitNotes.push(...hRes.notes);
             if (!laneFirstHit) laneFirstHit = { r: 0, c: lane, isHero: true };
           }
@@ -2324,7 +2355,7 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null, opts = {}) 
       const hRes = applyHeroDamage(state, "player", rem);
       heroDmg = hRes.hpLost;
       totalDmgDealt += rem;
-      if (heroDmg > 0) mpGained += addPlayerMp(state, heroDmg * 2);
+      if (heroDmg > 0 && hRes.mpAbsorbed === 0) mpGained += addPlayerMp(state, heroDmg * 2);
       if (hRes.notes.length) heroArtifactNotes.push(...hRes.notes);
     }
   }
@@ -3436,7 +3467,7 @@ export function castHeroSpell(state, targetCol = null) {
     if (rem > 0) {
       const hRes = applyHeroDamage(state, "enemy", rem);
       heroDmg = hRes.hpLost;
-      if (isSymmetricDuel(state) && heroDmg > 0) addEnemyMp(state, heroDmg * 2);
+      if (isSymmetricDuel(state) && heroDmg > 0 && hRes.mpAbsorbed === 0) addEnemyMp(state, heroDmg * 2);
       if (hRes.notes.length) smiteNotes.push(...hRes.notes);
     }
     syncAiEnemyGrid();
@@ -3501,7 +3532,7 @@ export function castHeroSpell(state, targetCol = null) {
           const key = e.uid || `${er}_${ec}`;
           if (delayedKeys.has(key)) continue;
           delayedKeys.add(key);
-          const nextT = e.timer + 2;
+          const nextT = e.timer + 1;
           if (e.uid) setEnemyUnitFields(state.enemy, e.uid, { timer: nextT });
           else e.timer = nextT;
           delayedCells.push({ r: er, c: ec });
@@ -3512,7 +3543,7 @@ export function castHeroSpell(state, targetCol = null) {
           for (let sr = 0; sr < ROWS; sr++) {
             for (let sc = 0; sc < COLS; sc++) {
               const stTile = state.enemy[sr][sc];
-              if (stTile && stTile.formationId === e.formationId) stTile.turnsLeft += 2;
+              if (stTile && stTile.formationId === e.formationId) stTile.turnsLeft += 1;
             }
           }
           delayedCells.push({ r: er, c: ec });
@@ -3546,7 +3577,7 @@ export function castHeroSpell(state, targetCol = null) {
       delayedCells,
       spedCells,
       snapshot: cloneState(state),
-      text: `⚡ Time Warp! +2⏳ to ${delayedCells.length} enem${delayedCells.length === 1 ? "y" : "ies"} & -1⏳ to ${spedCells.length} charging formation${spedCells.length === 1 ? "" : "s"}!`
+      text: `⚡ Time Warp! +1⏳ to ${delayedCells.length} enem${delayedCells.length === 1 ? "y" : "ies"} & -1⏳ to ${spedCells.length} charging formation${spedCells.length === 1 ? "" : "s"}!`
     });
   } else if (spellId === "mend") {
     const before = state.playerHp ?? 50;
@@ -3687,7 +3718,7 @@ export function castEnemyHeroSpell(state, targetCol = null) {
       for (let pc = 0; pc < COLS; pc++) {
         const u = state.player[pr][pc];
         if (!u || u.state !== "attack") continue;
-        u.turnsLeft = (u.turnsLeft ?? 1) + 2;
+        u.turnsLeft = (u.turnsLeft ?? 1) + 1;
         if (u.isHead && u.isAnchor && !delayedFids.has(u.formationId)) {
           delayedFids.add(u.formationId);
           delayedCells.push({ r: pr, c: pc });
@@ -3720,7 +3751,7 @@ export function castEnemyHeroSpell(state, targetCol = null) {
       delayedCells,
       spedCells,
       snapshot: cloneState(state),
-      text: `⚡ AI casts Time Warp! +2⏳ to ${delayedCells.length} of your formation${delayedCells.length === 1 ? "" : "s"} & -1⏳ to AI charges!`
+      text: `⚡ AI casts Time Warp! +1⏳ to ${delayedCells.length} of your formation${delayedCells.length === 1 ? "" : "s"} & -1⏳ to AI charges!`
     });
   } else if (spellId === "mend") {
     const before = state.enemyHp ?? 50;

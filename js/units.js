@@ -685,7 +685,7 @@ export const ARTIFACTS = freezeRegistry({
   mana_shield: {
     id: "mana_shield",
     name: "Mana Shield",
-    desc: "Hero MP absorbs incoming Hero HP damage first (3 MP blocks 1 DMG)."
+    desc: "Diverts up to 35% of each Hero hit (max 6 DMG/hit) into MP at 4 MP/DMG (no comeback MP on shielded hits)."
   },
   voodoo_doll: {
     id: "voodoo_doll",
@@ -721,7 +721,7 @@ export const HERO_SPELLS = freezeRegistry({
     id: "chrono",
     name: "Time Warp",
     targeted: false,
-    desc: "Adds +2⏳ to all enemy timers and reduces friendly charge timers by -1⏳ (min 1)."
+    desc: "Adds +1⏳ to all enemy timers and reduces friendly charge timers by -1⏳ (min 1)."
   },
   mend: {
     id: "mend",

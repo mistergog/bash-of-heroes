@@ -126,8 +126,8 @@ export function getArtSrc(style, unit, isEnemy = false, stateRef = null) {
   return file ? `assets/art/${style}/${file}` : null;
 }
 
-export function getHudAssetPath(fileName, currentStyle = "classic") {
-  const pack = HUD_PACK_STYLES.has(currentStyle) ? currentStyle : "tactical";
+export function getHudAssetPath(fileName, currentStyle = "chiaroscuro") {
+  const pack = HUD_PACK_STYLES.has(currentStyle) ? currentStyle : "chiaroscuro";
   return `assets/art/${pack}/hud/${fileName}`;
 }
 

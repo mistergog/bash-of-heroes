@@ -496,6 +496,8 @@ export function decodePuzzle(hashStr) {
     aiDifficulty,
     playerFaction,
     enemyFaction,
+    playerCommander: hasOwn(COMMANDERS, data.pc) ? data.pc : undefined,
+    enemyCommander: hasOwn(COMMANDERS, data.ec) ? data.ec : undefined,
     playerLoadout: Array.isArray(data.ld) && data.ld.length >= 6
       ? {
         elites: { R: data.ld[0], B: data.ld[1], G: data.ld[2] },

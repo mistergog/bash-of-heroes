@@ -7,7 +7,7 @@ import {
   COLS, ROWS, IDLE_UNIT_HP, DEFAULT_RESERVES, createEmptyGrid, cloneState, normalizeState,
   setBattleArtifact, setHeroSpell, setPlayerLoadout, setPlayerCommander, setEnemyCommander, applyHeroLevelCaps,
   placePlayerUnit, placeEnemyUnit, removeUnitByUid, resolveBoard,
-  getBackMostIdleUid, findUnitAnchorByUid, findDropRow,
+  getBackMostIdleUid, findUnitAnchorByUid, findDropRow, resolvePlayerDrop,
   countEnemies, countOccupiedTiles, resolveVolley, endTurn, callReinforcements, canCallReinforcements,
   isFreeReinforceAvailable, getReinforceSummary, canCastHeroSpell, castHeroSpell,
   flipGridRows, createSkirmishGrid, createPvpMatch, endPvpTurn, flipPerspective,
@@ -321,7 +321,7 @@ let mode = "play";
 let isTestingDraft = false;
 let dismissMode = false;
 let animSpeed = "normal";
-let artStyle = "classic";
+let artStyle = "chiaroscuro";
 let uiTheme = "light";
 let isAnimating = false;
 let activeAnimKind = null; // null | "board" | "combat"
@@ -1611,12 +1611,12 @@ function updateDropPreview(targetCol) {
 
   const info = findUnitAnchorByUid(state.player, selectedUid);
   if (!info) return;
-  if (targetCol >= info.c && targetCol < info.c + info.unit.w) return;
+
+  const drop = resolvePlayerDrop(state.player, info, targetCol);
+  if (!drop) return;
 
   const trial = cloneState(state);
   removeUnitByUid(trial.player, selectedUid);
-  const drop = findDropRow(trial.player, targetCol, info.unit.w, info.unit.h);
-  if (!drop) return;
 
   const pGrid = $("player-grid");
   for (let dr = 0; dr < info.unit.h; dr++) {
@@ -2260,7 +2260,7 @@ async function playSteps(steps, preSnapshot, kind = "board") {
       } else if (step.spellId === "chrono") {
         const dCols = (step.delayedCells || []).map((pos) => pos.c);
         void playSpellColumns("time_warp", dCols.length ? dCols : [2, 4, 5], { ...vfxOpts, gridEl: pGrid });
-        (step.delayedCells || []).forEach((pos) => spawnCallout(pGrid, pos.r, pos.c, "+2⏳", "dmg"));
+        (step.delayedCells || []).forEach((pos) => spawnCallout(pGrid, pos.r, pos.c, "+1⏳", "dmg"));
       } else if (step.spellId === "mend") {
         const wCols = (step.fortifiedWallCells || []).map((pos) => pos.c);
         void playSpellColumns("divine_mend", wCols.length ? wCols : [2, 3, 4, 5], { ...vfxOpts, gridEl: eGrid });
@@ -2370,7 +2370,7 @@ async function playSteps(steps, preSnapshot, kind = "board") {
         const sCols = (step.spedCells || []).map((pos) => pos.c);
         void playSpellColumns("time_warp", dCols.length ? dCols : [2, 4, 5], { ...vfxOpts, gridEl: eGrid });
         if (sCols.length) void playSpellColumns("time_warp", sCols, { ...vfxOpts, gridEl: pGrid });
-        (step.delayedCells || []).forEach((pos) => spawnCallout(eGrid, pos.r, pos.c, "+2⏳", "blue"));
+        (step.delayedCells || []).forEach((pos) => spawnCallout(eGrid, pos.r, pos.c, "+1⏳", "blue"));
       } else if (step.spellId === "mend") {
         const wCols = (step.fortifiedWallCells || []).map((pos) => pos.c);
         void playSpellColumns("divine_mend", wCols.length ? wCols : [2, 3, 4, 5], { ...vfxOpts, gridEl: pGrid });
@@ -2730,7 +2730,7 @@ async function onCellClick(r, c, isEnemy) {
     return;
   }
 
-  if (c >= info.c && c < info.c + info.unit.w) {
+  if (c === info.c) {
     const prevSel = selectedUid;
     selectedUid = null;
     clearDropPreview();
@@ -2746,10 +2746,14 @@ async function onCellClick(r, c, isEnemy) {
   clearDropPreview();
   if (activeAnimKind === "board") flushAnimations();
 
-  const trial = cloneState(state);
-  removeUnitByUid(trial.player, selectedUid);
-  const drop = findDropRow(trial.player, c, info.unit.w, info.unit.h);
+  const drop = resolvePlayerDrop(state.player, info, c);
   if (!drop) {
+    if (c >= info.c && c < info.c + info.unit.w) {
+      // Clicked inside own span with no valid shifted lane: cleanly deselect
+      selectedUid = null;
+      render();
+      return;
+    }
     setToast("Not enough room in that column!");
     selectedUid = null;
     render();
@@ -3228,16 +3232,17 @@ function init() {
   const styleSel = $("style-select");
   const validStyles = styleSel?.options?.length
     ? Array.from(styleSel.options, (o) => o.value)
-    : ["classic", "wood", "tactical", "storybook", "pixel", "chiaroscuro"];
+    : ["chiaroscuro", "wood", "storybook", "pixel"];
   try {
     const saved = localStorage.getItem(STYLE_STORAGE_KEY);
     if (saved && validStyles.includes(saved)) artStyle = saved;
+    else artStyle = validStyles[0] || "chiaroscuro";
   } catch {}
   document.body.dataset.style = artStyle;
   if (styleSel) {
     styleSel.value = artStyle;
     styleSel.addEventListener("change", () => {
-      artStyle = validStyles.includes(styleSel.value) ? styleSel.value : "classic";
+      artStyle = validStyles.includes(styleSel.value) ? styleSel.value : (validStyles[0] || "chiaroscuro");
       document.body.dataset.style = artStyle;
       try { localStorage.setItem(STYLE_STORAGE_KEY, artStyle); } catch {}
       render();

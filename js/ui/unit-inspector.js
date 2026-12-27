@@ -111,16 +111,20 @@ export function computeImminentLethal(snapshot) {
   const playerExpectedHeroDmg = simulateSide(snapshot.player, snapshot.enemy, false);
   const enemyExpectedHeroDmg = simulateSide(snapshot.enemy, snapshot.player, true);
 
-  const enemyManaBuffer = snapshot.enemyArtifact === "mana_shield" ? Math.floor((snapshot.enemyMp ?? 0) / 3) : 0;
+  const enemyManaDivert = snapshot.enemyArtifact === "mana_shield"
+    ? Math.min(6, Math.floor(playerExpectedHeroDmg * 0.35), Math.floor((snapshot.enemyMp ?? 0) / 4))
+    : 0;
   const enemyHasRevive = snapshot.enemyArtifact === "revive_flame" && !snapshot.enemyReviveUsed;
-  const playerManaBuffer = snapshot.artifact === "mana_shield" ? Math.floor((snapshot.playerMp ?? 0) / 3) : 0;
+  const playerManaDivert = snapshot.artifact === "mana_shield"
+    ? Math.min(6, Math.floor(enemyExpectedHeroDmg * 0.35), Math.floor((snapshot.playerMp ?? 0) / 4))
+    : 0;
   const playerHasRevive = snapshot.artifact === "revive_flame" && !snapshot.reviveUsed;
 
   return {
-    playerExpectedHeroDmg,
-    enemyExpectedHeroDmg,
-    playerLethal: !enemyHasRevive && playerExpectedHeroDmg >= (snapshot.enemyHp ?? 50) + enemyManaBuffer,
-    enemyLethal: !playerHasRevive && enemyExpectedHeroDmg >= (snapshot.playerHp ?? 50) + playerManaBuffer
+    playerExpectedHeroDmg: Math.max(0, playerExpectedHeroDmg - enemyManaDivert),
+    enemyExpectedHeroDmg: Math.max(0, enemyExpectedHeroDmg - playerManaDivert),
+    playerLethal: !enemyHasRevive && (playerExpectedHeroDmg - enemyManaDivert) >= (snapshot.enemyHp ?? 50),
+    enemyLethal: !playerHasRevive && (enemyExpectedHeroDmg - playerManaDivert) >= (snapshot.playerHp ?? 50)
   };
 }
 

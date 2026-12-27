@@ -1099,10 +1099,10 @@ export const STARTER_PUZZLES = [
       enemyFaction: "arcane",
       aiDifficulty: "tactician",
       playerHp: 90,
-      enemyHp: 100,
+      enemyHp: 90,
       heroSpellId: "rally",
-      enemySpellId: "smite",
-      enemyArtifact: "scimitar",
+      enemySpellId: "chrono",
+      enemyArtifact: "mana_shield",
       targetTiles: 18,
       startElites: 2,
       startChamps: 1,
@@ -1111,7 +1111,7 @@ export const STARTER_PUZZLES = [
     });
     boss.bossId = "astral_astrolabe";
     boss.bossPhase = 1;
-    boss.enemyMp = 20;
+    boss.enemyMp = 25;
     return boss;
   })()
 ];
