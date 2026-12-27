@@ -782,8 +782,9 @@ function render(snapshot = state) {
         : `Enemies Remaining: ${enemiesLeft}`;
   }
 
+  const showEnemyMp = isSymmetric || (isBattle && ((snapshot.enemyMp ?? 0) > 0 || snapshot.enemyArtifact === "mana_shield"));
   $("enemy-hp-wrap")?.classList.toggle("hidden", !isBattle);
-  $("enemy-mp-wrap")?.classList.toggle("hidden", !isSymmetric);
+  $("enemy-mp-wrap")?.classList.toggle("hidden", !showEnemyMp);
   $("enemy-spell-gauge")?.classList.toggle("hidden", !isSymmetric);
   $("player-hp-wrap")?.classList.toggle("hidden", !isBattle);
   $("player-hp-digits")?.classList.toggle("hidden", !isBattle);
@@ -828,7 +829,7 @@ function render(snapshot = state) {
     $("player-mp-wrap")?.setAttribute?.("aria-valuemax", String(mpMax));
     $("player-mp-wrap")?.setAttribute?.("aria-valuenow", String(mp));
 
-    if (isSymmetric) {
+    if (showEnemyMp) {
       const eMpMax = Math.max(1, snapshot.enemyMaxMp || 100);
       const eMp = Math.max(0, Math.min(eMpMax, snapshot.enemyMp ?? 0));
       const eMpPct = Math.round((eMp / eMpMax) * 100);
@@ -838,6 +839,13 @@ function render(snapshot = state) {
       $("enemy-mp-wrap")?.classList.toggle("is-full", eReady);
       $("enemy-mp-wrap")?.setAttribute?.("aria-valuemax", String(eMpMax));
       $("enemy-mp-wrap")?.setAttribute?.("aria-valuenow", String(eMp));
+    }
+
+    if (isSymmetric) {
+      const eMpMax = Math.max(1, snapshot.enemyMaxMp || 100);
+      const eMp = Math.max(0, Math.min(eMpMax, snapshot.enemyMp ?? 0));
+      const eMpPct = Math.round((eMp / eMpMax) * 100);
+      const eReady = eMp >= eMpMax && !snapshot.outcome;
 
       const eGauge = $("enemy-spell-gauge");
       if (eGauge) {
@@ -864,7 +872,7 @@ function render(snapshot = state) {
     if (gearPillsEl) {
       gearPillsEl.innerHTML = "";
       const pills = [];
-      if (isSymmetric && snapshot.enemyArtifact && snapshot.enemyArtifact !== "none" && ARTIFACTS[snapshot.enemyArtifact]) {
+      if (snapshot.enemyArtifact && snapshot.enemyArtifact !== "none" && ARTIFACTS[snapshot.enemyArtifact]) {
         const ea = ARTIFACTS[snapshot.enemyArtifact];
         pills.push({ cls: "is-relic", label: `🏺 ${ea.name}`, tip: `Enemy Relic — ${ea.name}: ${ea.desc} (Click to open Relics & Spells guide)` });
       }

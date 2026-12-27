@@ -33,15 +33,16 @@ function doDismiss(state, r, c) {
   assert.ok(state.moves > 0, "No moves left");
   const u = state.player[r][c];
   assert.ok(u && (u.state === "idle" || u.state === "wall"));
+  const dismissedIdle = u.state === "idle";
   removeUnitByUid(state.player, u.uid);
   state.moves -= 1;
-  return resolveBoard(state, "dismiss");
+  return resolveBoard(state, "dismiss", { dismissCol: c, dismissedIdle });
 }
 
-describe("Starter Campaign, Act V Desperation, Master Puzzles & Act VI Bosses (Stages 1-60)", () => {
-  it("validates all 60 starter stages have sequential numbering, unique slugs, and zero Turn-1 auto-matches", () => {
-    assert.equal(STARTER_PUZZLES.length, 60);
-    assert.equal(new Set(STARTER_SLUGS).size, 60);
+describe("Starter Campaign, Act V Desperation, Master Puzzles & Act VI Bosses (Stages 1-62)", () => {
+  it("validates all 62 starter stages have sequential numbering, unique slugs, and zero Turn-1 auto-matches", () => {
+    assert.equal(STARTER_PUZZLES.length, 62);
+    assert.equal(new Set(STARTER_SLUGS).size, 62);
     STARTER_PUZZLES.forEach((p, idx) => {
       assert.ok(p.title.startsWith(`${idx + 1}. `), `Bad title numbering: ${p.title}`);
       const s = cloneState(p);
@@ -195,6 +196,43 @@ describe("Starter Campaign, Act V Desperation, Master Puzzles & Act VI Bosses (S
     doMove(l56, 7, 6);
     resolveVolley(l56);
     assert.ok(countEnemies(l56.enemy) > 0, "Stage 56 must fail without Free Delete Triple Link");
+  });
+
+  it("proves Stages 61-62 (Grandmaster Trials) solve cleanly via Fusion/Splash/Voodoo counterplay and fail naive lines", () => {
+    // 61. Hellfire Fusion: Double Free Delete ((2,2) & (2,4)) + 2x NR Fusion in Col 4 + Red Link + Hellfire Splash
+    const w61 = cloneState(STARTER_PUZZLES[60]);
+    doDismiss(w61, 2, 2);
+    doDismiss(w61, 2, 4);
+    assert.equal(w61.moves, 2, "Both blocker dismisses must refund via Free Delete");
+    doMove(w61, 6, 4);
+    doMove(w61, 6, 4);
+    resolveVolley(w61);
+    assert.equal(countEnemies(w61.enemy), 0, "Stage 61 must clear all enemies via NRE Hellfire + Fused 2x NR + Red Link");
+
+    const l61 = cloneState(STARTER_PUZZLES[60]);
+    doDismiss(l61, 2, 2);
+    doDismiss(l61, 2, 4);
+    doMove(l61, 6, 5);
+    doMove(l61, 6, 5);
+    resolveVolley(l61);
+    assert.ok(countEnemies(l61.enemy) > 0, "Stage 61 must fail without Attack Fusion in Col 4");
+
+    // 62. Shatter the Mana Shield: Move Col 6 R -> Col 2 (1T 2x Fusion = 24 DMG -> 18 past Mana Shield cap) + Voodoo Doll dismiss (0,3) (3 DMG -> 21 exact lethal!)
+    const w62 = cloneState(STARTER_PUZZLES[61]);
+    doMove(w62, 6, 2);
+    doDismiss(w62, 0, 3);
+    endTurn(w62);
+    assert.equal(w62.outcome, "victory", "Stage 62 must achieve exact lethal via 1T Fusion + Voodoo Doll vs Mana Shield");
+
+    const l62NoVoodoo = cloneState(STARTER_PUZZLES[61]);
+    doMove(l62NoVoodoo, 6, 2);
+    endTurn(l62NoVoodoo);
+    assert.equal(l62NoVoodoo.outcome, "defeat", "Stage 62 must fail without Voodoo Doll chip");
+
+    const l62NoFusion = cloneState(STARTER_PUZZLES[61]);
+    doDismiss(l62NoFusion, 0, 3);
+    endTurn(l62NoFusion);
+    assert.equal(l62NoFusion.outcome, "defeat", "Stage 62 must fail without pre-charged 1T Fusion");
   });
 });
 

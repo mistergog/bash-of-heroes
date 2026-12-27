@@ -1113,7 +1113,62 @@ export const STARTER_PUZZLES = [
     boss.bossPhase = 1;
     boss.enemyMp = 25;
     return boss;
-  })()
+  })(),
+
+  // 61. Grandmaster: Hellfire Fusion (Malakor · Double Free Delete + Attack Fusion + Red Link + Hellfire Splash)
+  buildPuzzle(
+    "61. Grandmaster: Hellfire Fusion (Fusion + Splash)",
+    2,
+    [
+      [0,2,"NRE"], [2,2,"NG"], [3,2,"NR"], [4,2,"NR"],
+      [0,4,"NR"], [1,4,"NR"], [2,4,"NB"], [3,4,"NR"], [4,4,"NR"],
+      [0,6,"NR"], [1,6,"NR"]
+    ],
+    [
+      [5,1,3],
+      [5,2,27],
+      [5,3,3],
+      [5,4,23]
+    ],
+    {
+      playerFaction: "north",
+      playerCommander: "malakor"
+    }
+  ),
+
+  // 62. Grandmaster: Shatter the Mana Shield (Velerie · Pre-Charged 1T Fusion + Voodoo Doll Counterplay)
+  buildPuzzle(
+    "62. Grandmaster: Shatter the Mana Shield (Fusion + Voodoo)",
+    2,
+    [
+      [3,2,"R"], [4,2,"R"],
+      [0,3,"B"],
+      [0,6,"R"]
+    ],
+    [
+      [5,5,{ hp: 40, atk: 20, timer: 1 }]
+    ],
+    {
+      mode: "battle",
+      movesPerTurn: 2,
+      playerHp: 1,
+      playerMaxHp: 50,
+      enemyHp: 21,
+      enemyMaxHp: 50,
+      enemyMp: 40,
+      playerFaction: "south",
+      playerCommander: "velerie",
+      enemyFaction: "arcane",
+      enemyCommander: "zarek",
+      artifact: "voodoo_doll",
+      enemyArtifact: "mana_shield",
+      reserves: { elites: 0, champions: 0 },
+      lockedLoadout: true,
+      preCharged: [
+        { r: 0, c: 2, typeId: "R", turnsLeft: 1 }
+      ]
+    }
+  )
 ];
 
 export function buildPuzzle(title, moves, pList, eList, opts = {}) {
@@ -1175,7 +1230,10 @@ export function buildPuzzle(title, moves, pList, eList, opts = {}) {
     playerMaxHp: opts.playerMaxHp ?? opts.playerHp ?? 50,
     basePlayerMaxHp: opts.playerMaxHp ?? opts.playerHp ?? 50,
     enemyHp: opts.enemyHp ?? 50,
+    enemyMaxHp: opts.enemyMaxHp ?? opts.enemyHp ?? 50,
+    baseEnemyMaxHp: opts.enemyMaxHp ?? opts.enemyHp ?? 50,
     playerMp: opts.playerMp ?? 0,
+    enemyMp: opts.enemyMp ?? 0,
     rngSeed: opts.rngSeed,
     playerFaction: opts.playerFaction || "south",
     playerCommander: opts.playerCommander,
@@ -1184,6 +1242,7 @@ export function buildPuzzle(title, moves, pList, eList, opts = {}) {
     reserves: opts.reserves,
     reinforceTileCap: opts.reinforceTileCap,
     artifact: opts.artifact || "none",
+    enemyArtifact: opts.enemyArtifact || "none",
     heroSpellId: opts.heroSpellId || "smite",
     lockedLoadout: Boolean(opts.lockedLoadout),
     nextFormationId: nextFid,

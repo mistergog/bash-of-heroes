@@ -18,7 +18,7 @@ export const CAMPAIGN_ACTS = [
   { id: 2, short: "Act III", name: "Act III — Factions & Variants", subtitle: "All 4 Commanders, wall traits & variant showcase drills", start: 24, end: 37 },
   { id: 3, short: "Act IV", name: "Act IV — Skirmish Arena", subtitle: "Full tactical AI duels from Casual to Grandmaster", start: 38, end: 45 },
   { id: 4, short: "Act V", name: "Act V — Desperation & Master", subtitle: "8 mandatory Commander-ability puzzles + Master Tactics challenges", start: 46, end: 55 },
-  { id: 5, short: "Act VI", name: "Act VI — Boss Encounters", subtitle: "4 asymmetric Clash-of-Heroes Boss Fights with signature passives & phases", start: 56, end: 59 }
+  { id: 5, short: "Act VI", name: "Act VI — Bosses & Grandmaster", subtitle: "4 asymmetric Boss Fights + Grandmaster combo & relic trials", start: 56, end: 61 }
 ];
 
 export function getActForStageIndex(idx) {
@@ -588,7 +588,7 @@ export function renderRelicsGuide(snapshot, artStyle) {
   const isBattle = snapshot?.mode === "battle";
   const isSymmetric = Boolean(snapshot?.aiEnabled || snapshot?.pvpEnabled);
   const pArtId = isBattle ? (snapshot.artifact || "none") : "none";
-  const eArtId = (isBattle && isSymmetric) ? (snapshot.enemyArtifact || "none") : "none";
+  const eArtId = isBattle ? (snapshot.enemyArtifact || "none") : "none";
   const pSpellId = isBattle ? (snapshot.heroSpellId || "smite") : null;
   const eSpellId = (isBattle && isSymmetric) ? (snapshot.enemySpellId || "smite") : null;
   const bossDef = snapshot?.bossId ? BOSS_DEFS[snapshot.bossId] : null;
