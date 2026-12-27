@@ -4,9 +4,10 @@ import {
   COLS, ROWS, IDLE_UNIT_HP,
   createEmptyGrid, cloneState, normalizeState,
   placePlayerUnit, placeEnemyUnit, removeUnitByUid,
-  findDropRow, resolvePlayerDrop, findUnitAnchorByUid, resolveBoard, resolveVolley, endTurn,
+  findDropRow, resolvePlayerDrop, findUnitAnchorByUid, resolveBoard, resolveVolley, endTurn, recalcDamage,
   callReinforcements, countOccupiedTiles, countEnemies, castHeroSpell,
-  setPlayerCommander, setBattleArtifact, BOSS_DEFS, triggerBossTurnPassive
+  setPlayerCommander, setBattleArtifact, BOSS_DEFS, triggerBossTurnPassive,
+  resolveTwinSealsCheck, advanceScenarioEndOfTurn, getScenarioBanner, getBackMostIdleUid
 } from "../js/engine.js";
 import { computeImminentLethal } from "../js/ui/unit-inspector.js";
 
@@ -522,5 +523,114 @@ describe("Core Engine Invariants", () => {
     const f2 = computeImminentLethal(s);
     assert.equal(f2.playerLethal, false, "Mana Shield must prevent false lethal indicator");
     assert.equal(f2.enemyLethal, false, "Unspent Revive Flame must prevent false danger indicator");
+  });
+
+  it("enforces all 6 Act VII Conditional Battle & Altered Map mechanics cleanly", () => {
+    // 1. Escort Avoid: Cart patrols and hitting it triggers instant DEFEAT
+    const s1 = makeBattle({
+      scenario: { type: "escort_avoid", patrolRow: 5, patrolCol: 1, patrolDir: 1, patrolMin: 1, patrolMax: 6 }
+    });
+    placeEnemyUnit(s1.enemy, 5, 1, "OBJ_CART", { hp: 1, atk: 0, isHostage: true });
+    placeEnemyUnit(s1.enemy, 4, 5, "E", { hp: 20, atk: 4, timer: 3 });
+    advanceScenarioEndOfTurn(s1, []);
+    assert.equal(s1.enemy[5][1], null, "Cart must leave previous patrol column");
+    assert.equal(s1.enemy[5][2]?.typeId, "OBJ_CART", "Cart must patrol 1 column right");
+    // Strike Col 2 where Cart sits -> instant defeat!
+    placePlayerUnit(s1.player, 0, 2, "R"); placePlayerUnit(s1.player, 1, 2, "R"); placePlayerUnit(s1.player, 2, 2, "R");
+    resolveBoard(s1, "move");
+    for (let r = 0; r < 3; r++) s1.player[r][2].turnsLeft = 1;
+    resolveVolley(s1, { onlyReady: false });
+    assert.equal(s1.outcome, "defeat", "Hitting Prisoner Cart must trigger instant DEFEAT");
+
+    // Helper to fast-forward newly locked Battle formations to full 100% launch power (turnsLeft = 0)
+    const primeReady = (st) => {
+      for (let r = 0; r < 6; r++) {
+        for (let c = 0; c < 8; c++) {
+          const u = st.player[r][c];
+          if (u && u.state === "attack") u.turnsLeft = 0;
+        }
+      }
+      recalcDamage(st);
+    };
+
+    // 2. Twin Sun-Seals: breaking 1 regenerates both; breaking BOTH on same turn triggers instant VICTORY
+    const s2 = makeBattle({
+      scenario: { type: "twin_seals", seals: [{ r: 5, c: 1, hp: 12 }, { r: 5, c: 6, hp: 12 }] }
+    });
+    placeEnemyUnit(s2.enemy, 5, 1, "OBJ_SEAL", { hp: 12, atk: 0, isSeal: true });
+    placeEnemyUnit(s2.enemy, 5, 6, "OBJ_SEAL", { hp: 12, atk: 0, isSeal: true });
+    placePlayerUnit(s2.player, 0, 1, "R"); placePlayerUnit(s2.player, 1, 1, "R"); placePlayerUnit(s2.player, 2, 1, "R");
+    resolveBoard(s2, "move");
+    primeReady(s2);
+    resolveVolley(s2, { onlyReady: false });
+    assert.equal(s2.outcome, null, "Breaking only 1 seal must NOT win");
+    assert.equal(s2.enemy[5][1]?.hp, 12, "Broken lone seal must regenerate to full HP");
+    // Now break BOTH on same turn
+    placePlayerUnit(s2.player, 0, 1, "R"); placePlayerUnit(s2.player, 1, 1, "R"); placePlayerUnit(s2.player, 2, 1, "R");
+    placePlayerUnit(s2.player, 0, 6, "R"); placePlayerUnit(s2.player, 1, 6, "R"); placePlayerUnit(s2.player, 2, 6, "R");
+    resolveBoard(s2, "move");
+    primeReady(s2);
+    resolveVolley(s2, { onlyReady: false });
+    assert.equal(s2.outcome, "victory", "Breaking both Twin Sun-Seals on the same turn must win immediately");
+
+    // 3. Shattered Bridge: OBJ_PILLAR stays immovable, cannot be picked up/bridged, and blocks enemy volleys
+    const s3 = makeBattle({ scenario: { type: "shattered_bridge" } });
+    placePlayerUnit(s3.player, 0, 3, "OBJ_PILLAR", { state: "obstacle", isObstacle: true, hp: 999 });
+    placePlayerUnit(s3.player, 0, 2, "R");
+    placePlayerUnit(s3.player, 0, 4, "R");
+    placeEnemyUnit(s3.enemy, 5, 3, "E", { hp: 20, atk: 12, timer: 1 });
+    resolveBoard(s3, "move");
+    assert.equal(s3.player[0][3]?.typeId, "OBJ_PILLAR", "Obstacle must remain fixed at (0,3)");
+    assert.equal(getBackMostIdleUid(s3.player, 3), null, "Obstacle cannot be grabbed");
+    assert.deepEqual(findDropRow(s3.player, 3, 1, 1), { r: 1, c: 3 }, "Drops must stop behind front pillar");
+    endTurn(s3);
+    assert.equal(s3.player[0][3]?.typeId, "OBJ_PILLAR", "Impassable Ruined Pillar must survive enemy attacks");
+    assert.equal(s3.playerHp, 50, "Impassable Ruined Pillar must block enemy column damage to Hero");
+
+    // 4. Siege Holdout: spawns waves and wins after surviving surviveTurns
+    const s4 = makeBattle({
+      turn: 1,
+      enemyHp: 999,
+      scenario: { type: "siege_holdout", surviveTurns: 2, waves: [[{ typeId: "E", c: 2, hp: 12, atk: 6, timer: 2 }]] }
+    });
+    advanceScenarioEndOfTurn(s4, []);
+    assert.equal(s4.outcome, null);
+    assert.ok(countEnemies(s4.enemy) >= 1, "Wave 2 must spawn enemy raiders");
+    s4.turn = 2;
+    advanceScenarioEndOfTurn(s4, []);
+    assert.equal(s4.outcome, "victory", "Surviving final siege wave must award VICTORY");
+
+    // 5. Color-Locked Sanctum: matching color deals 2x DMG, mismatched color deals 0 DMG
+    const s5 = makeBattle({
+      scenario: { type: "color_sanctum", laneColors: ["R", "R", "B", "B", "B", "G", "G", "G"] }
+    });
+    placePlayerUnit(s5.player, 0, 0, "R"); placePlayerUnit(s5.player, 1, 0, "R"); placePlayerUnit(s5.player, 2, 0, "R"); // R in R conduit -> 2x DMG!
+    placePlayerUnit(s5.player, 0, 3, "R"); placePlayerUnit(s5.player, 1, 3, "R"); placePlayerUnit(s5.player, 2, 3, "R"); // R in B conduit -> 0 DMG!
+    placeEnemyUnit(s5.enemy, 5, 0, "E", { hp: 24 });
+    placeEnemyUnit(s5.enemy, 5, 3, "E", { hp: 10 });
+    resolveBoard(s5, "move");
+    primeReady(s5);
+    resolveVolley(s5, { onlyReady: false });
+    assert.equal(s5.enemy[5][0], null, "Matching color conduit deals 2x DMG (kills 24 HP enemy)");
+    assert.equal(s5.enemy[5][3]?.hp, 10, "Mismatched color conduit deals 0 DMG");
+
+    // 6. Iron Juggernaut: Armor deflects 0 DMG, Core hits Boss HP directly, and Core shifts every 2 turns
+    const s6 = makeBattle({
+      turn: 2,
+      enemyHp: 75,
+      scenario: { type: "weak_spot_boss", hullRow: 5, weakSpotCols: [2, 5], weakSpotIdx: 0 }
+    });
+    placeEnemyUnit(s6.enemy, 5, 1, "OBJ_ARMOR", { hp: 999, atk: 0, isInvulnerable: true });
+    placeEnemyUnit(s6.enemy, 5, 2, "OBJ_CORE", { hp: 999, atk: 0, isWeakSpot: true });
+    placePlayerUnit(s6.player, 0, 1, "R"); placePlayerUnit(s6.player, 1, 1, "R"); placePlayerUnit(s6.player, 2, 1, "R");
+    placePlayerUnit(s6.player, 0, 2, "R"); placePlayerUnit(s6.player, 1, 2, "R"); placePlayerUnit(s6.player, 2, 2, "R");
+    resolveBoard(s6, "move");
+    primeReady(s6);
+    resolveVolley(s6, { onlyReady: false });
+    assert.equal(s6.enemyHp, 60, "Col 1 Armor deflects 0 DMG; Col 2 Core routes Linked R (15 DMG) straight to Boss HP (75 -> 60)");
+    advanceScenarioEndOfTurn(s6, []);
+    assert.equal(s6.enemy[5][2]?.typeId, "OBJ_ARMOR", "Old Core must close back to Iron Shell");
+    assert.equal(s6.enemy[5][5]?.typeId, "OBJ_CORE", "Furnace Core must shift to Col 5");
+    assert.ok(getScenarioBanner(s6)?.title.includes("Col 6"));
   });
 });

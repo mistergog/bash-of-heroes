@@ -11,7 +11,7 @@ import {
   countEnemies, countOccupiedTiles, resolveVolley, endTurn, callReinforcements, canCallReinforcements,
   isFreeReinforceAvailable, getReinforceSummary, canCastHeroSpell, castHeroSpell,
   flipGridRows, createSkirmishGrid, createPvpMatch, endPvpTurn, flipPerspective,
-  isTrueIndirectTrait, isShieldbreakerTrait, BOSS_DEFS
+  isTrueIndirectTrait, isShieldbreakerTrait, BOSS_DEFS, getScenarioBanner
 } from "./engine.js";
 import {
   GAUNTLET_TOTAL_ROUNDS, createGauntletRun, buildGauntletRoundState,
@@ -690,8 +690,20 @@ function render(snapshot = state) {
   const activeSeat = snapshot.activePlayer === 2 ? 2 : 1;
   const oppSeat = activeSeat === 1 ? 2 : 1;
   const enemiesLeft = countEnemies(snapshot.enemy);
-  renderGrid($("enemy-grid"), snapshot.enemy, true, snapshot.mode);
-  renderGrid($("player-grid"), snapshot.player, false, snapshot.mode);
+  renderGrid($("enemy-grid"), snapshot.enemy, true, snapshot.mode, snapshot);
+  renderGrid($("player-grid"), snapshot.player, false, snapshot.mode, snapshot);
+
+  // Act VII Conditional Battle & Altered Map Objective Banner
+  const scBanner = getScenarioBanner(snapshot);
+  const scEl = $("scenario-banner");
+  if (scEl) {
+    scEl.classList.toggle("hidden", !scBanner);
+    if (scBanner) {
+      if ($("scenario-banner-icon")) $("scenario-banner-icon").textContent = scBanner.icon;
+      if ($("scenario-banner-title")) $("scenario-banner-title").textContent = scBanner.title;
+      if ($("scenario-banner-detail")) $("scenario-banner-detail").textContent = scBanner.detail;
+    }
+  }
   if ($("moves-display")) $("moves-display").textContent = snapshot.moves;
   if ($("enemies-display")) $("enemies-display").textContent = enemiesLeft;
 
@@ -1248,8 +1260,12 @@ function getUnitTooltip(u, isEnemy, levelMode = "puzzle") {
   return `${prefix}${def.name} (${def.baseDmg} DMG, ${def.charge}T charge)${traitStr}`;
 }
 
-function renderGrid(container, grid, isEnemy, levelMode = "puzzle") {
+function renderGrid(container, grid, isEnemy, levelMode = "puzzle", snapshotRef = state) {
   container.innerHTML = "";
+  const sc = snapshotRef?.scenario || null;
+  const nextCoreCol = (sc?.type === "weak_spot_boss" && Array.isArray(sc.weakSpotCols))
+    ? sc.weakSpotCols[((sc.weakSpotIdx || 0) + 1) % sc.weakSpotCols.length]
+    : -1;
 
   // Pre-compute Same-Turn Sync Link counts & 1x3 Core formation row spans
   const isBattle = levelMode === "battle";
@@ -1275,6 +1291,12 @@ function renderGrid(container, grid, isEnemy, levelMode = "puzzle") {
     for (let c = 0; c < COLS; c++) {
       const cell = document.createElement("div");
       cell.className = `cell ${(r + c) % 2 === 1 ? "alt" : ""}`;
+      if (sc?.type === "color_sanctum" && Array.isArray(sc.laneColors) && sc.laneColors[c]) {
+        cell.classList.add(`conduit-lane-${sc.laneColors[c]}`);
+      }
+      if (isEnemy && sc?.type === "weak_spot_boss" && r === (sc.hullRow ?? (ROWS - 1)) && c === nextCoreCol) {
+        cell.classList.add("weak-spot-next");
+      }
       cell.dataset.r = r;
       cell.dataset.c = c;
       cell.setAttribute("role", "gridcell");
@@ -1375,7 +1397,34 @@ function renderGrid(container, grid, isEnemy, levelMode = "puzzle") {
           div.appendChild(pip);
         }
 
-        if (isEnemy && !isAiUnit) {
+        if (u.typeId === "OBJ_CART") {
+          div.classList.add("is-objective-cart");
+          const b = document.createElement("span");
+          b.className = "badge badge-obj-cart";
+          const dir = (sc?.patrolDir ?? 1) > 0 ? "→" : "←";
+          b.textContent = `SAFE ${dir}`;
+          div.appendChild(b);
+        } else if (u.typeId === "OBJ_SEAL") {
+          div.classList.add("is-objective-seal");
+          const b = document.createElement("span");
+          b.className = "badge badge-obj-seal";
+          b.textContent = `☀️${u.hp}`;
+          div.appendChild(b);
+        } else if (u.typeId === "OBJ_PILLAR" || u.state === "obstacle") {
+          div.classList.add("is-objective-pillar");
+        } else if (u.typeId === "OBJ_ARMOR") {
+          div.classList.add("is-objective-armor");
+          const b = document.createElement("span");
+          b.className = "badge badge-obj-armor";
+          b.textContent = "🛡️∞";
+          div.appendChild(b);
+        } else if (u.typeId === "OBJ_CORE") {
+          div.classList.add("is-objective-core");
+          const b = document.createElement("span");
+          b.className = "badge badge-obj-core";
+          b.textContent = "🔥WEAK";
+          div.appendChild(b);
+        } else if (isEnemy && !isAiUnit) {
           const b = document.createElement("span");
           b.className = "badge";
           b.textContent = u.hp;
@@ -2525,6 +2574,15 @@ async function playSteps(steps, preSnapshot, kind = "board") {
       triggerClassPulse($("player-move-diamond"), "anim-move-bonus", 420);
       const bm = step.bonusMoves || 1;
       spawnCallout($("player-grid"), 0, 3, `CHAIN +${bm} MOVE${bm > 1 ? "S" : ""}!`, "gold");
+    } else if (step.type === "scenario_event") {
+      sfx.playBonus?.();
+      const eGrid = $("enemy-grid");
+      if (step.highlightCells?.length) {
+        step.highlightCells.forEach((pos) => {
+          spawnImpactSparks(getStageCellCenter(eGrid, pos.r, pos.c), ["#fbbf24", "#60a5fa"], 14, buildCombatVfxCtx());
+          spawnCallout(eGrid, pos.r, pos.c, step.callout || "EVENT!", "gold");
+        });
+      }
     } else if (step.type === "boss_trigger") {
       sfx.playSpellCast?.();
       const eGrid = $("enemy-grid");

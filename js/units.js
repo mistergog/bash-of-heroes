@@ -494,6 +494,52 @@ export const UNIT_TYPES = freezeRegistry({
     id: "EC", color: "E", tier: "enemy_champion", w: 2, h: 2,
     name: "Enemy Champion", defaultHp: 60, defaultAtk: 16, defaultTimer: 4,
     svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6l4 4 5-6 5 6 4-4-2 9c-1 3.5-3.5 5.5-7 6.5-3.5-1-6-3-7-6.5L3 6z"/><path d="M8.5 13h2M13.5 13h2"/><path d="M9 17l1.5-1 1.5 1 1.5-1 1.5 1"/></svg>`
+  },
+
+  // ==========================================================================
+  // Conditional Battle Objectives & Altered Map Obstacles (Act VII)
+  // ==========================================================================
+  OBJ_CART: {
+    id: "OBJ_CART", faction: "objective", color: "E", tier: "objective", w: 1, h: 1,
+    name: "Prisoner Cart", defaultHp: 1, defaultAtk: 0, isHostage: true,
+    traitLabel: "Do Not Hit!",
+    traitDesc: "Friendly hostage wagon patrolling Row 1. Hitting it with ANY attack, splash, or spell causes instant DEFEAT!",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="6" width="18" height="10" rx="1"/><path d="M7 6v10M12 6v10M17 6v10"/><circle cx="7" cy="19" r="2"/><circle cx="17" cy="19" r="2"/></svg>`
+  },
+  OBJ_SEAL: {
+    id: "OBJ_SEAL", faction: "objective", color: "E", tier: "objective", w: 1, h: 1,
+    name: "Twin Sun-Seal", defaultHp: 14, defaultAtk: 0, isSeal: true,
+    traitLabel: "Synchronized Lock",
+    traitDesc: "Must be shattered on the EXACT same turn as its twin! If only one breaks, both regenerate to full HP.",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>`
+  },
+  OBJ_PILLAR: {
+    id: "OBJ_PILLAR", faction: "objective", color: "E", tier: "objective", w: 1, h: 1,
+    name: "Ruined Pillar", defaultHp: 999, defaultAtk: 0, isObstacle: true,
+    traitLabel: "Impassable Terrain",
+    traitDesc: "Fractured stone monolith. Units cannot enter, drop onto, or form walls/attacks across this tile.",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 20V8l4-4 4 2 4 4v10H6z"/><path d="M10 4v16M14 6v14"/></svg>`
+  },
+  OBJ_GATE: {
+    id: "OBJ_GATE", faction: "objective", color: "E", tier: "objective", w: 1, h: 1,
+    name: "Citadel Gate", defaultHp: 30, defaultAtk: 0, isObstacle: false,
+    traitLabel: "Hold the Line",
+    traitDesc: "Fortified bastion gate. Survive every incoming siege wave!",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20V6h4v3h8V6h4v14H4z"/><path d="M9 20v-6a3 3 0 0 1 6 0v6"/></svg>`
+  },
+  OBJ_ARMOR: {
+    id: "OBJ_ARMOR", faction: "objective", color: "E", tier: "objective", w: 1, h: 1,
+    name: "Juggernaut Shell", defaultHp: 999, defaultAtk: 0, isInvulnerable: true,
+    traitLabel: "Invulnerable Hull",
+    traitDesc: "Impenetrable iron plate: deflects all attacks for 0 DMG. Aim for the glowing Furnace Core instead!",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l8 4v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V7l8-4z"/></svg>`
+  },
+  OBJ_CORE: {
+    id: "OBJ_CORE", faction: "objective", color: "E", tier: "objective", w: 1, h: 1,
+    name: "Furnace Core", defaultHp: 999, defaultAtk: 0, isWeakSpot: true,
+    traitLabel: "Shifting Weak-Spot",
+    traitDesc: "Vulnerable molten core! All damage struck here goes directly to the Juggernaut's Boss HP. Shifts lanes every 2 turns!",
+    svg: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="7"/><path d="M12 7c2 2 3 4 3 6a3 3 0 0 1-6 0c0-2 1-4 3-6z"/></svg>`
   }
 });
 

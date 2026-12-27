@@ -15,6 +15,15 @@ export const SPELL_ICON_FILES = {
 
 export const HUD_PACK_STYLES = new Set(["wood", "tactical", "storybook", "pixel", "chiaroscuro"]);
 
+export const OBJECTIVE_HUD_ART = {
+  OBJ_CART: "assets/art/hud/obj_cart.webp",
+  OBJ_SEAL: "assets/art/hud/obj_seal.webp",
+  OBJ_PILLAR: "assets/art/hud/obj_pillar.webp",
+  OBJ_GATE: "assets/art/hud/obj_gate.webp",
+  OBJ_ARMOR: "assets/art/hud/obj_juggernaut_armor.webp",
+  OBJ_CORE: "assets/art/hud/obj_juggernaut_core.webp"
+};
+
 export const ART_FILES = {
   R: "core_r.webp",
   B: "core_b.webp",
@@ -101,6 +110,9 @@ export function wallTierLabel(tier) {
 }
 
 export function getArtSrc(style, unit, isEnemy = false, stateRef = null) {
+  if (unit?.typeId && hasOwn(OBJECTIVE_HUD_ART, unit.typeId)) {
+    return OBJECTIVE_HUD_ART[unit.typeId];
+  }
   if (style === "classic") return null;
   let key;
   if (isEnemy && !unit.state && (unit.isWall || unit.typeId === "EW")) key = "EW";

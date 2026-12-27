@@ -174,6 +174,7 @@ export function normalizeState(raw) {
   s.enemyReviveUsed = Boolean(s.enemyReviveUsed);
   s.bossId = (typeof s.bossId === "string" && hasOwn(BOSS_DEFS, s.bossId)) ? s.bossId : null;
   s.bossPhase = safeNum(s.bossPhase, 1, 1, 5);
+  s.scenario = (s.scenario && typeof s.scenario === "object") ? cloneState(s.scenario) : null;
   s.pvpEnabled = s.mode === "battle" && Boolean(s.pvpEnabled);
   s.aiEnabled = !s.pvpEnabled && Boolean(s.aiEnabled);
   s.lockedLoadout = Boolean(s.lockedLoadout);
@@ -756,6 +757,17 @@ function applyEnemyDamage(enemyGrid, r, c, dmg, { battleMode = false, goldenRoot
   const target = getEnemyUnitAnchor(enemyGrid, r, c);
   if (!target) return { dealt: 0, killed: false, target: null, shatteredIdle: false, regrew: false };
 
+  // Special Conditional Battle Objectives & Obstacles (Act VII)
+  if (target.typeId === "OBJ_CART" || target.isHostage) {
+    return { dealt: 1, killed: false, target, shatteredIdle: false, regrew: false, hitHostage: true };
+  }
+  if (target.typeId === "OBJ_ARMOR" || target.typeId === "OBJ_PILLAR" || target.isInvulnerable || target.isObstacle) {
+    return { dealt: dmg, killed: false, target, shatteredIdle: false, regrew: false, deflected: true };
+  }
+  if (target.typeId === "OBJ_CORE" || target.isWeakSpot) {
+    return { dealt: dmg, killed: false, target, shatteredIdle: false, regrew: false, weakSpotDmg: dmg };
+  }
+
   // Skirmish AI Attack Formation: uses current ramped `dmg` as its HP pool
   if (target.state === "attack") {
     const fid = target.formationId;
@@ -894,17 +906,28 @@ function getAllUnits(grid) {
  */
 export function compactPlayerGrid(grid) {
   const priority = { wall: 0, attack: 1, idle: 2 };
-  const units = getAllUnits(grid).sort((a, b) => {
-    const pDiff = (priority[a.cell.state] ?? 2) - (priority[b.cell.state] ?? 2);
-    if (pDiff !== 0) return pDiff;
-    if (a.r !== b.r) return a.r - b.r;
-    return a.c - b.c;
-  });
+  const allUnits = getAllUnits(grid);
+  const obstacles = allUnits.filter(({ cell }) => cell.state === "obstacle" || cell.typeId === "OBJ_PILLAR");
+  const units = allUnits
+    .filter(({ cell }) => cell.state !== "obstacle" && cell.typeId !== "OBJ_PILLAR")
+    .sort((a, b) => {
+      const pDiff = (priority[a.cell.state] ?? 2) - (priority[b.cell.state] ?? 2);
+      if (pDiff !== 0) return pDiff;
+      if (a.r !== b.r) return a.r - b.r;
+      return a.c - b.c;
+    });
 
-  // Clear grid and slide each unit forward from the rear, stopping behind any
-  // already-placed unit in its column span (never teleporting past a 2x2 Champion).
+  // Clear grid, anchor immovable terrain obstacles first, then slide movable units forward
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) grid[r][c] = null;
+  }
+  for (const { r, c, cell } of obstacles) {
+    placePlayerUnit(grid, r, c, cell.typeId, {
+      uid: cell.uid,
+      state: "obstacle",
+      isObstacle: true,
+      hp: cell.hp ?? 999
+    });
   }
 
   const canFitAt = (r0, c0, w, h) => {
@@ -917,18 +940,41 @@ export function compactPlayerGrid(grid) {
     return true;
   };
 
-  for (const { c, cell } of units) {
-    let lastBlockingR = -1;
-    for (let dc = 0; dc < cell.w; dc++) {
-      for (let r = ROWS - 1; r >= 0; r--) {
-        if (grid[r][c + dc]) {
-          if (r > lastBlockingR) lastBlockingR = r;
+  for (const { r: origR, c, cell } of units) {
+    let targetR;
+    let targetC = c;
+    if (obstacles.length > 0) {
+      // Slide upward from origR (or frontmost open slot before any obstacle behind origR)
+      let highestObsAbove = -1;
+      for (let dc = 0; dc < cell.w; dc++) {
+        for (let rr = Math.min(origR, ROWS - 1); rr >= 0; rr--) {
+          const cur = grid[rr][c + dc];
+          if (cur && (cur.state === "obstacle" || cur.typeId === "OBJ_PILLAR")) {
+            if (rr > highestObsAbove) highestObsAbove = rr;
+            break;
+          }
+        }
+      }
+      targetR = -1;
+      for (let tryR = highestObsAbove + 1; tryR <= ROWS - cell.h; tryR++) {
+        if (canFitAt(tryR, c, cell.w, cell.h)) {
+          targetR = tryR;
           break;
         }
       }
+      if (targetR === -1) targetR = ROWS; // trigger overflow safety below
+    } else {
+      let lastBlockingR = -1;
+      for (let dc = 0; dc < cell.w; dc++) {
+        for (let r = ROWS - 1; r >= 0; r--) {
+          if (grid[r][c + dc]) {
+            if (r > lastBlockingR) lastBlockingR = r;
+            break;
+          }
+        }
+      }
+      targetR = lastBlockingR + 1;
     }
-    let targetR = lastBlockingR + 1;
-    let targetC = c;
     // Overflow safety: if a shifted 2x2 Champion pushed trailing units past ROWS,
     // place into the frontmost open slot in the same column (or nearest open column)
     // rather than silently deleting units from the board.
@@ -1551,15 +1597,35 @@ export function resolveBoard(state, actionType, { captureSnapshots = true, dismi
     const impactCells = [];
     const hitKeys = new Set();
     const enemyRoots = isSymmetricDuel(state) && state.enemyArtifact === "golden_roots";
+    let voodooHitHostage = false;
     for (let er = ROWS - 1; er >= 0 && rem > 0; er--) {
       const target = state.enemy[er][dismissCol];
       if (!target) continue;
       const key = target.state === "attack" ? `fid_${target.formationId}` : target.uid;
       if (key && hitKeys.has(key)) continue;
       if (key) hitKeys.add(key);
-      const { dealt } = applyEnemyDamage(state.enemy, er, dismissCol, rem, { battleMode: true, goldenRoots: enemyRoots });
-      rem -= dealt;
+      const res = applyEnemyDamage(state.enemy, er, dismissCol, rem, { battleMode: true, goldenRoots: enemyRoots });
+      if (res.hitHostage) { voodooHitHostage = true; rem = 0; impactCells.push({ r: er, c: dismissCol }); break; }
+      if (res.deflected) { rem = 0; impactCells.push({ r: er, c: dismissCol }); break; }
+      if (res.weakSpotDmg > 0) {
+        const hRes = applyHeroDamage(state, "enemy", res.weakSpotDmg);
+        heroDmg += hRes.hpLost;
+        vNotes.push(...hRes.notes);
+        rem = 0;
+        impactCells.push({ r: er, c: dismissCol });
+        break;
+      }
+      rem -= res.dealt;
       impactCells.push({ r: er, c: dismissCol });
+    }
+    if (voodooHitHostage) {
+      state.outcome = "defeat";
+      steps.push({
+        type: "defeat",
+        snapshot: captureSnapshots ? cloneState(state) : null,
+        text: "DEFEAT! Voodoo Doll struck the Prisoner Cart!"
+      });
+      return steps;
     }
     let heroDmg = 0;
     const vNotes = [];
@@ -1713,12 +1779,14 @@ export function resolvePlayerDrop(grid, info, clickedCol) {
   return null;
 }
 
+const NON_ENEMY_OBJECTIVES = new Set(["OBJ_CART", "OBJ_PILLAR", "OBJ_GATE", "OBJ_ARMOR", "OBJ_CORE"]);
+
 export function countEnemies(enemyGrid) {
   let count = 0;
   for (let r = 0; r < ROWS; r++) {
     for (let c = 0; c < COLS; c++) {
       const e = enemyGrid[r][c];
-      if (e && !e.isWall && e.state !== "wall" && e.isAnchor !== false) count++;
+      if (e && !e.isWall && e.state !== "wall" && e.isAnchor !== false && !NON_ENEMY_OBJECTIVES.has(e.typeId)) count++;
     }
   }
   return count;
@@ -1876,6 +1944,7 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
 
       let firebreathRow = -1;
       let splashDmgDealt = 0;
+      let hostageHitThisVolley = false;
       if (trait === "firebreath" || trait === "earthshaker" || trait === "starfall" || trait === "venom_coil" || trait === "solar_flare") {
         const splashAmt = (trait === "earthshaker" || trait === "solar_flare") ? 5 : 4;
         const frontRow = findFrontmostOccupiedEnemyRow(state.enemy);
@@ -1889,7 +1958,9 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
             if (target.uid && splashedUids.has(target.uid)) continue;
             if (target.uid) splashedUids.add(target.uid);
             const sRes = applyEnemyDamage(state.enemy, frontRow, ec, splashAmt, { battleMode: state.mode === "battle" });
-            splashDmgDealt += sRes.dealt || 0;
+            if (sRes.hitHostage) hostageHitThisVolley = true;
+            if (sRes.weakSpotDmg > 0) applyHeroDamage(state, "enemy", sRes.weakSpotDmg);
+            splashDmgDealt += sRes.deflected ? 0 : (sRes.dealt || 0);
             hitCount++;
           }
           const spLabel = trait === "solar_flare" ? "Solar Flare" : (trait === "venom_coil" ? "Venom Coil" : (trait === "starfall" ? "Starfall" : (trait === "earthshaker" ? "Earthshaker" : "Firebreath")));
@@ -1905,7 +1976,9 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
           for (let er = ROWS - 1; er >= 0; er--) {
             if (!state.enemy[er][adjCol]) continue;
             const sRes = applyEnemyDamage(state.enemy, er, adjCol, adjSplash, { battleMode: state.mode === "battle" });
-            splashDmgDealt += sRes.dealt || 0;
+            if (sRes.hitHostage) hostageHitThisVolley = true;
+            if (sRes.weakSpotDmg > 0) applyHeroDamage(state, "enemy", sRes.weakSpotDmg);
+            splashDmgDealt += sRes.deflected ? 0 : (sRes.dealt || 0);
             hfHits++;
             break;
           }
@@ -1934,9 +2007,20 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
       let enemyWallsBroken = 0;
 
       lanes.forEach((lane, idx) => {
+        if (hostageHitThisVolley) return;
         let remainingDmg = lanes.length === 2
           ? (idx === 0 ? Math.ceil(u.dmg / 2) : Math.floor(u.dmg / 2))
           : u.dmg;
+        if (state.scenario?.type === "color_sanctum" && Array.isArray(state.scenario.laneColors)) {
+          const reqColor = state.scenario.laneColors[lane];
+          if (reqColor === u.color) {
+            remainingDmg = remainingDmg * 2;
+            traitNotes.push(`Col ${lane + 1} Conduit 2×!`);
+          } else if (reqColor) {
+            remainingDmg = 0;
+            traitNotes.push(`Col ${lane + 1} Conduit Blocked (0 DMG)`);
+          }
+        }
         if (isSymmetricDuel(state) && isColumnProtectedBySanctuary(state.enemy, lane)) {
           remainingDmg = Math.max(1, Math.round(remainingDmg * 0.65));
           traitNotes.push("Enemy Sanctuary -35%");
@@ -2023,7 +2107,27 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
             continue;
           }
 
-          const { dealt, killed, shatteredIdle, regrew } = applyEnemyDamage(state.enemy, er, lane, remainingDmg, { battleMode: state.mode === "battle", goldenRoots: enemyRoots });
+          const dmgRes = applyEnemyDamage(state.enemy, er, lane, remainingDmg, { battleMode: state.mode === "battle", goldenRoots: enemyRoots });
+          const { dealt, killed, shatteredIdle, regrew, hitHostage, deflected, weakSpotDmg } = dmgRes;
+          if (hitHostage) {
+            hostageHitThisVolley = true;
+            remainingDmg = 0;
+            break;
+          }
+          if (deflected) {
+            traitNotes.push("CLANG! Invulnerable");
+            remainingDmg = 0;
+            break;
+          }
+          if (weakSpotDmg > 0) {
+            const hRes = applyHeroDamage(state, "enemy", weakSpotDmg);
+            totalHeroDmg += hRes.hpLost;
+            totalDmgDealt += weakSpotDmg;
+            traitNotes.push(`🔥 Furnace Core -${weakSpotDmg} HP!`);
+            if (hRes.notes.length) traitNotes.push(...hRes.notes);
+            remainingDmg = 0;
+            break;
+          }
           totalDmgDealt += dealt;
           if (targetIsWall) {
             wallDmgDealt += dealt;
@@ -2176,8 +2280,19 @@ export function resolveVolley(state, { onlyReady = false } = {}) {
         snapshot: cloneState(state),
         text: `${laneText}${heroNote}!${extraNote}`
       });
+      if (hostageHitThisVolley) {
+        state.outcome = "defeat";
+        if (state.scenario) state.scenario.hostageHit = true;
+        steps.push({
+          type: "defeat",
+          snapshot: cloneState(state),
+          text: "DEFEAT! Your attack struck the Prisoner Cart!"
+        });
+        return steps;
+      }
     }
   }
+  resolveTwinSealsCheck(state, steps);
   return steps;
 }
 
@@ -2323,6 +2438,12 @@ function applyEnemyColumnAttack(state, col, atk, attackerPos = null, opts = {}) 
         }
       }
       continue;
+    }
+
+    if (target.state === "obstacle" || target.typeId === "OBJ_PILLAR") {
+      impactCells.push({ r: pr, c: col });
+      rem = 0;
+      break;
     }
 
     // Idle player unit: ALWAYS dies when struck, while absorbing up to its full HP pool
@@ -2878,6 +2999,7 @@ export function endTurn(state, { runAiTurn = null } = {}) {
   // Fire ready formations (turnsLeft === 0)
   const volleySteps = resolveVolley(state, { onlyReady: true });
   steps.push(...volleySteps);
+  if (state.outcome) return steps;
 
   // Compact & cascade fired player formations BEFORE Enemy Phase so newly formed walls shield the frontline
   if (volleySteps.length > 0) {
@@ -2886,8 +3008,10 @@ export function endTurn(state, { runAiTurn = null } = {}) {
     if (isSymmetricDuel(state)) resolveEnemyCascade(state);
   }
 
-  // Check Victory right after player volleys (in Skirmish AI / PvP mode, win by defeating Enemy Hero!)
-  const enemyBoardCleared = !isSymmetricDuel(state) && countEnemies(state.enemy) === 0;
+  // Check Victory right after player volleys (in Skirmish AI / PvP / Siege Holdout / Weak-Spot Boss, obey scenario win rule!)
+  const scType = state.scenario?.type;
+  const allowBoardClearWin = !isSymmetricDuel(state) && scType !== "siege_holdout" && scType !== "weak_spot_boss" && scType !== "twin_seals";
+  const enemyBoardCleared = allowBoardClearWin && countEnemies(state.enemy) === 0;
   if ((state.enemyHp ?? 50) <= 0 || enemyBoardCleared) {
     state.outcome = "victory";
     steps.push({
@@ -2997,7 +3121,9 @@ export function endTurn(state, { runAiTurn = null } = {}) {
         });
         return steps;
       }
-      if ((state.enemyHp ?? 50) <= 0 || countEnemies(state.enemy) === 0) {
+      const scTypeStatic = state.scenario?.type;
+      const allowBoardClearStatic = scTypeStatic !== "siege_holdout" && scTypeStatic !== "weak_spot_boss" && scTypeStatic !== "twin_seals";
+      if ((state.enemyHp ?? 50) <= 0 || (allowBoardClearStatic && countEnemies(state.enemy) === 0)) {
         state.outcome = "victory";
         steps.push({
           type: "victory",
@@ -3009,9 +3135,13 @@ export function endTurn(state, { runAiTurn = null } = {}) {
     }
   }
 
-  // 2.9 Bespoke Boss Encounter Passives (Act VI: Stages 57-60)
+  // 2.9 Bespoke Boss Encounter Passives (Act VI) & Conditional Scenario Events (Act VII)
   if (state.bossId && !state.outcome) {
     triggerBossTurnPassive(state, steps);
+  }
+  if (state.scenario && !state.outcome) {
+    advanceScenarioEndOfTurn(state, steps);
+    if (state.outcome) return steps;
   }
 
   // 3. Compact gaps, cascade any newly aligned formations/walls/fusions, apply Commander Cairn Regrowth, advance turn
@@ -3450,6 +3580,8 @@ export function castHeroSpell(state, targetCol = null) {
 
   if (spellId === "smite") {
     let rem = 15;
+    let smiteHitHostage = false;
+    let smiteWeakSpotDmg = 0;
     const impactCells = [];
     const hitKeys = new Set();
     for (let er = ROWS - 1; er >= 0 && rem > 0; er--) {
@@ -3458,10 +3590,23 @@ export function castHeroSpell(state, targetCol = null) {
       const key = target.state === "attack" ? `fid_${target.formationId}` : target.uid;
       if (key && hitKeys.has(key)) continue;
       if (key) hitKeys.add(key);
-      const { dealt } = applyEnemyDamage(state.enemy, er, targetCol, rem, { battleMode: true });
-      rem -= dealt;
+      const res = applyEnemyDamage(state.enemy, er, targetCol, rem, { battleMode: true });
+      if (res.hitHostage) { smiteHitHostage = true; rem = 0; impactCells.push({ r: er, c: targetCol }); break; }
+      if (res.deflected) { rem = 0; impactCells.push({ r: er, c: targetCol }); break; }
+      if (res.weakSpotDmg > 0) { smiteWeakSpotDmg += res.weakSpotDmg; rem = 0; impactCells.push({ r: er, c: targetCol }); break; }
+      rem -= res.dealt;
       impactCells.push({ r: er, c: targetCol });
     }
+    if (smiteHitHostage) {
+      state.outcome = "defeat";
+      steps.push({
+        type: "defeat",
+        snapshot: cloneState(state),
+        text: "DEFEAT! Solar Smite struck the Prisoner Cart!"
+      });
+      return steps;
+    }
+    if (smiteWeakSpotDmg > 0) rem = smiteWeakSpotDmg;
     let heroDmg = 0;
     const smiteNotes = [];
     if (rem > 0) {
@@ -3482,6 +3627,7 @@ export function castHeroSpell(state, targetCol = null) {
       snapshot: cloneState(state),
       text: `⚡ Solar Smite strikes Col ${targetCol + 1} for 15 DMG${heroNote}!${extraNote}`
     });
+    resolveTwinSealsCheck(state, steps);
   } else if (spellId === "shatter") {
     const shatteredCells = [];
     const behindCoords = [];
@@ -3501,13 +3647,16 @@ export function castHeroSpell(state, targetCol = null) {
     const siphonNote = siphon.mpGained > 0 ? ` [AI ${siphon.label} +${siphon.mpGained} MP]` : "";
     const impactCells = [];
     const hitUids = new Set();
+    let shatterHostageHit = false;
     for (const pos of behindCoords) {
       const target = getEnemyUnitAnchor(state.enemy, pos.r, pos.c);
       if (!target || target.isWall || target.state === "wall") continue;
       const key = target.state === "attack" ? `fid_${target.formationId}` : (target.uid || `${pos.r}_${pos.c}`);
       if (hitUids.has(key)) continue;
       hitUids.add(key);
-      applyEnemyDamage(state.enemy, pos.r, pos.c, 4, { battleMode: true });
+      const sRes = applyEnemyDamage(state.enemy, pos.r, pos.c, 4, { battleMode: true });
+      if (sRes.hitHostage) shatterHostageHit = true;
+      if (sRes.weakSpotDmg > 0) applyHeroDamage(state, "enemy", sRes.weakSpotDmg);
       impactCells.push({ r: pos.r, c: pos.c });
     }
     syncAiEnemyGrid();
@@ -3521,6 +3670,17 @@ export function castHeroSpell(state, targetCol = null) {
         ? `⚡ Wallbreaker shatters ${shatteredCells.length} wall${shatteredCells.length === 1 ? "" : "s"}${impactCells.length ? ` and blasts ${impactCells.length} unit${impactCells.length === 1 ? "" : "s"} behind for 4 DMG` : ""}!${siphonNote}`
         : "⚡ Wallbreaker shakes the enemy line (no enemy walls stood)."
     });
+    if (shatterHostageHit) {
+      state.outcome = "defeat";
+      if (state.scenario) state.scenario.hostageHit = true;
+      steps.push({
+        type: "defeat",
+        snapshot: cloneState(state),
+        text: "DEFEAT! Wallbreaker debris struck the Prisoner Cart!"
+      });
+      return steps;
+    }
+    resolveTwinSealsCheck(state, steps);
   } else if (spellId === "chrono") {
     const delayedCells = [];
     const delayedKeys = new Set();
@@ -3606,7 +3766,9 @@ export function castHeroSpell(state, targetCol = null) {
     });
   }
 
-  if ((state.enemyHp ?? 50) <= 0 || (!isSymmetricDuel(state) && countEnemies(state.enemy) === 0)) {
+  const scTypeSpell = state.scenario?.type;
+  const allowBoardClearSpell = scTypeSpell !== "siege_holdout" && scTypeSpell !== "weak_spot_boss" && scTypeSpell !== "twin_seals";
+  if (!state.outcome && ((state.enemyHp ?? 50) <= 0 || (allowBoardClearSpell && !isSymmetricDuel(state) && countEnemies(state.enemy) === 0))) {
     state.outcome = "victory";
     steps.push({
       type: "victory",
@@ -4285,3 +4447,259 @@ export function triggerBossTurnPassive(state, steps = []) {
 }
 
 
+
+/**
+ * Checks Twin Sun-Seals win/regeneration rule after Player volleys or Hero Spells.
+ * If all seals are broken on the same turn -> instant Victory; if only partially damaged/broken -> regenerate all seals!
+ */
+export function resolveTwinSealsCheck(state, steps = []) {
+  if (!state || state.outcome || state.scenario?.type !== "twin_seals") return false;
+  const sealSpecs = Array.isArray(state.scenario.seals) ? state.scenario.seals : [];
+  if (!sealSpecs.length) return false;
+
+  let intact = 0;
+  let damagedOrBroken = false;
+  for (const sp of sealSpecs) {
+    const cell = state.enemy?.[sp.r]?.[sp.c];
+    if (cell && cell.typeId === "OBJ_SEAL") {
+      intact++;
+      if ((cell.hp ?? sp.hp) < sp.hp) damagedOrBroken = true;
+    } else {
+      damagedOrBroken = true;
+    }
+  }
+
+  if (intact === 0) {
+    state.outcome = "victory";
+    steps.push({
+      type: "victory",
+      snapshot: cloneState(state),
+      text: "VICTORY! Both Twin Sun-Seals shattered in unison!"
+    });
+    return true;
+  }
+
+  if (damagedOrBroken) {
+    const restoredCells = [];
+    for (const sp of sealSpecs) {
+      const existing = state.enemy[sp.r][sp.c];
+      if (existing?.uid) removeUnitByUid(state.enemy, existing.uid);
+      else state.enemy[sp.r][sp.c] = null;
+      placeEnemyUnit(state.enemy, sp.r, sp.c, "OBJ_SEAL", { hp: sp.hp, atk: 0, isSeal: true });
+      restoredCells.push({ r: sp.r, c: sp.c });
+    }
+    steps.push({
+      type: "scenario_event",
+      scenarioType: "twin_seals",
+      highlightCells: restoredCells,
+      callout: "REGEN!",
+      snapshot: cloneState(state),
+      text: `✨ Both Sun-Seals must shatter on the SAME turn! Both Seals regenerate to ${sealSpecs[0].hp} HP.`
+    });
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Advances Act VII Conditional Battle mechanics at the end of each Battle turn:
+ * - escort_avoid: patrols the Prisoner Cart 1 column left/right along its track
+ * - siege_holdout: awards victory after surviving N turns, or spawns the next Siege Wave
+ * - weak_spot_boss: rotates the Iron Juggernaut's molten Furnace Core every 2 turns
+ */
+export function advanceScenarioEndOfTurn(state, steps = []) {
+  if (!state || state.outcome || !state.scenario) return false;
+  const sc = state.scenario;
+  const turn = state.turn || 1;
+
+  if (sc.type === "escort_avoid") {
+    const row = sc.patrolRow ?? (ROWS - 1);
+    const minC = sc.patrolMin ?? 1;
+    const maxC = sc.patrolMax ?? 6;
+    let curC = -1;
+    for (let c = 0; c < COLS; c++) {
+      if (state.enemy[row]?.[c]?.typeId === "OBJ_CART") { curC = c; break; }
+    }
+    if (curC === -1) curC = sc.patrolCol ?? minC;
+    let dir = sc.patrolDir === -1 ? -1 : 1;
+    let nextC = curC + dir;
+    if (nextC > maxC) { dir = -1; nextC = Math.max(minC, curC - 1); }
+    else if (nextC < minC) { dir = 1; nextC = Math.min(maxC, curC + 1); }
+
+    // Move cart cleanly if target cell is open (otherwise bounce)
+    if (state.enemy[row][nextC] && nextC !== curC) {
+      dir = -dir;
+      const altC = curC + dir;
+      if (altC >= minC && altC <= maxC && !state.enemy[row][altC]) nextC = altC;
+      else nextC = curC;
+    }
+    if (nextC !== curC) {
+      const cart = state.enemy[row][curC];
+      state.enemy[row][curC] = null;
+      if (cart) {
+        state.enemy[row][nextC] = cart;
+      } else {
+        placeEnemyUnit(state.enemy, row, nextC, "OBJ_CART", { hp: 1, atk: 0, isHostage: true });
+      }
+    }
+    // Flip direction preemptively if at boundary so UI arrow shows next turn's actual direction
+    let displayDir = dir;
+    if (nextC >= maxC) displayDir = -1;
+    else if (nextC <= minC) displayDir = 1;
+    sc.patrolCol = nextC;
+    sc.patrolDir = displayDir;
+
+    steps.push({
+      type: "scenario_event",
+      scenarioType: "escort_avoid",
+      highlightCells: [{ r: row, c: nextC }],
+      callout: displayDir > 0 ? "CART →" : "← CART",
+      snapshot: cloneState(state),
+      text: `🛒 Prisoner Cart rolls to Col ${nextC + 1} (heading ${displayDir > 0 ? "→ Right" : "← Left"}) — DO NOT HIT IT!`
+    });
+    return true;
+  }
+
+  if (sc.type === "siege_holdout") {
+    const goal = sc.surviveTurns || 6;
+    if (turn >= goal) {
+      state.outcome = "victory";
+      steps.push({
+        type: "victory",
+        snapshot: cloneState(state),
+        text: `VICTORY! Your garrison held the Citadel through all ${goal} siege waves!`
+      });
+      return true;
+    }
+    const waveIdx = turn - 1;
+    const wave = Array.isArray(sc.waves) ? sc.waves[waveIdx] : null;
+    if (Array.isArray(wave) && wave.length) {
+      const spawned = [];
+      for (const spec of wave) {
+        const def = UNIT_TYPES[spec.typeId || "E"] || UNIT_TYPES.E;
+        const colsToTry = [spec.c, (spec.c + 1) % COLS, (spec.c + 7) % COLS, 0, 1, 2, 3, 4, 5, 6, 7];
+        let placed = false;
+        for (const tryC of colsToTry) {
+          if (tryC < 0 || tryC + def.w > COLS) continue;
+          for (let tryR = 0; tryR <= ROWS - def.h; tryR++) {
+            if (placeEnemyUnit(state.enemy, tryR, tryC, def.id, spec)) {
+              spawned.push({ r: tryR, c: tryC });
+              placed = true;
+              break;
+            }
+          }
+          if (placed) break;
+        }
+      }
+      if (spawned.length > 0) {
+        steps.push({
+          type: "scenario_event",
+          scenarioType: "siege_holdout",
+          highlightCells: spawned,
+          callout: `WAVE ${turn + 1}!`,
+          snapshot: cloneState(state),
+          text: `⚔️ Siege Wave ${turn + 1}/${goal} breaches the outer ridge (+${spawned.length} enem${spawned.length === 1 ? "y" : "ies"})!`
+        });
+        return true;
+      }
+    }
+    return false;
+  }
+
+  if (sc.type === "weak_spot_boss") {
+    if (turn % 2 !== 0) return false;
+    const cols = Array.isArray(sc.weakSpotCols) && sc.weakSpotCols.length ? sc.weakSpotCols : [2, 5, 1, 4, 6, 3];
+    const row = sc.hullRow ?? (ROWS - 1);
+    const oldIdx = sc.weakSpotIdx || 0;
+    const oldCol = cols[oldIdx % cols.length];
+    const nextIdx = (oldIdx + 1) % cols.length;
+    const nextCol = cols[nextIdx];
+    sc.weakSpotIdx = nextIdx;
+
+    if (state.enemy[row]?.[oldCol]?.typeId === "OBJ_CORE") {
+      state.enemy[row][oldCol] = null;
+      placeEnemyUnit(state.enemy, row, oldCol, "OBJ_ARMOR", { hp: 999, atk: 0, isInvulnerable: true });
+    }
+    if (state.enemy[row]?.[nextCol]) {
+      const ex = state.enemy[row][nextCol];
+      if (ex.uid) removeUnitByUid(state.enemy, ex.uid);
+      else state.enemy[row][nextCol] = null;
+    }
+    placeEnemyUnit(state.enemy, row, nextCol, "OBJ_CORE", { hp: 999, atk: 0, isWeakSpot: true });
+
+    const upcomingCol = cols[(nextIdx + 1) % cols.length];
+    steps.push({
+      type: "scenario_event",
+      scenarioType: "weak_spot_boss",
+      highlightCells: [{ r: row, c: nextCol }],
+      callout: "CORE OPEN!",
+      snapshot: cloneState(state),
+      text: `🔥 Iron Juggernaut shifts its Furnace Core to Col ${nextCol + 1}! (Next shift → Col ${upcomingCol + 1})`
+    });
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Pure UI helper returning a concise Objective Plaque summary for Act VII Conditional Battles.
+ */
+export function getScenarioBanner(state) {
+  const sc = state?.scenario;
+  if (!sc || !sc.type) return null;
+  const turn = state.turn || 1;
+  if (sc.type === "escort_avoid") {
+    const col = (sc.patrolCol ?? 1) + 1;
+    const dirArrow = (sc.patrolDir ?? 1) > 0 ? "→" : "←";
+    return {
+      icon: "🛒",
+      title: "Do Not Hit the Prisoner Cart (Instant Fail)",
+      detail: `Cart at Col ${col} (moving ${dirArrow} next turn) · Clear all enemies safely!`
+    };
+  }
+  if (sc.type === "twin_seals") {
+    const cols = (sc.seals || []).map((s) => `Col ${s.c + 1}`).join(" & ");
+    return {
+      icon: "☀️",
+      title: "Shatter Both Twin Sun-Seals on the Same Turn",
+      detail: `Seals at ${cols} · Breaking only one regenerates both!`
+    };
+  }
+  if (sc.type === "shattered_bridge") {
+    return {
+      icon: "🪨",
+      title: "Altered Map — Shattered Bridge",
+      detail: "Obsidian Pillars block movement, drops & formations across the central chasm."
+    };
+  }
+  if (sc.type === "siege_holdout") {
+    const goal = sc.surviveTurns || 6;
+    const cur = Math.min(turn, goal);
+    return {
+      icon: "🏰",
+      title: `Siege Holdout — Survive ${goal} Turns (Turn ${cur}/${goal})`,
+      detail: "Build walls, heal, and hold your Hero alive through all 6 siege waves!"
+    };
+  }
+  if (sc.type === "color_sanctum") {
+    return {
+      icon: "🔮",
+      title: "Color-Locked Sanctum (Matching Color = 2× DMG)",
+      detail: "Cols 1–2 ◆ Red · Cols 3–5 ● Blue · Cols 6–8 ▲ Green · Mismatched lanes deal 0 DMG!"
+    };
+  }
+  if (sc.type === "weak_spot_boss") {
+    const cols = sc.weakSpotCols || [2, 5, 1, 4, 6, 3];
+    const idx = sc.weakSpotIdx || 0;
+    const curCol = cols[idx % cols.length] + 1;
+    const nextCol = cols[(idx + 1) % cols.length] + 1;
+    const turnsUntil = turn % 2 === 0 ? 1 : 2;
+    return {
+      icon: "🔥",
+      title: `Iron Juggernaut — Furnace Core Open in Col ${curCol}`,
+      detail: `Iron Shell is invulnerable · Shifts to Col ${nextCol} in ${turnsUntil}T!`
+    };
+  }
+  return null;
+}

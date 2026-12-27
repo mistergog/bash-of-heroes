@@ -4506,7 +4506,7 @@ body[data-style="pixel"] .wr-spell-icon {
 }
 .campaign-act-tabs {
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-template-columns: repeat(7, minmax(0, 1fr));
   border-bottom: 1px solid var(--border-ui);
   background: var(--bg-panel-alt);
 }
@@ -5180,3 +5180,103 @@ body[data-theme="light"] .etp-hint {
   .end-turn-prompt { animation: none !important; }
 }
 .arena-center { position: relative; }
+
+
+/* Act VII Conditional Battles & Altered Maps — Objective Banner, Conduits & Objective Tokens */
+.scenario-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+  max-width: calc(var(--tile-size) * 8 + 26px);
+  padding: 0.28rem 0.62rem;
+  border-radius: 8px;
+  background: rgba(20, 18, 26, 0.9);
+  border: 1.5px solid rgba(236, 186, 82, 0.7);
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.48);
+  font-size: 0.72rem;
+  line-height: 1.25;
+}
+body[data-theme="light"] .scenario-banner {
+  background: rgba(252, 246, 232, 0.95);
+  border-color: #b47a1f;
+}
+.scenario-banner-icon {
+  font-size: 1rem;
+  flex: 0 0 auto;
+}
+.scenario-banner-copy {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.12rem 0.45rem;
+  min-width: 0;
+}
+.scenario-banner-title {
+  color: var(--accent-gold);
+  font-weight: 900;
+  font-size: 0.75rem;
+}
+body[data-theme="light"] .scenario-banner-title { color: #8c5308; }
+.scenario-banner-detail {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+.cell.conduit-lane-R {
+  box-shadow: inset 0 0 0 1.5px rgba(230, 74, 74, 0.42), inset 0 0 10px rgba(230, 74, 74, 0.16);
+}
+.cell.conduit-lane-B {
+  box-shadow: inset 0 0 0 1.5px rgba(74, 152, 240, 0.42), inset 0 0 10px rgba(74, 152, 240, 0.16);
+}
+.cell.conduit-lane-G {
+  box-shadow: inset 0 0 0 1.5px rgba(72, 196, 114, 0.42), inset 0 0 10px rgba(72, 196, 114, 0.16);
+}
+.cell.weak-spot-next {
+  box-shadow: inset 0 0 0 2px dashed rgba(255, 178, 56, 0.8), inset 0 0 12px rgba(255, 146, 40, 0.25);
+}
+.unit.is-objective-cart {
+  box-shadow: 0 0 0 2px #f8fafc, 0 0 12px rgba(248, 250, 252, 0.45);
+}
+.badge-obj-cart {
+  background: #f8fafc;
+  color: #111827;
+  border-color: #cbd5e1;
+  font-weight: 900;
+  font-size: 0.56rem;
+}
+.unit.is-objective-seal {
+  box-shadow: 0 0 0 2px #f5b935, 0 0 14px rgba(245, 185, 53, 0.55);
+}
+.badge-obj-seal {
+  background: #f5b935;
+  color: #1c1002;
+  border-color: #fff3b0;
+}
+.unit.is-objective-pillar {
+  opacity: 0.94;
+  filter: contrast(1.06);
+  cursor: not-allowed;
+}
+.badge-obj-armor {
+  background: #334155;
+  color: #e2e8f0;
+  border-color: #94a3b8;
+  font-size: 0.58rem;
+}
+.unit.is-objective-core {
+  box-shadow: 0 0 0 2px #ff7b29, 0 0 16px rgba(255, 118, 32, 0.72);
+  animation: corePulse 1.2s ease-in-out infinite;
+}
+.badge-obj-core {
+  background: linear-gradient(135deg, #ff7b29, #dc2626);
+  color: #fff7ed;
+  border-color: #fed7aa;
+  font-size: 0.56rem;
+}
+@keyframes corePulse {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.22); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .unit.is-objective-core { animation: none !important; }
+}

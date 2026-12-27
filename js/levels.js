@@ -1168,6 +1168,249 @@ export const STARTER_PUZZLES = [
         { r: 0, c: 2, typeId: "R", turnsLeft: 1 }
       ]
     }
+  ),
+
+  // =========================================================================
+  // ACT VII — CONDITIONAL BATTLES & ALTERED MAPS (Stages 63–68)
+  // =========================================================================
+
+  // 63. The Prisoner's Escort (Do-Not-Hit Moving Cart — Instant Fail!)
+  buildPuzzle(
+    "63. Trial: The Prisoner's Escort (Avoid Patrol)",
+    3,
+    [
+      [0,0,"R"], [1,0,"G"], [0,1,"B"], [1,1,"R"],
+      [0,2,"BE"], [0,3,"G"], [1,3,"B"], [0,4,"R"],
+      [1,4,"G"], [0,5,"RE"], [0,6,"B"], [1,6,"R"],
+      [0,7,"G"], [1,7,"B"]
+    ],
+    [
+      [5,1,{ typeId: "OBJ_CART", hp: 1, atk: 0, isHostage: true }],
+      [4,2,{ hp: 20, atk: 8, timer: 3, maxTimer: 3 }],
+      [3,4,{ typeId: "EE", hp: 28, atk: 10, timer: 4, maxTimer: 4 }],
+      [4,6,{ hp: 20, atk: 8, timer: 3, maxTimer: 3 }],
+      [5,0,{ hp: 14, isWall: true }],
+      [5,7,{ hp: 14, isWall: true }]
+    ],
+    {
+      mode: "battle",
+      movesPerTurn: 3,
+      playerHp: 65,
+      playerMaxHp: 65,
+      enemyHp: 60,
+      enemyMaxHp: 60,
+      playerFaction: "south",
+      playerCommander: "velerie",
+      heroSpellId: "mend",
+      reserves: { elites: 5, champions: 2 },
+      rngSeed: 63063,
+      scenario: {
+        type: "escort_avoid",
+        patrolRow: 5,
+        patrolCol: 1,
+        patrolDir: 1,
+        patrolMin: 1,
+        patrolMax: 6
+      }
+    }
+  ),
+
+  // 64. Twin Sun-Seals (Shatter BOTH Seals on the Exact Same Turn!)
+  buildPuzzle(
+    "64. Trial: Twin Sun-Seals (Same-Turn Strike)",
+    3,
+    [
+      [0,0,"AR"], [1,0,"AG"], [0,1,"AB"], [1,1,"AR"],
+      [0,2,"ABE"], [0,3,"AG"], [1,3,"AB"], [0,4,"AR"],
+      [1,4,"AG"], [0,5,"ARE"], [0,6,"AB"], [1,6,"AR"],
+      [0,7,"AG"], [1,7,"AB"]
+    ],
+    [
+      [5,1,{ typeId: "OBJ_SEAL", hp: 14, atk: 0, isSeal: true }],
+      [5,6,{ typeId: "OBJ_SEAL", hp: 14, atk: 0, isSeal: true }],
+      [4,1,{ hp: 16, atk: 8, timer: 3, maxTimer: 3 }],
+      [4,3,{ hp: 18, atk: 9, timer: 3, maxTimer: 3 }],
+      [4,6,{ hp: 16, atk: 8, timer: 3, maxTimer: 3 }]
+    ],
+    {
+      mode: "battle",
+      movesPerTurn: 3,
+      playerHp: 60,
+      playerMaxHp: 60,
+      enemyHp: 80,
+      enemyMaxHp: 80,
+      playerFaction: "arcane",
+      playerCommander: "zarek",
+      heroSpellId: "chrono",
+      reserves: { elites: 6, champions: 2 },
+      rngSeed: 64064,
+      scenario: {
+        type: "twin_seals",
+        seals: [
+          { r: 5, c: 1, hp: 14 },
+          { r: 5, c: 6, hp: 14 }
+        ]
+      }
+    }
+  ),
+
+  // 65. Shattered Bridge (Altered Map — Impassable Obsidian Pillars!)
+  buildPuzzle(
+    "65. Trial: The Shattered Bridge (Altered Map)",
+    3,
+    [
+      [0,3,"OBJ_PILLAR",{ state: "obstacle", isObstacle: true, hp: 999 }],
+      [1,3,"OBJ_PILLAR",{ state: "obstacle", isObstacle: true, hp: 999 }],
+      [0,4,"OBJ_PILLAR",{ state: "obstacle", isObstacle: true, hp: 999 }],
+      [1,4,"OBJ_PILLAR",{ state: "obstacle", isObstacle: true, hp: 999 }],
+      [0,0,"CR"], [1,0,"CB"], [0,1,"CG"], [1,1,"CR"], [0,2,"CB"], [1,2,"CG"],
+      [0,5,"CRE"], [0,6,"CR"], [1,6,"CG"], [0,7,"CB"], [1,7,"CR"]
+    ],
+    [
+      [5,3,{ typeId: "OBJ_PILLAR", hp: 999, atk: 0, isObstacle: true }],
+      [5,4,{ typeId: "OBJ_PILLAR", hp: 999, atk: 0, isObstacle: true }],
+      [5,0,{ hp: 12, isWall: true }],
+      [4,0,{ hp: 18, atk: 8, timer: 3, maxTimer: 3 }],
+      [4,1,{ typeId: "EE", hp: 28, atk: 10, timer: 4, maxTimer: 4 }],
+      [5,6,{ hp: 12, isWall: true }],
+      [4,5,{ hp: 20, atk: 9, timer: 3, maxTimer: 3 }],
+      [4,7,{ hp: 20, atk: 9, timer: 3, maxTimer: 3 }]
+    ],
+    {
+      mode: "battle",
+      movesPerTurn: 3,
+      playerHp: 65,
+      playerMaxHp: 65,
+      enemyHp: 55,
+      enemyMaxHp: 55,
+      playerFaction: "clans",
+      playerCommander: "cormac",
+      heroSpellId: "rally",
+      reserves: { elites: 5, champions: 2 },
+      rngSeed: 65065,
+      scenario: {
+        type: "shattered_bridge"
+      }
+    }
+  ),
+
+  // 66. The Citadel Holdout (Survive 6 Escalating Siege Waves!)
+  buildPuzzle(
+    "66. Trial: The Citadel Holdout (Survive 6 Turns)",
+    3,
+    [
+      [0,0,"R"], [1,0,"G"], [0,1,"B"], [1,1,"R"],
+      [0,2,"BE2"], [0,3,"G"], [1,3,"B"], [0,4,"R"],
+      [1,4,"G"], [0,5,"B"], [1,5,"R"], [0,6,"RE2"],
+      [0,7,"G"], [1,7,"B"]
+    ],
+    [
+      [5,1,{ hp: 16, atk: 10, timer: 2, maxTimer: 2 }],
+      [5,4,{ hp: 18, atk: 11, timer: 2, maxTimer: 2 }],
+      [5,6,{ hp: 16, atk: 10, timer: 2, maxTimer: 2 }]
+    ],
+    {
+      mode: "battle",
+      movesPerTurn: 3,
+      playerHp: 55,
+      playerMaxHp: 55,
+      enemyHp: 999,
+      enemyMaxHp: 999,
+      playerFaction: "south",
+      playerCommander: "velerie",
+      heroSpellId: "mend",
+      artifact: "leaf_plate",
+      reserves: { elites: 6, champions: 2 },
+      rngSeed: 66066,
+      scenario: {
+        type: "siege_holdout",
+        surviveTurns: 6,
+        waves: [
+          [{ typeId: "E", c: 2, hp: 18, atk: 11, timer: 2, maxTimer: 2 }, { typeId: "E", c: 5, hp: 18, atk: 11, timer: 2, maxTimer: 2 }],
+          [{ typeId: "EE", c: 3, hp: 30, atk: 14, timer: 2, maxTimer: 2 }, { typeId: "E", c: 0, hp: 18, atk: 10, timer: 2, maxTimer: 2 }],
+          [{ typeId: "E", c: 1, hp: 20, atk: 12, timer: 2, maxTimer: 2 }, { typeId: "EE", c: 6, hp: 32, atk: 14, timer: 2, maxTimer: 2 }],
+          [{ typeId: "EC", c: 3, hp: 50, atk: 18, timer: 2, maxTimer: 2 }, { typeId: "E", c: 7, hp: 20, atk: 12, timer: 2, maxTimer: 2 }],
+          [{ typeId: "EE", c: 1, hp: 34, atk: 15, timer: 1, maxTimer: 2 }, { typeId: "EE", c: 5, hp: 34, atk: 15, timer: 1, maxTimer: 2 }]
+        ]
+      }
+    }
+  ),
+
+  // 67. The Color-Locked Sanctum (Matching Conduit Color = 2x DMG, Mismatch = 0 DMG!)
+  buildPuzzle(
+    "67. Trial: Color-Locked Sanctum (2× Conduits)",
+    3,
+    [
+      [0,0,"NG"], [1,0,"NB"], [0,1,"NR"], [1,1,"NG"],
+      [0,2,"NR"], [1,2,"NB"], [0,3,"NBE"], [0,4,"NR"],
+      [1,4,"NG"], [0,5,"NB"], [1,5,"NR"], [0,6,"NGE"],
+      [0,7,"NB"], [1,7,"NG"]
+    ],
+    [
+      [5,0,{ hp: 22, atk: 8, timer: 3, maxTimer: 3 }],
+      [5,1,{ hp: 22, atk: 8, timer: 3, maxTimer: 3 }],
+      [4,3,{ typeId: "EE", hp: 38, atk: 10, timer: 4, maxTimer: 4 }],
+      [5,6,{ hp: 24, atk: 9, timer: 3, maxTimer: 3 }],
+      [5,7,{ hp: 24, atk: 9, timer: 3, maxTimer: 3 }]
+    ],
+    {
+      mode: "battle",
+      movesPerTurn: 3,
+      playerHp: 60,
+      playerMaxHp: 60,
+      enemyHp: 60,
+      enemyMaxHp: 60,
+      playerFaction: "north",
+      playerCommander: "malakor",
+      heroSpellId: "smite",
+      reserves: { elites: 5, champions: 2 },
+      rngSeed: 67067,
+      scenario: {
+        type: "color_sanctum",
+        laneColors: ["R", "R", "B", "B", "B", "G", "G", "G"]
+      }
+    }
+  ),
+
+  // 68. The Iron Juggernaut (Invulnerable Hull + Shifting Molten Furnace Weak-Spot!)
+  buildPuzzle(
+    "68. Trial: The Iron Juggernaut (Shifting Core)",
+    3,
+    [
+      [0,0,"CR"], [1,0,"CG"], [0,1,"CB"], [1,1,"CR"],
+      [0,2,"CRE"], [0,3,"CG"], [1,3,"CB"], [0,4,"CR"],
+      [1,4,"CG"], [0,5,"CBE"], [0,6,"CB"], [1,6,"CR"],
+      [0,7,"CG"], [1,7,"CB"]
+    ],
+    [
+      [5,1,{ typeId: "OBJ_ARMOR", hp: 999, atk: 0, isInvulnerable: true }],
+      [5,2,{ typeId: "OBJ_CORE",  hp: 999, atk: 0, isWeakSpot: true }],
+      [5,3,{ typeId: "OBJ_ARMOR", hp: 999, atk: 0, isInvulnerable: true }],
+      [5,4,{ typeId: "OBJ_ARMOR", hp: 999, atk: 0, isInvulnerable: true }],
+      [5,5,{ typeId: "OBJ_ARMOR", hp: 999, atk: 0, isInvulnerable: true }],
+      [5,6,{ typeId: "OBJ_ARMOR", hp: 999, atk: 0, isInvulnerable: true }],
+      [4,0,{ hp: 28, atk: 10, timer: 3, maxTimer: 3 }],
+      [4,7,{ hp: 28, atk: 10, timer: 3, maxTimer: 3 }]
+    ],
+    {
+      mode: "battle",
+      movesPerTurn: 3,
+      playerHp: 75,
+      playerMaxHp: 75,
+      enemyHp: 75,
+      enemyMaxHp: 75,
+      playerFaction: "clans",
+      playerCommander: "cormac",
+      heroSpellId: "rally",
+      reserves: { elites: 6, champions: 3 },
+      rngSeed: 68068,
+      scenario: {
+        type: "weak_spot_boss",
+        hullRow: 5,
+        weakSpotCols: [2, 5, 1, 4, 6, 3],
+        weakSpotIdx: 0
+      }
+    }
   )
 ];
 
@@ -1245,6 +1488,7 @@ export function buildPuzzle(title, moves, pList, eList, opts = {}) {
     enemyArtifact: opts.enemyArtifact || "none",
     heroSpellId: opts.heroSpellId || "smite",
     lockedLoadout: Boolean(opts.lockedLoadout),
+    scenario: opts.scenario || null,
     nextFormationId: nextFid,
     player,
     enemy

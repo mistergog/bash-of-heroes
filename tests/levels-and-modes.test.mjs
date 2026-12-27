@@ -39,10 +39,10 @@ function doDismiss(state, r, c) {
   return resolveBoard(state, "dismiss", { dismissCol: c, dismissedIdle });
 }
 
-describe("Starter Campaign, Act V Desperation, Master Puzzles & Act VI Bosses (Stages 1-62)", () => {
-  it("validates all 62 starter stages have sequential numbering, unique slugs, and zero Turn-1 auto-matches", () => {
-    assert.equal(STARTER_PUZZLES.length, 62);
-    assert.equal(new Set(STARTER_SLUGS).size, 62);
+describe("Starter Campaign, Act V Desperation, Act VI Bosses & Act VII Special Trials (Stages 1-68)", () => {
+  it("validates all 68 starter stages have sequential numbering, unique slugs, and zero Turn-1 auto-matches", () => {
+    assert.equal(STARTER_PUZZLES.length, 68);
+    assert.equal(new Set(STARTER_SLUGS).size, 68);
     STARTER_PUZZLES.forEach((p, idx) => {
       assert.ok(p.title.startsWith(`${idx + 1}. `), `Bad title numbering: ${p.title}`);
       const s = cloneState(p);
@@ -57,6 +57,12 @@ describe("Starter Campaign, Act V Desperation, Master Puzzles & Act VI Bosses (S
       ["sunwall_citadel", "bone_reliquary", "blood_moon", "astral_astrolabe"]
     );
     bosses.forEach((b) => assert.equal(b.aiEnabled, true, `Boss ${b.title} must have AI enabled`));
+    // Verify all 6 Act VII Special Trials carry valid scenario types
+    const trials = STARTER_PUZZLES.slice(62, 68);
+    assert.deepEqual(
+      trials.map((t) => t.scenario?.type),
+      ["escort_avoid", "twin_seals", "shattered_bridge", "siege_holdout", "color_sanctum", "weak_spot_boss"]
+    );
   });
 
   it("proves Stages 47-54 (Act V Desperation Pack) require each Commander's special ability to win", () => {

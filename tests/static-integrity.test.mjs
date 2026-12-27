@@ -98,14 +98,14 @@ describe("Static Integrity, CSP & Asset Parity", () => {
       "btn-campaign-map", "campaign-modal", "topbar-settings-menu", "onboarding-coach",
       "daily-stats-modal", "btn-preview-spell-vfx", "enemy-lethal-pill", "player-danger-pill",
       "btn-toggle-relics", "tab-relics", "relics-guide-content", "enemy-gear-pills",
-      "end-turn-prompt", "btn-etp-yes", "btn-etp-no"
+      "end-turn-prompt", "btn-etp-yes", "btn-etp-no", "scenario-banner"
     ]) {
       assert.ok(html.includes(`id="${id}"`), `Missing required UI element #${id} in index.html`);
     }
   });
 
-  it("verifies 6-Act Campaign Picker covers all starter stages contiguously with zero gaps", () => {
-    assert.equal(CAMPAIGN_ACTS.length, 6);
+  it("verifies 7-Act Campaign Picker covers all starter stages contiguously with zero gaps", () => {
+    assert.equal(CAMPAIGN_ACTS.length, 7);
     let cursor = 0;
     for (const act of CAMPAIGN_ACTS) {
       assert.equal(act.start, cursor, `Gap or overlap before ${act.short}`);
@@ -144,6 +144,11 @@ describe("Static Integrity, CSP & Asset Parity", () => {
       const artPath = path.join(ROOT, "assets/art/hud", `artifact_${art.id}.webp`);
       assert.ok(fs.existsSync(artPath), `Missing artifact medallion: assets/art/hud/artifact_${art.id}.webp`);
     }
+    for (const objFile of ["obj_cart.webp", "obj_seal.webp", "obj_pillar.webp", "obj_gate.webp", "obj_juggernaut_armor.webp", "obj_juggernaut_core.webp"]) {
+      const objPath = path.join(ROOT, "assets/art/hud", objFile);
+      assert.ok(fs.existsSync(objPath), `Missing Act VII objective sprite: assets/art/hud/${objFile}`);
+    }
+    assert.ok(fs.existsSync(path.join(ROOT, "assets/art/chiaroscuro/board_backdrop_plain.webp")), "Expected backup plain Chiaroscuro backdrop");
 
     for (const style of ART_STYLES) {
       const dir = path.join(ROOT, "assets/art", style);
