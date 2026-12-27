@@ -328,6 +328,19 @@
           </div>
 
           <div id="player-grid" class="grid player-grid" role="grid" aria-label="Player battlefield"></div>
+
+          <!-- Centered Out-of-Moves End Turn Confirmation Prompt (defaults to Yes) -->
+          <div id="end-turn-prompt" class="end-turn-prompt hidden" role="dialog" aria-labelledby="etp-title" aria-live="polite">
+            <div class="etp-header">
+              <span class="etp-kicker">0 Moves Left</span>
+              <h3 id="etp-title" class="etp-title">End Turn?</h3>
+            </div>
+            <p id="etp-hint" class="etp-hint hidden"></p>
+            <div class="etp-actions">
+              <button id="btn-etp-yes" class="btn btn-etp-yes" type="button">✓ Yes, End Turn</button>
+              <button id="btn-etp-no" class="btn btn-etp-no" type="button">✕ Not Yet</button>
+            </div>
+          </div>
         </div>
 
         <!-- RIGHT PERIMETER WING: Top-Right (North Commander Bust — Diagonal Mirror) + Bottom-Right (Reserve Plaque & Forged-Iron Dock) -->

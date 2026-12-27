@@ -330,6 +330,8 @@ let skipCombatDelay = false;
 const activeAnimTimers = new Set();
 let pendingStepLogs = [];
 let selectedUid = null;
+let endTurnPromptDismissed = false;
+let wasEndTurnPromptOpen = false;
 let isAimingSpell = false;
 let activeBrush = "R";
 let activeStarterIndex = 0;
@@ -917,6 +919,66 @@ function render(snapshot = state) {
     launchBtn.disabled = isPvp ? false : Boolean(snapshot.outcome);
     launchBtn.classList.toggle("is-turn-ready", isBattle && !snapshot.outcome && movesLeft === 0);
     launchBtn.classList.toggle("is-lethal-ready", lethalInfo.playerLethal);
+  }
+
+  // Centered Out-of-Moves End Turn Confirmation Prompt over the battlefield
+  if (movesLeft > 0 || snapshot.outcome) {
+    endTurnPromptDismissed = false;
+  }
+  const etpEl = $("end-turn-prompt");
+  if (etpEl) {
+    const anyModalOpen = warRoomOpen || campaignModalOpen || gauntletModalOpen || dailyModalOpen || pvpHandoffOpen || settingsMenuOpen;
+    const showEtp = mode === "play"
+      && !snapshot.outcome
+      && movesLeft <= 0
+      && !activeAnimKind
+      && !endTurnPromptDismissed
+      && !isAimingSpell
+      && !anyModalOpen;
+    etpEl.classList.toggle("hidden", !showEtp);
+    etpEl.classList.toggle("is-lethal", showEtp && lethalInfo.playerLethal);
+    if (showEtp) {
+      const etpTitle = $("etp-title");
+      const etpYes = $("btn-etp-yes");
+      const etpHint = $("etp-hint");
+      if (etpTitle) {
+        etpTitle.textContent = lethalInfo.playerLethal
+          ? "💀 Lethal Ready — End Turn?"
+          : isPvp
+            ? "End Turn & Copy Link?"
+            : isBattle
+              ? "End Turn?"
+              : "Launch Attack?";
+      }
+      if (etpYes) {
+        etpYes.textContent = lethalInfo.playerLethal
+          ? "💀 Yes, Finish Turn!"
+          : isPvp
+            ? "✓ Yes, End & Link"
+            : isBattle
+              ? "✓ Yes, End Turn"
+              : "⚔️ Yes, Launch!";
+      }
+      if (etpHint) {
+        const spellReady = isBattle && (snapshot.playerMp ?? 0) >= (snapshot.playerMaxMp || 100);
+        const freeReinforce = isBattle && isFreeReinforceAvailable(snapshot);
+        let hintText = "";
+        if (spellReady) {
+          const spName = HERO_SPELLS[snapshot.heroSpellId]?.name || "Hero Spell";
+          hintText = `⚡ ${spName} is READY! Click "Not Yet" to cast first.`;
+        } else if (freeReinforce) {
+          hintText = `👑 Free Reinforce available! Click "Not Yet" to call troops first.`;
+        } else if (lethalInfo.enemyLethal) {
+          hintText = `⚠️ Incoming enemy lethal — Undo or cast a spell if you can!`;
+        }
+        etpHint.textContent = hintText;
+        etpHint.classList.toggle("hidden", !hintText);
+      }
+      if (!wasEndTurnPromptOpen) {
+        $("btn-etp-yes")?.focus?.({ preventScroll: true });
+      }
+    }
+    wasEndTurnPromptOpen = showEtp;
   }
 
   const reinforceInfo = isBattle ? getReinforceSummary(snapshot, snapshot.player) : null;
@@ -2611,6 +2673,10 @@ async function onCellClick(r, c, isEnemy) {
 
   if (state.moves <= 0 || state.outcome) {
     if (state.player?.[r]?.[c]) updateUnitInspector(r, c, false);
+    if (!state.outcome && state.moves <= 0 && endTurnPromptDismissed) {
+      endTurnPromptDismissed = false;
+      render(state);
+    }
     return;
   }
 
@@ -3042,6 +3108,10 @@ function init() {
       } else if (pvpHandoffOpen) closePvpHandoffModal();
       else if (warRoomOpen) closeWarRoomModal();
       else if (isAimingSpell) cancelSpellAim();
+      else if (!$("end-turn-prompt")?.classList.contains("hidden")) {
+        endTurnPromptDismissed = true;
+        render(state);
+      }
       else if (activeDrawerTab !== null) { activeDrawerTab = null; syncDrawerUI(); }
       else clearUnitInspector();
     }
@@ -3394,6 +3464,18 @@ function init() {
     if (activeAnimKind === "combat") return;
     if (activeAnimKind === "board") flushAnimations();
     loadPuzzle(currentPuzzle, activeStarterIndex);
+  });
+
+  $("btn-etp-yes")?.addEventListener("click", () => {
+    endTurnPromptDismissed = true;
+    $("end-turn-prompt")?.classList.add("hidden");
+    wasEndTurnPromptOpen = false;
+    $("btn-launch")?.click();
+  });
+  $("btn-etp-no")?.addEventListener("click", () => {
+    endTurnPromptDismissed = true;
+    sfx.playSelect();
+    render(state);
   });
 
   $("btn-launch").addEventListener("click", async () => {

@@ -97,7 +97,8 @@ describe("Static Integrity, CSP & Asset Parity", () => {
     for (const id of [
       "btn-campaign-map", "campaign-modal", "topbar-settings-menu", "onboarding-coach",
       "daily-stats-modal", "btn-preview-spell-vfx", "enemy-lethal-pill", "player-danger-pill",
-      "btn-toggle-relics", "tab-relics", "relics-guide-content", "enemy-gear-pills"
+      "btn-toggle-relics", "tab-relics", "relics-guide-content", "enemy-gear-pills",
+      "end-turn-prompt", "btn-etp-yes", "btn-etp-no"
     ]) {
       assert.ok(html.includes(`id="${id}"`), `Missing required UI element #${id} in index.html`);
     }
