@@ -45,7 +45,8 @@ import { isWarRoomEditable as checkWarRoomEditable, renderWarRoomModal as render
 import {
   getActForStageIndex, copyTextToClipboard, openPvpHandoffModal as showPvpHandoffModal,
   renderOutcomeOverlay as showOutcomeOverlay, renderGauntletModal as showGauntletModal,
-  renderDailyModal as showDailyModal, renderCampaignModal as showCampaignModal
+  renderDailyModal as showDailyModal, renderCampaignModal as showCampaignModal,
+  renderRelicsGuide
 } from "./ui/modals.js";
 import { createOnboardingController } from "./ui/onboarding.js";
 import {
@@ -855,7 +856,35 @@ function render(snapshot = state) {
         $("enemy-reserves-detail").textContent = `Pool: ∞ Core · ${eRes.elites ?? 0}E · ${eRes.champions ?? 0}C`;
       }
     }
+
+    // Interactive Enemy Capability Pills (Relic + Boss Passive — hover for rules, click for full Relics Guide)
+    const gearPillsEl = $("enemy-gear-pills");
+    if (gearPillsEl) {
+      gearPillsEl.innerHTML = "";
+      const pills = [];
+      if (isSymmetric && snapshot.enemyArtifact && snapshot.enemyArtifact !== "none" && ARTIFACTS[snapshot.enemyArtifact]) {
+        const ea = ARTIFACTS[snapshot.enemyArtifact];
+        pills.push({ cls: "is-relic", label: `🏺 ${ea.name}`, tip: `Enemy Relic — ${ea.name}: ${ea.desc} (Click to open Relics & Spells guide)` });
+      }
+      if (snapshot.bossId && BOSS_DEFS[snapshot.bossId]) {
+        const bd = BOSS_DEFS[snapshot.bossId];
+        pills.push({ cls: "is-boss", label: `👑 ${bd.name}`, tip: `Boss Passive — ${bd.name}: ${bd.desc} (Click to open Relics & Spells guide)` });
+      }
+      gearPillsEl.classList.toggle("hidden", pills.length === 0);
+      for (const p of pills) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = `enemy-gear-pill ${p.cls}`;
+        btn.textContent = p.label;
+        btn.title = p.tip;
+        btn.addEventListener("click", () => openRelicsGuideFn?.());
+        gearPillsEl.appendChild(btn);
+      }
+    }
+  } else {
+    $("enemy-gear-pills")?.classList.add("hidden");
   }
+  refreshRelicsGuideIfOpenFn?.(snapshot);
 
   const lethalInfo = (isBattle && !snapshot.outcome && mode === "play")
     ? computeImminentLethal(snapshot)
@@ -2781,6 +2810,9 @@ function syncEditorModeUI() {
   }
 }
 
+let openRelicsGuideFn = null;
+let refreshRelicsGuideIfOpenFn = null;
+
 function init() {
   const sel = $("puzzle-select");
   STARTER_PUZZLES.forEach((p, idx) => {
@@ -2943,12 +2975,15 @@ function init() {
 
   const drawerEl = $("info-drawer");
   const btnToggleLog = $("btn-toggle-log");
+  const btnToggleRelics = $("btn-toggle-relics");
   const btnToggleRules = $("btn-toggle-rules");
   const tabLog = $("tab-log");
+  const tabRelics = $("tab-relics");
   const tabRules = $("tab-rules");
   const panelLog = $("drawer-panel-log");
+  const panelRelics = $("drawer-panel-relics");
   const panelRules = $("drawer-panel-rules");
-  let activeDrawerTab = null; // null | "log" | "rules"
+  let activeDrawerTab = null; // null | "log" | "relics" | "rules"
 
   const syncDrawerUI = () => {
     const isOpen = activeDrawerTab !== null;
@@ -2956,14 +2991,20 @@ function init() {
     drawerEl?.setAttribute?.("aria-hidden", String(!isOpen));
     btnToggleLog?.classList.toggle("is-active", activeDrawerTab === "log");
     btnToggleLog?.setAttribute?.("aria-pressed", String(activeDrawerTab === "log"));
+    btnToggleRelics?.classList.toggle("is-active", activeDrawerTab === "relics");
+    btnToggleRelics?.setAttribute?.("aria-pressed", String(activeDrawerTab === "relics"));
     btnToggleRules?.classList.toggle("is-active", activeDrawerTab === "rules");
     btnToggleRules?.setAttribute?.("aria-pressed", String(activeDrawerTab === "rules"));
-    tabLog?.classList.toggle("is-active", activeDrawerTab !== "rules");
-    tabLog?.setAttribute?.("aria-selected", String(activeDrawerTab !== "rules"));
+    tabLog?.classList.toggle("is-active", activeDrawerTab === "log");
+    tabLog?.setAttribute?.("aria-selected", String(activeDrawerTab === "log"));
+    tabRelics?.classList.toggle("is-active", activeDrawerTab === "relics");
+    tabRelics?.setAttribute?.("aria-selected", String(activeDrawerTab === "relics"));
     tabRules?.classList.toggle("is-active", activeDrawerTab === "rules");
     tabRules?.setAttribute?.("aria-selected", String(activeDrawerTab === "rules"));
-    panelLog?.classList.toggle("hidden", activeDrawerTab === "rules");
+    panelLog?.classList.toggle("hidden", activeDrawerTab !== "log");
+    panelRelics?.classList.toggle("hidden", activeDrawerTab !== "relics");
     panelRules?.classList.toggle("hidden", activeDrawerTab !== "rules");
+    if (activeDrawerTab === "relics") renderRelicsGuide(state, artStyle);
   };
 
   const toggleDrawerTab = (tab) => {
@@ -2971,9 +3012,19 @@ function init() {
     syncDrawerUI();
   };
 
+  openRelicsGuideFn = () => {
+    activeDrawerTab = "relics";
+    syncDrawerUI();
+  };
+  refreshRelicsGuideIfOpenFn = (snap) => {
+    if (activeDrawerTab === "relics") renderRelicsGuide(snap, artStyle);
+  };
+
   btnToggleLog?.addEventListener("click", () => toggleDrawerTab("log"));
+  btnToggleRelics?.addEventListener("click", () => toggleDrawerTab("relics"));
   btnToggleRules?.addEventListener("click", () => toggleDrawerTab("rules"));
   tabLog?.addEventListener("click", () => { activeDrawerTab = "log"; syncDrawerUI(); });
+  tabRelics?.addEventListener("click", () => { activeDrawerTab = "relics"; syncDrawerUI(); });
   tabRules?.addEventListener("click", () => { activeDrawerTab = "rules"; syncDrawerUI(); });
   $("btn-close-drawer")?.addEventListener("click", () => { activeDrawerTab = null; syncDrawerUI(); });
 
@@ -3950,26 +4001,16 @@ function loadPuzzle(puzzle, starterIdx = null) {
     : currentPuzzle.aiDifficulty === "diabolical"
       ? "Diabolical"
       : "Tactician";
-  const aiGear = [];
-  if (currentPuzzle.aiEnabled) {
-    if (currentPuzzle.enemyArtifact && currentPuzzle.enemyArtifact !== "none") {
-      aiGear.push(ARTIFACTS[currentPuzzle.enemyArtifact]?.name);
-    }
-    if (currentPuzzle.aiDifficulty !== "casual" && HERO_SPELLS[currentPuzzle.enemySpellId]) {
-      aiGear.push(HERO_SPELLS[currentPuzzle.enemySpellId].name);
-    }
-  }
-  const gearSuffix = aiGear.length ? ` · AI: ${aiGear.join(" + ")}` : "";
   const modeTag = currentPuzzle.pvpEnabled
     ? `Async PvP · Turn ${currentPuzzle.turn || 1} · Player ${currentPuzzle.activePlayer === 2 ? 2 : 1}'s Turn`
-    : currentPuzzle.aiEnabled
-      ? `Skirmish vs AI (${diffLabel}${gearSuffix})`
-      : currentPuzzle.mode === "battle"
-        ? "Multi-Turn Battle"
-        : "1-Turn Puzzle";
-  const bossDef = currentPuzzle.bossId ? BOSS_DEFS[currentPuzzle.bossId] : null;
-  const bossSuffix = bossDef ? ` · 👑 ${bossDef.name}: ${bossDef.shortDesc}` : "";
-  $("puzzle-meta").textContent = `${currentPuzzle.title} · ${modeTag}${bossSuffix}`;
+    : currentPuzzle.bossId
+      ? `👑 Boss Encounter (${diffLabel})`
+      : currentPuzzle.aiEnabled
+        ? `Skirmish vs AI (${diffLabel})`
+        : currentPuzzle.mode === "battle"
+          ? "Multi-Turn Battle"
+          : "1-Turn Puzzle";
+  $("puzzle-meta").textContent = modeTag;
   renderCustomUnitList();
   if (currentPuzzle.pvpEnabled && currentPuzzle.lastTurnSummary?.length) {
     for (const line of currentPuzzle.lastTurnSummary) logEvent(`📨 ${line}`);

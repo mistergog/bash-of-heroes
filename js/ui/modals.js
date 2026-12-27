@@ -1,6 +1,6 @@
 // Extracted Modal Renderers: PvP Handoff, Outcome Overlay, 4-Round Gauntlet, Daily + War Record, and 5-Act Campaign Picker
 import { ARTIFACTS, HERO_SPELLS, FACTIONS, COMMANDERS, getCommander } from "../units.js";
-import { cloneState, countEnemies } from "../engine.js";
+import { cloneState, countEnemies, BOSS_DEFS } from "../engine.js";
 import { encodePuzzle } from "../serializer.js";
 import {
   GAUNTLET_TOTAL_ROUNDS, createGauntletRun, applyGauntletReward, loadGauntletWins
@@ -8,7 +8,7 @@ import {
 import { getTodayKey, buildDailyChallenge, countDailyClears } from "../daily.js";
 import { STARTER_PUZZLES, STARTER_SLUGS } from "../levels.js";
 import * as sfx from "../sfx.js";
-import { getHudAssetPath, getCommanderPortraitFile, setImgWithFallback } from "./art-helpers.js";
+import { getHudAssetPath, getHudArtSrc, getCommanderPortraitFile, SPELL_ICON_FILES, setImgWithFallback } from "./art-helpers.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -578,4 +578,186 @@ export function renderCampaignModal(ctx) {
       grid.appendChild(btn);
     }
   }
+}
+
+export function renderRelicsGuide(snapshot, artStyle) {
+  const root = $("relics-guide-content");
+  if (!root) return;
+  root.innerHTML = "";
+
+  const isBattle = snapshot?.mode === "battle";
+  const isSymmetric = Boolean(snapshot?.aiEnabled || snapshot?.pvpEnabled);
+  const pArtId = isBattle ? (snapshot.artifact || "none") : "none";
+  const eArtId = (isBattle && isSymmetric) ? (snapshot.enemyArtifact || "none") : "none";
+  const pSpellId = isBattle ? (snapshot.heroSpellId || "smite") : null;
+  const eSpellId = (isBattle && isSymmetric) ? (snapshot.enemySpellId || "smite") : null;
+  const bossDef = snapshot?.bossId ? BOSS_DEFS[snapshot.bossId] : null;
+  const pCmd = getCommander(snapshot?.playerCommander, snapshot?.playerFaction || "south");
+  const eCmd = isSymmetric ? getCommander(snapshot?.enemyCommander, snapshot?.enemyFaction || "north") : null;
+
+  const makeHeading = (text) => {
+    const h = document.createElement("h4");
+    h.className = "rg-section-title";
+    h.textContent = text;
+    return h;
+  };
+
+  if (isBattle) {
+    root.appendChild(makeHeading("⚔️ Active This Match"));
+    const matchBox = document.createElement("div");
+    matchBox.className = "rg-match-box";
+    const addRow = (badge, cls, name, desc) => {
+      const row = document.createElement("div");
+      row.className = "rg-match-row";
+      const b = document.createElement("span");
+      b.className = `rg-pill ${cls}`;
+      b.textContent = badge;
+      const txt = document.createElement("div");
+      txt.className = "rg-match-text";
+      const strong = document.createElement("strong");
+      strong.textContent = name;
+      const span = document.createElement("span");
+      span.textContent = ` — ${desc}`;
+      txt.appendChild(strong);
+      txt.appendChild(span);
+      row.appendChild(b);
+      row.appendChild(txt);
+      matchBox.appendChild(row);
+    };
+    addRow("YOU", "rg-tag-you", `${pCmd.name} (${pCmd.wallTraitLabel})`, pCmd.wallTraitDesc);
+    if (pArtId !== "none" && ARTIFACTS[pArtId]) {
+      addRow("YOUR RELIC", "rg-tag-you", ARTIFACTS[pArtId].name, ARTIFACTS[pArtId].desc);
+    }
+    if (pSpellId && HERO_SPELLS[pSpellId]) {
+      addRow("YOUR SPELL", "rg-tag-you", HERO_SPELLS[pSpellId].name, HERO_SPELLS[pSpellId].desc);
+    }
+    if (eCmd) {
+      addRow("ENEMY", "rg-tag-enemy", `${eCmd.name} (${eCmd.wallTraitLabel})`, eCmd.wallTraitDesc);
+    }
+    if (eArtId !== "none" && ARTIFACTS[eArtId]) {
+      addRow("ENEMY RELIC", "rg-tag-enemy", ARTIFACTS[eArtId].name, ARTIFACTS[eArtId].desc);
+    }
+    if (eSpellId && HERO_SPELLS[eSpellId]) {
+      addRow("ENEMY SPELL", "rg-tag-enemy", HERO_SPELLS[eSpellId].name, HERO_SPELLS[eSpellId].desc);
+    }
+    if (bossDef) {
+      addRow("BOSS PASSIVE", "rg-tag-boss", bossDef.name, bossDef.desc);
+    }
+    root.appendChild(matchBox);
+  }
+
+  root.appendChild(makeHeading("🏺 Battle Relics (12 Artifacts)"));
+  const relicList = document.createElement("div");
+  relicList.className = "rg-card-list";
+  for (const art of Object.values(ARTIFACTS)) {
+    if (art.id === "none") continue;
+    const card = document.createElement("div");
+    const isYou = pArtId === art.id;
+    const isEnemy = eArtId === art.id;
+    card.className = `rg-card${isYou ? " is-active-you" : ""}${isEnemy ? " is-active-enemy" : ""}`;
+    const img = document.createElement("img");
+    img.className = "rg-icon";
+    img.alt = art.name;
+    img.src = `assets/art/hud/artifact_${art.id}.webp`;
+    const body = document.createElement("div");
+    body.className = "rg-card-body";
+    const head = document.createElement("div");
+    head.className = "rg-card-head";
+    const nm = document.createElement("strong");
+    nm.textContent = art.name;
+    head.appendChild(nm);
+    if (isYou) {
+      const t = document.createElement("span");
+      t.className = "rg-pill rg-tag-you";
+      t.textContent = "Equipped";
+      head.appendChild(t);
+    }
+    if (isEnemy) {
+      const t = document.createElement("span");
+      t.className = "rg-pill rg-tag-enemy";
+      t.textContent = "Enemy";
+      head.appendChild(t);
+    }
+    const desc = document.createElement("p");
+    desc.className = "rg-card-desc";
+    desc.textContent = art.desc;
+    body.appendChild(head);
+    body.appendChild(desc);
+    card.appendChild(img);
+    card.appendChild(body);
+    relicList.appendChild(card);
+  }
+  root.appendChild(relicList);
+
+  root.appendChild(makeHeading("⚡ Hero Spells (100 MP)"));
+  const spellList = document.createElement("div");
+  spellList.className = "rg-card-list";
+  for (const sp of Object.values(HERO_SPELLS)) {
+    const card = document.createElement("div");
+    const isYou = pSpellId === sp.id;
+    const isEnemy = eSpellId === sp.id;
+    card.className = `rg-card${isYou ? " is-active-you" : ""}${isEnemy ? " is-active-enemy" : ""}`;
+    const img = document.createElement("img");
+    img.className = "rg-icon";
+    img.alt = sp.name;
+    const sFile = SPELL_ICON_FILES[sp.id] || "spell_solar_smite.webp";
+    setImgWithFallback(img, getHudArtSrc(sFile, artStyle), `assets/art/chiaroscuro/hud/${sFile}`);
+    const body = document.createElement("div");
+    body.className = "rg-card-body";
+    const head = document.createElement("div");
+    head.className = "rg-card-head";
+    const nm = document.createElement("strong");
+    nm.textContent = sp.name;
+    head.appendChild(nm);
+    if (isYou) {
+      const t = document.createElement("span");
+      t.className = "rg-pill rg-tag-you";
+      t.textContent = "Yours";
+      head.appendChild(t);
+    }
+    if (isEnemy) {
+      const t = document.createElement("span");
+      t.className = "rg-pill rg-tag-enemy";
+      t.textContent = "Enemy";
+      head.appendChild(t);
+    }
+    const desc = document.createElement("p");
+    desc.className = "rg-card-desc";
+    desc.textContent = sp.desc;
+    body.appendChild(head);
+    body.appendChild(desc);
+    card.appendChild(img);
+    card.appendChild(body);
+    spellList.appendChild(card);
+  }
+  root.appendChild(spellList);
+
+  root.appendChild(makeHeading("👑 Act VI Boss Passives"));
+  const bossList = document.createElement("div");
+  bossList.className = "rg-card-list";
+  for (const b of Object.values(BOSS_DEFS)) {
+    const card = document.createElement("div");
+    card.className = `rg-card rg-card-text-only${bossDef?.id === b.id ? " is-active-enemy" : ""}`;
+    const body = document.createElement("div");
+    body.className = "rg-card-body";
+    const head = document.createElement("div");
+    head.className = "rg-card-head";
+    const nm = document.createElement("strong");
+    nm.textContent = `👑 ${b.name}`;
+    head.appendChild(nm);
+    if (bossDef?.id === b.id) {
+      const t = document.createElement("span");
+      t.className = "rg-pill rg-tag-boss";
+      t.textContent = "Active";
+      head.appendChild(t);
+    }
+    const desc = document.createElement("p");
+    desc.className = "rg-card-desc";
+    desc.textContent = b.desc;
+    body.appendChild(head);
+    body.appendChild(desc);
+    card.appendChild(body);
+    bossList.appendChild(card);
+  }
+  root.appendChild(bossList);
 }

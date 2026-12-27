@@ -34,8 +34,8 @@ export const BOSS_DEFS = Object.freeze(Object.assign(Object.create(null), {
   astral_astrolabe: Object.freeze({
     id: "astral_astrolabe",
     name: "Astral Astrolabe",
-    shortDesc: "Every 2nd turn delays your strongest charging unit (+1⏳) & gains +10 MP",
-    desc: "Every 2nd turn, Archmage Zarek shifts the Astrolabe: +1⏳ to the player's highest-DMG charging formation and +10 Enemy MP."
+    shortDesc: "Every 3rd turn delays your strongest charging unit (+1⏳) & gains +8 MP",
+    desc: "Every 3rd turn, Archmage Zarek shifts the Astrolabe: +1⏳ to the player's highest-DMG charging formation and +8 Enemy MP."
   })
 }));
 
@@ -166,6 +166,8 @@ export function normalizeState(raw) {
   s.enemyArtifact = hasOwn(ARTIFACTS, s.enemyArtifact) ? s.enemyArtifact : "none";
   s.freeReinforceUsed = Boolean(s.freeReinforceUsed);
   s.enemyFreeReinforceUsed = Boolean(s.enemyFreeReinforceUsed);
+  s.pendingBonusMoves = safeNum(s.pendingBonusMoves, 0, 0, 12);
+  s.enemyPendingBonusMoves = safeNum(s.enemyPendingBonusMoves, 0, 0, 12);
   s.artifactHpApplied = Boolean(s.artifactHpApplied);
   s.enemyArtifactHpApplied = Boolean(s.enemyArtifactHpApplied);
   s.reviveUsed = Boolean(s.reviveUsed);
@@ -1374,7 +1376,7 @@ export function resolveBoard(state, actionType, { captureSnapshots = true, dismi
         const fid = nextFormationId++;
         const def = getUnitDef(el.typeId, state.customUnits) || UNIT_TYPES[el.color];
         const swiftReduce = (state.mode === "battle" && state.artifact === "swift_boots") ? 1 : 0;
-        const chargeTurns = Math.max(1, def.charge - swiftReduce);
+        const chargeTurns = Math.max(2, def.charge - swiftReduce);
         for (let dr = 0; dr < 2; dr++) {
           const tile = state.player[el.r + dr][el.c];
           if (!tile) continue;
@@ -1510,7 +1512,18 @@ export function resolveBoard(state, actionType, { captureSnapshots = true, dismi
       text: "Free Delete! Move refunded (+1 Move)."
     });
   }
-  if (actionType !== "combat_cascade" && formationsCreated >= 2) {
+  if (actionType === "combat_cascade" && formationsCreated >= 1) {
+    if (state.mode === "battle") {
+      state.pendingBonusMoves = (state.pendingBonusMoves || 0) + formationsCreated;
+      steps.push({
+        type: "chain",
+        cascade: true,
+        bonusMoves: formationsCreated,
+        snapshot: captureSnapshots ? cloneState(state) : null,
+        text: `Cascade! +${formationsCreated} Bonus Move${formationsCreated > 1 ? "s" : ""} queued for next turn!`
+      });
+    }
+  } else if (actionType !== "combat_cascade" && formationsCreated >= 2) {
     const chainBonus = formationsCreated - 1;
     state.moves += chainBonus;
     steps.push({
@@ -1582,7 +1595,7 @@ export function resolveBoard(state, actionType, { captureSnapshots = true, dismi
  * (AI Skirmish or Async PvP) whenever volleys or spells clear enemy frontliners.
  */
 function resolveEnemyCascade(state) {
-  if (!state || !isSymmetricDuel(state)) return;
+  if (!state || !isSymmetricDuel(state)) return 0;
   const aiGrid = flipGridRows(state.enemy);
   const proxy = {
     mode: "battle",
@@ -1592,11 +1605,17 @@ function resolveEnemyCascade(state) {
     playerCommander: state.enemyCommander,
     nextFormationId: state.aiNextFormationId || 5000,
     customUnits: state.customUnits,
-    moves: 0
+    moves: 0,
+    pendingBonusMoves: 0
   };
   resolveBoard(proxy, "combat_cascade", { captureSnapshots: false });
   state.aiNextFormationId = proxy.nextFormationId;
   state.enemy = flipGridRows(proxy.player);
+  const gained = proxy.pendingBonusMoves || 0;
+  if (gained > 0) {
+    state.enemyPendingBonusMoves = (state.enemyPendingBonusMoves || 0) + gained;
+  }
+  return gained;
 }
 
 /**
@@ -3000,15 +3019,20 @@ export function endTurn(state, { runAiTurn = null } = {}) {
 
   recalcDamage(state);
   state.turn = (state.turn || 1) + 1;
-  state.moves = state.movesPerTurn || 3;
+  const cascadeBonus = state.pendingBonusMoves || 0;
+  state.pendingBonusMoves = 0;
+  state.moves = (state.movesPerTurn || 3) + cascadeBonus;
   state.freeReinforceUsed = false;
   state.enemyFreeReinforceUsed = false;
-  const regenNote = regenCells.length > 0 ? ` [Cairn Regrowth: +3 HP to ${regenCells.length} wall${regenCells.length === 1 ? "" : "s"}]` : "";
+  const turnNotes = [];
+  if (cascadeBonus > 0) turnNotes.push(`Cascade +${cascadeBonus} Move${cascadeBonus === 1 ? "" : "s"}`);
+  if (regenCells.length > 0) turnNotes.push(`Cairn Regrowth: +3 HP to ${regenCells.length} wall${regenCells.length === 1 ? "" : "s"}`);
+  const turnNoteText = turnNotes.length > 0 ? ` [${turnNotes.join(" · ")}]` : "";
   steps.push({
     type: "turn",
     regenCells,
     snapshot: cloneState(state),
-    text: `Turn ${state.turn} begins! ${state.moves} moves ready.${regenNote}`
+    text: `Turn ${state.turn} begins! ${state.moves} moves ready.${turnNoteText}`
   });
 
   return steps;
@@ -3792,6 +3816,7 @@ export function flipPerspective(state) {
   [s.reviveUsed, s.enemyReviveUsed] = [s.enemyReviveUsed, s.reviveUsed];
   [s.heroSpellId, s.enemySpellId] = [s.enemySpellId, s.heroSpellId];
   [s.freeReinforceUsed, s.enemyFreeReinforceUsed] = [s.enemyFreeReinforceUsed, s.freeReinforceUsed];
+  [s.pendingBonusMoves, s.enemyPendingBonusMoves] = [s.enemyPendingBonusMoves || 0, s.pendingBonusMoves || 0];
   [s.movesPerTurn, s.enemyMovesPerTurn] = [s.enemyMovesPerTurn ?? s.movesPerTurn, s.movesPerTurn];
 
   if (s.outcome === "victory") s.outcome = "defeat";
@@ -4003,7 +4028,12 @@ export function endPvpTurn(state, extraRecap = []) {
     }
   }
 
-  nextState.moves = nextState.movesPerTurn || 3;
+  const pvpCascadeBonus = nextState.pendingBonusMoves || 0;
+  nextState.pendingBonusMoves = 0;
+  nextState.moves = (nextState.movesPerTurn || 3) + pvpCascadeBonus;
+  if (pvpCascadeBonus > 0) {
+    trimmedSummary.push(`Cascade: +${pvpCascadeBonus} Bonus Move${pvpCascadeBonus === 1 ? "" : "s"} queued!`);
+  }
   nextState.freeReinforceUsed = false;
   nextState.lastTurnSummary = trimmedSummary.slice(-6);
   recalcDamage(nextState);
@@ -4170,7 +4200,7 @@ export function triggerBossTurnPassive(state, steps = []) {
   }
 
   if (state.bossId === "astral_astrolabe") {
-    if (turn % 2 !== 0) return false;
+    if (turn % 3 !== 0) return false;
     let bestFid = null;
     let bestDmg = -1;
     let bestAnchor = null;
@@ -4186,7 +4216,7 @@ export function triggerBossTurnPassive(state, steps = []) {
         }
       }
     }
-    addEnemyMp(state, 10);
+    addEnemyMp(state, 8);
     if (bestFid != null) {
       for (let r = 0; r < ROWS; r++) {
         for (let c = 0; c < COLS; c++) {
@@ -4204,7 +4234,7 @@ export function triggerBossTurnPassive(state, steps = []) {
         highlightCells: [bestAnchor],
         callout: "+1⏳",
         snapshot: cloneState(state),
-        text: `👑 Astral Astrolabe shifts! Your Col ${bestAnchor.c + 1} formation is delayed (+1⏳) and Zarek gains +10 MP.`
+        text: `👑 Astral Astrolabe shifts! Your Col ${bestAnchor.c + 1} formation is delayed (+1⏳) and Zarek gains +8 MP.`
       });
       return true;
     }
@@ -4213,9 +4243,9 @@ export function triggerBossTurnPassive(state, steps = []) {
       bossId: state.bossId,
       targetSide: "enemy",
       highlightCells: [],
-      callout: "+10 MP",
+      callout: "+8 MP",
       snapshot: cloneState(state),
-      text: `👑 Astral Astrolabe aligns! Zarek draws +10 MP.`
+      text: `👑 Astral Astrolabe aligns! Zarek draws +8 MP.`
     });
     return true;
   }

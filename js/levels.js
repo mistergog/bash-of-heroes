@@ -1097,12 +1097,12 @@ export const STARTER_PUZZLES = [
     const boss = buildSkirmishLevel("60. Boss: The Astral Astrolabe (vs Zarek)", 60060, {
       playerFaction: "clans",
       enemyFaction: "arcane",
-      aiDifficulty: "diabolical",
+      aiDifficulty: "tactician",
       playerHp: 90,
-      enemyHp: 110,
+      enemyHp: 100,
       heroSpellId: "rally",
-      enemySpellId: "chrono",
-      enemyArtifact: "mana_shield",
+      enemySpellId: "smite",
+      enemyArtifact: "scimitar",
       targetTiles: 18,
       startElites: 2,
       startChamps: 1,
@@ -1111,7 +1111,7 @@ export const STARTER_PUZZLES = [
     });
     boss.bossId = "astral_astrolabe";
     boss.bossPhase = 1;
-    boss.enemyMp = 50;
+    boss.enemyMp = 20;
     return boss;
   })()
 ];

@@ -96,7 +96,8 @@ describe("Static Integrity, CSP & Asset Parity", () => {
     assert.equal(/\son[a-z]+\s*=/i.test(html), false, "Found forbidden inline on*= event handler in index.html");
     for (const id of [
       "btn-campaign-map", "campaign-modal", "topbar-settings-menu", "onboarding-coach",
-      "daily-stats-modal", "btn-preview-spell-vfx", "enemy-lethal-pill", "player-danger-pill"
+      "daily-stats-modal", "btn-preview-spell-vfx", "enemy-lethal-pill", "player-danger-pill",
+      "btn-toggle-relics", "tab-relics", "relics-guide-content", "enemy-gear-pills"
     ]) {
       assert.ok(html.includes(`id="${id}"`), `Missing required UI element #${id} in index.html`);
     }

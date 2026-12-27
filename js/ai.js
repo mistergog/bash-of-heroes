@@ -793,6 +793,16 @@ export function runAiTurn(state) {
   const steps = [];
   if (!state || !state.aiEnabled || state.outcome) return steps;
 
+  const aiCascadeBonus = state.enemyPendingBonusMoves || 0;
+  state.enemyPendingBonusMoves = 0;
+  if (aiCascadeBonus > 0) {
+    steps.push({
+      type: "ai_action",
+      snapshot: cloneState(state),
+      text: `AI Cascade! +${aiCascadeBonus} Bonus Move${aiCascadeBonus === 1 ? "" : "s"} this turn!`
+    });
+  }
+
   const aiShadow = {
     mode: "battle",
     player: flipGridRows(state.enemy),
@@ -802,7 +812,7 @@ export function runAiTurn(state) {
     playerLoadout: state.enemyLoadout || null,
     playerHp: state.enemyHp ?? 50,
     playerMaxHp: state.enemyMaxHp ?? 50,
-    moves: state.enemyMovesPerTurn || 3,
+    moves: (state.enemyMovesPerTurn || 3) + aiCascadeBonus,
     movesPerTurn: state.enemyMovesPerTurn || 3,
     reserves: cloneState(state.enemyReserves || { elites: 4, champions: 2 }),
     rngSeed: state.rngSeed,

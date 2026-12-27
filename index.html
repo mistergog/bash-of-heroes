@@ -40,6 +40,7 @@
       <button id="btn-start-pvp" class="btn" title="Start a 2-player Async PvP (Play-by-Link) match">⚔️ PvP</button>
       <div class="drawer-toggles" role="group" aria-label="Info drawers">
         <button id="btn-toggle-log" class="btn btn-hud-toggle" title="Toggle Battle Log" aria-pressed="false" aria-controls="info-drawer">📜 Log</button>
+        <button id="btn-toggle-relics" class="btn btn-hud-toggle" title="View all Relics, Hero Spells &amp; Boss Passives" aria-pressed="false" aria-controls="info-drawer">🏺 Relics</button>
         <button id="btn-toggle-rules" class="btn btn-hud-toggle" title="Toggle Tactical Rules &amp; Unit Traits" aria-pressed="false" aria-controls="info-drawer">📖 Rules</button>
       </div>
       <div class="topbar-menu-wrap">
@@ -371,6 +372,7 @@
                   </div>
                 </div>
               </div>
+              <div id="enemy-gear-pills" class="enemy-gear-pills hidden" aria-label="Enemy active capabilities"></div>
             </div>
 
             <div id="puzzle-target-card" class="coh-plaque puzzle-target-plaque">
@@ -440,8 +442,9 @@
     <aside id="info-drawer" class="info-drawer" aria-label="Battle Log and Tactical Rules" aria-hidden="true">
       <div class="drawer-header">
         <div class="drawer-tabs" role="tablist">
-          <button id="tab-log" class="drawer-tab is-active" role="tab" aria-selected="true" aria-controls="drawer-panel-log">📜 Battle Log</button>
-          <button id="tab-rules" class="drawer-tab" role="tab" aria-selected="false" aria-controls="drawer-panel-rules">📖 Rules &amp; Traits</button>
+          <button id="tab-log" class="drawer-tab is-active" role="tab" aria-selected="true" aria-controls="drawer-panel-log">📜 Log</button>
+          <button id="tab-relics" class="drawer-tab" role="tab" aria-selected="false" aria-controls="drawer-panel-relics">🏺 Relics &amp; Spells</button>
+          <button id="tab-rules" class="drawer-tab" role="tab" aria-selected="false" aria-controls="drawer-panel-rules">📖 Rules</button>
         </div>
         <button id="btn-close-drawer" class="btn btn-audio-icon drawer-close" title="Close drawer (Esc)" aria-label="Close drawer">✕</button>
       </div>
@@ -452,6 +455,10 @@
           <button id="btn-clear-log" class="btn-link">Clear Log</button>
         </div>
         <ul id="combat-log" class="combat-log"></ul>
+      </div>
+
+      <div id="drawer-panel-relics" class="drawer-body hidden" role="tabpanel" aria-labelledby="tab-relics">
+        <div id="relics-guide-content" class="relics-guide"></div>
       </div>
 
       <div id="drawer-panel-rules" class="drawer-body hidden" role="tabpanel" aria-labelledby="tab-rules">

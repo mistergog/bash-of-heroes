@@ -278,11 +278,10 @@ describe("Core Engine Invariants", () => {
     assert.equal(s.playerMp, 4, "Taking 2 Hero HP damage grants +4 comeback MP");
   });
 
-  it("triggers post-combat combat_cascade auto-formations when combat clears a blocker", () => {
+  it("triggers post-combat combat_cascade auto-formations and awards +1 Bonus Move per cascade formation for both Player and Enemy", () => {
     const s = makeBattle({ playerHp: 50, enemyHp: 50 });
-    // Col 2: Row 0 idle R (4 HP blocker), Row 1..3 wait -> horizontal B across Cols 1-3 at Row 1 with R at (0,2)
-    // Better: Row 0 has B at Col 1, R at Col 2, B at Col 3; Row 1 has B at Col 2.
-    // Enemy 4 ATK kills R at (0,2) -> B at (1,2) slides to (0,2) -> 3 horizontal B auto-form Wall!
+    // Row 0 has B at Col 1, R at Col 2, B at Col 3; Row 1 has B at Col 2.
+    // Enemy 4 ATK kills R at (0,2) -> B at (1,2) slides to (0,2) -> 3 horizontal B auto-form Wall -> +1 Bonus Move next turn!
     placePlayerUnit(s.player, 0, 1, "B");
     placePlayerUnit(s.player, 0, 2, "R");
     placePlayerUnit(s.player, 0, 3, "B");
@@ -292,6 +291,35 @@ describe("Core Engine Invariants", () => {
     assert.equal(s.player[0][1]?.state, "wall", "Post-combat cascade must auto-form newly aligned wall");
     assert.equal(s.player[0][2]?.state, "wall");
     assert.equal(s.player[0][3]?.state, "wall");
+    assert.equal(s.moves, 4, "Post-combat cascade forming 1 wall must award +1 Bonus Move (3 -> 4 moves)");
+
+    // Symmetric Enemy AI cascade: destroying AI Elite blocker (12 HP) in Col 2 drops NB behind it to form AI Wall -> +1 enemyPendingBonusMoves!
+    const sAi = makeBattle({ aiEnabled: true, playerHp: 50, enemyHp: 50 });
+    placePlayerUnit(sAi.player, 0, 2, "R"); placePlayerUnit(sAi.player, 1, 2, "R"); placePlayerUnit(sAi.player, 2, 2, "R");
+    resolveBoard(sAi, "move");
+    for (let r = 0; r < 3; r++) sAi.player[r][2].turnsLeft = 1;
+    placeEnemyUnit(sAi.enemy, 5, 1, "NB", { state: "idle", hp: 4 });
+    placeEnemyUnit(sAi.enemy, 4, 2, "NRE", { state: "idle", hp: 12 }); // 1x2 Elite spanning rows 4-5 in Col 2 (12 HP exact kill!)
+    placeEnemyUnit(sAi.enemy, 5, 3, "NB", { state: "idle", hp: 4 });
+    placeEnemyUnit(sAi.enemy, 3, 2, "NB", { state: "idle", hp: 4 });
+    endTurn(sAi); // Player Col 2 R (12 DMG) kills NRE (12 HP) -> NB at (3,2) cascades to (5,2) -> AI Wall formed!
+    assert.equal(sAi.enemy[5][2]?.state, "wall", "Enemy post-combat cascade must form AI wall");
+    assert.ok((sAi.enemyPendingBonusMoves || 0) >= 1, "Enemy post-combat cascade must queue +1 Bonus Move for AI");
+  });
+
+  it("caps Boots of Haste (swift_boots) Elite charge reduction at minimum 2T so 2T Elites never fire instantly", () => {
+    const s = makeBattle({ artifact: "swift_boots" });
+    // 2T Elite GE (Emerald Griffin) stays at 2T (min 2T, never 1T!)
+    placePlayerUnit(s.player, 0, 1, "GE");
+    placePlayerUnit(s.player, 2, 1, "G");
+    placePlayerUnit(s.player, 3, 1, "G");
+    // 4T Elite RE (Crimson Knight) speeds up 4T -> 3T
+    placePlayerUnit(s.player, 0, 4, "RE");
+    placePlayerUnit(s.player, 2, 4, "R");
+    placePlayerUnit(s.player, 3, 4, "R");
+    resolveBoard(s, "move");
+    assert.equal(s.player[0][1].turnsLeft, 2, "Boots of Haste must not reduce 2T Elites below 2T");
+    assert.equal(s.player[0][4].turnsLeft, 3, "Boots of Haste must reduce 4T Elites to 3T");
   });
 
   it("never overshoots reinforceTileCap and never auto-matches on callReinforcements", () => {
@@ -446,13 +474,13 @@ describe("Core Engine Invariants", () => {
     assert.equal(triggerBossTurnPassive(b3, []), true);
     assert.equal(b3.enemy[5][2].dmg, 15, "Phase 2 Blood-Moon must grant +3 DMG per turn to charging AI attacks");
 
-    // 4. Astral Astrolabe: on even turns delays player's strongest charging unit (+1T) and grants +10 Enemy MP
-    const b4 = makeBattle({ aiEnabled: true, bossId: "astral_astrolabe", turn: 2, enemyMp: 50 });
+    // 4. Astral Astrolabe: on every 3rd turn delays player's strongest charging unit (+1T) and grants +8 Enemy MP
+    const b4 = makeBattle({ aiEnabled: true, bossId: "astral_astrolabe", turn: 3, enemyMp: 20 });
     placePlayerUnit(b4.player, 0, 2, "R"); placePlayerUnit(b4.player, 1, 2, "R"); placePlayerUnit(b4.player, 2, 2, "R");
     resolveBoard(b4, "move"); // turnsLeft = 3
     assert.equal(triggerBossTurnPassive(b4, []), true);
     assert.equal(b4.player[0][2].turnsLeft, 4, "Astral Astrolabe must delay strongest charging player formation by +1T");
-    assert.equal(b4.enemyMp, 60);
+    assert.equal(b4.enemyMp, 28);
   });
 
   it("computes live LETHAL & DANGER HP forecasts accurately (including Mana Shield & Revive Flame)", () => {

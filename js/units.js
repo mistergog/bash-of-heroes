@@ -655,7 +655,7 @@ export const ARTIFACTS = freezeRegistry({
   swift_boots: {
     id: "swift_boots",
     name: "Boots of Haste",
-    desc: "Elites (1×2) charge 1 turn faster (min 1T)."
+    desc: "Elites (1×2) charge 1 turn faster (min 2T)."
   },
   vampiric_fang: {
     id: "vampiric_fang",
